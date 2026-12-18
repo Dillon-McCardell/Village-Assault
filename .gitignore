@@ -20,3 +20,6 @@ exports/
 Thumbs.db
 .vscode/
 .idea/
+
+# Python launcher caches
+__pycache__/

@@ -19,6 +19,8 @@ It runs every automated suite sequentially:
 - full `GdUnit4` coverage under `village-assault/tests/`
 - reconnect harness `game_reconnect`
 - reconnect harness `lobby_reconnect`
+- grouped mining acceptance scenario
+- admission and repeated reconnect stability harness (two cycles)
 
 Prefer this command for future Codex verification unless you are intentionally
 scoping down to a smaller target while iterating.
@@ -155,3 +157,40 @@ Each harness run writes artifacts for both child processes, including:
 
 The runner prints the artifact directory on success or failure so the run can
 be inspected afterward.
+
+## Stabilization and performance checks
+
+`tools/run_all_tests.sh` now also verifies player admission and two repeated
+reconnect cycles while combat and worker jobs run. It compares troop health,
+orders, jobs, cargo, money, destroyed terrain, depleted/revealed ore, and team fog.
+It checks that unrelated clients cannot take a reserved slot and that a remote
+player cannot resume another player's pause or bypass disconnect suspension.
+Acceptance runners reject unexpected engine, shader, and script errors in child logs.
+The occupied-port unit test intentionally produces an ENet bind error while
+verifying that the menu remains usable.
+
+For a longer deterministic soak (run Godot tools sequentially):
+
+```sh
+GODOT_BIN=/Applications/Godot.app/Contents/MacOS/Godot \
+  python3 tools/run_stability_harness.py --cycles 12 --seed 7
+```
+
+The harness writes event logs and `network_samples.json` containing actual ENet
+sent/received byte counts for each active workload window. These include protocol
+traffic and are not packet-loss or internet-latency measurements.
+
+Run the CPU benchmark separately from the correctness gate:
+
+```sh
+cd village-assault
+./addons/gdUnit4/runtest.sh \
+  --godot_binary /Applications/Godot.app/Contents/MacOS/Godot \
+  --add res://scripts/testing/runtime_benchmark.gd
+```
+
+It reports simulation CPU p50/p95, miner path-search counts, and friendly-army
+combat lookup cost. It is synchronous, uses fixed seeds, and does not measure
+rendered FPS. Machine-dependent timing thresholds are deliberately not unit-test
+assertions. Results and workload limitations are in
+[the stabilization report](docs/audits/stabilization-results.md).

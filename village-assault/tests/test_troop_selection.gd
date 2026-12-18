@@ -29,9 +29,15 @@ func _start_host_game() -> Node:
 	_reset_runtime_state()
 	NetworkManager.host(_next_test_port)
 	_next_test_port += 1
+	GameState.set_world_settings(64, 20, 424242)
 	GameState.local_team = GameState.Team.LEFT
 	var game := GAME_SCENE.instantiate()
 	_mount_node(game)
+	var heights: Array[int] = []
+	heights.resize(64)
+	heights.fill(10)
+	var territory: TerritoryManager = game.territory_manager
+	territory.apply_test_terrain_layout(heights, [], [])
 	return game
 
 func _spawn_troop(game: Node, item_id: String, unit_id: int, tile_x: int) -> Node2D:
@@ -85,6 +91,48 @@ func test_click_and_shift_click_toggle_selection_cohort() -> void:
 
 	_click_troop(game, grunt, true)
 	assert_array(game.get_troop_selection_cohort_ids()).contains_exactly([2])
+
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_click_area_and_pointer_follow_the_visible_troop_body() -> void:
+	var game := _start_host_game()
+	var types := ["troop_miner", "troop_grunt", "troop_scout", "troop_ranger", "troop_brute"]
+	for i in range(types.size()):
+		var troop := _spawn_troop(game, types[i], i + 1, 12 + i * 3)
+		var body := troop.get_node("Body") as Polygon2D
+		var bounds: Rect2 = troop.get_selection_world_rect()
+		assert_vector(bounds.get_center()).is_equal(body.global_position)
+		var top := troop.global_position - Vector2(0, troop.unit_height)
+		var point: Vector2 = game.world_to_screen_position(top + Vector2.DOWN)
+		game._input(_mouse_button(point, MOUSE_BUTTON_LEFT, true))
+		game._input(_mouse_button(point, MOUSE_BUTTON_LEFT, false))
+		assert_array(game.get_active_troop_selection_ids()).contains_exactly([i + 1])
+		assert_vector(troop.to_global(troop._selection_marker_tip())).is_equal(top + Vector2.UP * 2)
+		assert_bool(bounds.has_point(troop.global_position + Vector2.DOWN * 6)).is_false()
+
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_selection_pointer_clears_health_bar_and_tracks_active_group() -> void:
+	var game := _start_host_game()
+	var miner := _spawn_troop(game, "troop_miner", 1, 12)
+	_spawn_troop(game, "troop_grunt", 2, 16)
+	game.select_troops_by_ids([1, 2])
+	var healthy_tip: Vector2 = miner._selection_marker_tip()
+	miner.current_health = miner.max_health - 1
+	var border := miner.get_node("HealthBar/Border") as ColorRect
+	assert_bool(border.is_visible_in_tree()).is_true()
+	assert_float(miner.to_global(miner._selection_marker_tip()).y).is_less(border.global_position.y)
+	miner.current_health = miner.max_health
+	assert_vector(miner._selection_marker_tip()).is_equal(healthy_tip)
+	game.filter_troop_selection_to_type("troop_grunt")
+	assert_bool(miner._selected).is_true()
+	assert_bool(miner._selection_active).is_false()
+	game.restore_full_troop_selection()
+	assert_bool(miner._selection_active).is_true()
+	game.clear_troop_selection()
+	assert_bool(miner._selected).is_false()
 
 	_clear_node(game)
 	_reset_runtime_state()

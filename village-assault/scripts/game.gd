@@ -41,6 +41,13 @@ var _disconnect_overlay_scene: PackedScene = preload("res://scenes/ui/disconnect
 var _disconnect_overlay: CanvasLayer
 var _pause_menu_scene: PackedScene = preload("res://scenes/ui/pause_menu.tscn")
 var _pause_menu: CanvasLayer
+var _manual_pauser_id: int = 0
+var _manual_pauser_team: int = GameState.Team.NONE
+var _disconnect_suspended: bool = false
+var _pending_restore_peer: int = 0
+var _combat_cache_frame: int = -1
+var _combat_nodes: Array[Node] = []
+var _combat_candidates_by_team: Dictionary = {}
 var _local_paused: bool = false
 var _camera_anchor_initialized: bool = false
 var _anchored_team: int = GameState.Team.NONE
@@ -135,6 +142,8 @@ func _ready() -> void:
 	units_root.z_as_relative = false
 	units_root.z_index = 30
 	_configure_troop_spawner()
+	units_root.child_entered_tree.connect(_invalidate_combat_cache)
+	units_root.child_exiting_tree.connect(_invalidate_combat_cache)
 
 	_disconnect_overlay = _disconnect_overlay_scene.instantiate()
 	add_child(_disconnect_overlay)
@@ -188,6 +197,8 @@ func _ready() -> void:
 	_refresh_mining_selection_visuals()
 	DebugConsole.set_label(debug_overlay)
 	DebugConsole.log_msg("Game ready. is_server=%s" % str(_is_multiplayer_server()))
+	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
+		call_deferred("_request_world_ready")
 	if TestHarness.is_active():
 		TestHarness.on_game_ready(self)
 
@@ -290,25 +301,35 @@ func _process_spawn_queue() -> void:
 		return
 	DebugConsole.log_msg("Processing spawn: %s" % str(request))
 	if request.get("team", GameState.Team.NONE) == GameState.Team.NONE:
+		_refund_spawn_request(request)
 		DebugConsole.log_msg("DISCARD: team is NONE")
 		return
 	var team: int = request["team"]
 	var pos: Vector2 = territory_manager.get_next_spawn_position_for_team(team)
 	if not territory_manager.is_world_pos_in_team_territory(pos, team):
+		_refund_spawn_request(request)
 		DebugConsole.log_msg("DISCARD: pos %s not in territory for team %d" % [str(pos), team])
 		return
 	var scene: PackedScene = _troop_scenes.get(request.get("item_id", ""))
 	if scene == null:
+		_refund_spawn_request(request)
 		DebugConsole.log_msg("DISCARD: no scene for item_id '%s'" % request.get("item_id", ""))
 		return
 	var spawn_payload: Dictionary = get_troop_spawn_payload(request["item_id"])
 	if spawn_payload.is_empty():
+		_refund_spawn_request(request)
 		DebugConsole.log_msg("DISCARD: no spawn payload for item_id '%s'" % request.get("item_id", ""))
 		return
 	if request["item_id"] == "troop_miner":
 		spawn_payload["miner_top_color"] = _generate_miner_top_color()
 	DebugConsole.log_msg("Spawning %s at %s team %d" % [request["item_id"], str(pos), team])
 	spawn_unit(pos, team, request["item_id"], _next_available_unit_id(), spawn_payload)
+
+func _refund_spawn_request(request: Dictionary) -> void:
+	var peer_id := int(request.get("peer_id", 0))
+	var price := maxi(0, int(request.get("price", 0)))
+	if price > 0 and GameState.get_team_for_peer(peer_id) != GameState.Team.NONE:
+		GameState.set_money_for_peer(peer_id, GameState.get_money_for_peer(peer_id) + price)
 
 func spawn_unit(pos: Vector2, team: int, item_id: String, unit_id: int, spawn_payload: Dictionary) -> void:
 	var scene: PackedScene = _troop_scenes.get(item_id)
@@ -330,6 +351,25 @@ func get_troop_spawn_payload(item_id: String) -> Dictionary:
 
 func get_unit_by_id(unit_id: int) -> Node2D:
 	return units_root.get_node_or_null("Troop_%d" % unit_id) as Node2D
+
+func _invalidate_combat_cache(_node: Node = null) -> void:
+	_combat_cache_frame = -1
+
+## Cache membership, never positions or health. Every query still uses live
+## range/alive checks, so moving and dying targets retain their exact behavior.
+func get_enemy_candidates_for_team(team: int) -> Array[Node]:
+	var frame := Engine.get_physics_frames()
+	if _combat_cache_frame != frame:
+		_combat_cache_frame = frame
+		_combat_nodes = get_tree().get_nodes_in_group("troops")
+		_combat_candidates_by_team.clear()
+	if not _combat_candidates_by_team.has(team):
+		var enemies: Array[Node] = []
+		for node in _combat_nodes:
+			if is_instance_valid(node) and node.has_method("get_team") and int(node.get_team()) != team:
+				enemies.append(node)
+		_combat_candidates_by_team[team] = enemies
+	return _combat_candidates_by_team[team]
 
 func get_local_miners() -> Array:
 	var miners: Array = []
@@ -869,7 +909,11 @@ func _partition_miner_work(unit_ids: Array[int], tile_order: Array[Vector2i]) ->
 	var ordered_unit_ids := unit_ids.duplicate()
 	ordered_unit_ids.sort()
 	var assignments: Dictionary = {}
+	var distance_fields: Dictionary = {}
 	for unit_id in ordered_unit_ids:
+		var miner := get_unit_by_id(unit_id)
+		var start := territory_manager.get_standable_tile_for_world_position(miner.position)
+		distance_fields[unit_id] = territory_manager.get_miner_distance_field(start)
 		assignments[unit_id] = [] as Array[Vector2i]
 	for tile in tile_order:
 		var best_unit_id := -1
@@ -878,7 +922,7 @@ func _partition_miner_work(unit_ids: Array[int], tile_order: Array[Vector2i]) ->
 		for unit_id in ordered_unit_ids:
 			var assigned_tiles: Array[Vector2i] = assignments[unit_id]
 			var workload := assigned_tiles.size()
-			var score := float(_get_miner_path_distance(unit_id, tile) + workload)
+			var score := float(_get_miner_path_distance(unit_id, tile, distance_fields[unit_id]) + workload)
 			if best_unit_id == -1 \
 				or score < best_score \
 				or (is_equal_approx(score, best_score) and workload < best_workload) \
@@ -889,7 +933,12 @@ func _partition_miner_work(unit_ids: Array[int], tile_order: Array[Vector2i]) ->
 		(assignments[best_unit_id] as Array[Vector2i]).append(tile)
 	return assignments
 
-func _get_miner_path_distance(unit_id: int, target_tile: Vector2i) -> int:
+func _get_miner_path_distance(unit_id: int, target_tile: Vector2i, distance_field: Variant = null) -> int:
+	if distance_field is Dictionary:
+		var best := 1000000
+		for stand in territory_manager.get_miner_attack_tiles(target_tile):
+			best = mini(best, int(distance_field.get(stand, 1000000)))
+		return best
 	var miner := get_unit_by_id(unit_id)
 	if miner == null or territory_manager == null:
 		return 1000000
@@ -1200,6 +1249,7 @@ func _next_available_unit_id() -> int:
 func _on_peer_disconnected_graceful(_peer_id: int) -> void:
 	DebugConsole.log_msg("peer_disconnected_graceful: peer_id=%d, intentional=%s" % [_peer_id, str(_peer_left_intentionally)])
 	# Host side: client disconnected or left
+	_disconnect_suspended = true
 	_pause_menu.hide_menu()
 	_local_paused = false
 	get_tree().paused = true
@@ -1209,18 +1259,50 @@ func _on_peer_disconnected_graceful(_peer_id: int) -> void:
 	else:
 		_disconnect_overlay.show_client_disconnected()
 
-func _on_peer_reconnected(_peer_id: int) -> void:
-	DebugConsole.log_msg("peer_reconnected: peer_id=%d, unpausing" % _peer_id)
+func _on_peer_reconnected(peer_id: int) -> void:
 	if _is_multiplayer_server():
-		_sync_world_state_to_peer(_peer_id)
-	_pause_menu.hide_menu()
-	_local_paused = false
+		_pending_restore_peer = peer_id
+		if _manual_pauser_team == GameState.get_team_for_peer(peer_id):
+			_manual_pauser_id = peer_id
+
+func _request_world_ready() -> void:
+	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
+		_request_world_ready_from_client.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func _request_world_ready_from_client() -> void:
+	if not _is_multiplayer_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if GameState.get_team_for_peer(sender) == GameState.Team.NONE:
+		return
+	_sync_world_state_to_peer(sender)
+	_world_snapshot_delivered.rpc_id(sender)
+
+@rpc("authority", "reliable")
+func _world_snapshot_delivered() -> void:
+	_world_snapshot_acknowledged.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func _world_snapshot_acknowledged() -> void:
+	_finish_world_restore(multiplayer.get_remote_sender_id())
+
+func _finish_world_restore(peer_id: int) -> bool:
+	if not _is_multiplayer_server() or peer_id == 0 or peer_id != _pending_restore_peer:
+		return false
+	_pending_restore_peer = 0
+	_restore_session_pause.rpc(_manual_pauser_id != 0, _manual_pauser_id)
+	return true
+
+@rpc("authority", "reliable", "call_local")
+func _restore_session_pause(paused: bool, pauser_id: int) -> void:
+	_disconnect_suspended = false
 	_disconnect_overlay.hide_overlay()
-	get_tree().paused = false
-	_update_camera_anchor()
+	_set_paused(paused, pauser_id)
 
 func _on_server_disconnected_game() -> void:
 	# Client side: host disconnected or left
+	_disconnect_suspended = true
 	_pause_menu.hide_menu()
 	_local_paused = false
 	get_tree().paused = true
@@ -1232,14 +1314,12 @@ func _on_server_disconnected_game() -> void:
 		NetworkManager.start_auto_reconnect()
 
 func _on_reconnect_succeeded_game() -> void:
-	DebugConsole.log_msg("reconnect_succeeded: unpausing")
-	_pause_menu.hide_menu()
-	_local_paused = false
-	_disconnect_overlay.hide_overlay()
-	get_tree().paused = false
+	# Transport recovery precedes scene/world readiness. Stay suspended until ACK.
+	_request_world_ready()
 
 func _on_local_disconnected_game() -> void:
 	DebugConsole.log_msg("local_disconnected: pausing and showing self-disconnect overlay")
+	_disconnect_suspended = true
 	# Local side pressed F9 — show "you disconnected" and pause
 	_pause_menu.hide_menu()
 	_local_paused = false
@@ -1257,13 +1337,13 @@ func _on_disconnect_return_to_menu() -> void:
 
 func _request_pause() -> void:
 	if _is_multiplayer_server():
-		_set_paused.rpc(true, 1)
+		_apply_pause_request(1, true)
 	else:
 		_request_pause_from_client.rpc_id(1)
 
 func _request_unpause() -> void:
 	if _is_multiplayer_server():
-		_set_paused.rpc(false, 0)
+		_apply_pause_request(1, false)
 	else:
 		_request_unpause_from_client.rpc_id(1)
 
@@ -1272,16 +1352,34 @@ func _request_pause_from_client() -> void:
 	if not _is_multiplayer_server():
 		return
 	var requester := multiplayer.get_remote_sender_id()
-	_set_paused.rpc(true, requester)
+	_apply_pause_request(requester, true)
 
 @rpc("any_peer", "reliable")
 func _request_unpause_from_client() -> void:
 	if not _is_multiplayer_server():
 		return
-	_set_paused.rpc(false, 0)
+	_apply_pause_request(multiplayer.get_remote_sender_id(), false)
+
+func _apply_pause_request(requester: int, paused: bool) -> bool:
+	if not _is_multiplayer_server() or _disconnect_suspended:
+		return false
+	if GameState.get_team_for_peer(requester) == GameState.Team.NONE:
+		return false
+	if paused and _manual_pauser_id != 0:
+		return false
+	if not paused and _manual_pauser_id != requester:
+		return false
+	_manual_pauser_id = requester if paused else 0
+	_manual_pauser_team = GameState.get_team_for_peer(requester) if paused else GameState.Team.NONE
+	_set_paused.rpc(paused, _manual_pauser_id)
+	return true
 
 @rpc("authority", "reliable", "call_local")
 func _set_paused(paused: bool, pauser_id: int = 0) -> void:
+	_manual_pauser_id = pauser_id if paused else 0
+	if not paused:
+		_disconnect_suspended = false
+		_disconnect_overlay.hide_overlay()
 	get_tree().paused = paused
 	if paused:
 		var my_id := _get_local_peer_id_or_default()
@@ -1304,6 +1402,7 @@ func _on_pause_main_menu() -> void:
 		_notify_leaving.rpc()
 	# Small delay so the RPC has time to send before we kill the peer
 	await get_tree().create_timer(0.1).timeout
+	NetworkManager.forget_session()
 	NetworkManager.shutdown()
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/boot_menu.tscn")
@@ -1316,6 +1415,8 @@ func _notify_leaving() -> void:
 	if sender_id == 0:
 		return  # Ignore local call
 	_peer_left_intentionally = true
+	if _is_multiplayer_server():
+		NetworkManager._peer_tokens.erase(sender_id)
 
 func spawn_local_test_unit_for_test() -> void:
 	if not _is_multiplayer_server():
@@ -1328,6 +1429,16 @@ func get_test_snapshot() -> Dictionary:
 		if child != null and child.has_method("get_unit_id"):
 			unit_ids.append(int(child.get_unit_id()))
 	unit_ids.sort()
+	var unit_states: Array[Dictionary] = []
+	for unit_id in unit_ids:
+		var unit := get_unit_by_id(unit_id)
+		var state := {"id": unit_id, "health": int(unit.current_health), "order": int(unit.current_order), "target": str(unit.command_target_tile), "status": int(unit.current_status), "position": [snappedf(unit.position.x, 0.01), snappedf(unit.position.y, 0.01)]}
+		if unit.has_method("get_miner_job"):
+			state["job"] = unit.miner_job_serialized
+			var runtime: Dictionary = unit.get_runtime_snapshot()
+			state["cargo_full"] = bool(runtime.get("cargo_full", false))
+			state["ore_hits"] = int(runtime.get("ore_hits_since_last_deposit", 0))
+		unit_states.append(state)
 	return {
 		"scene": GameState.current_scene,
 		"peer_id": _get_local_peer_id_or_default(),
@@ -1342,6 +1453,7 @@ func get_test_snapshot() -> Dictionary:
 		"disconnect_overlay_visible": _disconnect_overlay.is_overlay_visible(),
 		"disconnect_overlay_message": _disconnect_overlay.get_message_text(),
 		"visible_unit_ids": unit_ids,
+		"unit_states": unit_states,
 		"destroyed_terrain_tiles": territory_manager.get_destroyed_terrain_tiles() if territory_manager != null else [],
 		"depleted_ore_tiles": territory_manager.get_depleted_ore_tiles() if territory_manager != null else [],
 		"revealed_ore_snapshot": territory_manager.get_revealed_ore_snapshot() if territory_manager != null else {},

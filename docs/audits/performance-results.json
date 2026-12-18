@@ -1,0 +1,163 @@
+{
+  "engine": "Godot 4.5.1 stable",
+  "hardware": "Apple M3 Pro, macOS",
+  "scope": "Synchronous simulation CPU, fixed seed, six miners and twelve dig targets over 120 ticks. Combat lookup uses friendly armies over 24 samples; these are not rendered FPS.",
+  "mining_before": [
+    {
+      "fog": false,
+      "height": 20,
+      "p50_us": 17145,
+      "p95_us": 18479,
+      "path_searches": 8640,
+      "ticks": 120,
+      "total_us": 2054525,
+      "width": 64
+    },
+    {
+      "fog": true,
+      "height": 20,
+      "p50_us": 18176,
+      "p95_us": 113500,
+      "path_searches": 8640,
+      "ticks": 120,
+      "total_us": 4224436,
+      "width": 64
+    },
+    {
+      "fog": false,
+      "height": 40,
+      "p50_us": 17334,
+      "p95_us": 18452,
+      "path_searches": 8640,
+      "ticks": 120,
+      "total_us": 2084293,
+      "width": 96
+    },
+    {
+      "fog": true,
+      "height": 40,
+      "p50_us": 21247,
+      "p95_us": 113692,
+      "path_searches": 8640,
+      "ticks": 120,
+      "total_us": 4415487,
+      "width": 96
+    },
+    {
+      "fog": false,
+      "height": 60,
+      "p50_us": 17295,
+      "p95_us": 18723,
+      "path_searches": 8640,
+      "ticks": 120,
+      "total_us": 2074065,
+      "width": 128
+    },
+    {
+      "fog": true,
+      "height": 60,
+      "p50_us": 26076,
+      "p95_us": 113790,
+      "path_searches": 8640,
+      "ticks": 120,
+      "total_us": 4625280,
+      "width": 128
+    }
+  ],
+  "mining_after": [
+    {
+      "fog": false,
+      "height": 20,
+      "p50_us": 219,
+      "p95_us": 233,
+      "path_searches": 6,
+      "ticks": 120,
+      "total_us": 29713,
+      "width": 64
+    },
+    {
+      "fog": true,
+      "height": 20,
+      "p50_us": 222,
+      "p95_us": 1712,
+      "path_searches": 6,
+      "ticks": 120,
+      "total_us": 66173,
+      "width": 64
+    },
+    {
+      "fog": false,
+      "height": 40,
+      "p50_us": 208,
+      "p95_us": 215,
+      "path_searches": 6,
+      "ticks": 120,
+      "total_us": 29177,
+      "width": 96
+    },
+    {
+      "fog": true,
+      "height": 40,
+      "p50_us": 214,
+      "p95_us": 2611,
+      "path_searches": 6,
+      "ticks": 120,
+      "total_us": 90920,
+      "width": 96
+    },
+    {
+      "fog": false,
+      "height": 60,
+      "p50_us": 208,
+      "p95_us": 213,
+      "path_searches": 6,
+      "ticks": 120,
+      "total_us": 30536,
+      "width": 128
+    },
+    {
+      "fog": true,
+      "height": 60,
+      "p50_us": 214,
+      "p95_us": 3820,
+      "path_searches": 6,
+      "ticks": 120,
+      "total_us": 128553,
+      "width": 128
+    }
+  ],
+  "combat_before": [
+    {
+      "p50_us": 205,
+      "p95_us": 207,
+      "units": 20
+    },
+    {
+      "p50_us": 5204,
+      "p95_us": 5230,
+      "units": 100
+    },
+    {
+      "p50_us": 22105,
+      "p95_us": 23172,
+      "units": 200
+    }
+  ],
+  "combat_after": [
+    {
+      "p50_us": 11,
+      "p95_us": 11,
+      "units": 20
+    },
+    {
+      "p50_us": 56,
+      "p95_us": 57,
+      "units": 100
+    },
+    {
+      "p50_us": 112,
+      "p95_us": 112,
+      "units": 200
+    }
+  ]
+}

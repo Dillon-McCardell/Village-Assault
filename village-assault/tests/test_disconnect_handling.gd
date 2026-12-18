@@ -82,6 +82,7 @@ func test_team_reservation_during_inactive_state() -> void:
 			"team": inactive_team,
 			"money": inactive_money,
 			"disconnect_time": Time.get_ticks_msec(),
+			"reconnect_token": "test-credential",
 		}
 
 		var count_for_inactive_team: int = GameState._count_team(inactive_team)
@@ -121,10 +122,11 @@ func test_state_restoration_round_trip() -> void:
 			"team": team,
 			"money": money,
 			"disconnect_time": Time.get_ticks_msec(),
+			"reconnect_token": "test-credential",
 		}
 		GameState._disconnected_peer_id = old_peer_id
 
-		var restored: bool = GameState.try_restore_peer(new_peer_id)
+		var restored: bool = GameState.try_restore_peer(new_peer_id, "test-credential")
 		assert_bool(restored).is_true()\
 			.override_failure_message(
 				"Iteration %d: try_restore_peer should return true" % _i)
@@ -163,6 +165,7 @@ func test_fresh_state_after_clear() -> void:
 			"team": old_team,
 			"money": old_money,
 			"disconnect_time": Time.get_ticks_msec(),
+			"reconnect_token": "test-credential",
 		}
 		GameState._disconnected_peer_id = old_peer_id
 
@@ -204,6 +207,7 @@ func test_state_erasure_on_clear() -> void:
 			"team": team,
 			"money": money,
 			"disconnect_time": Time.get_ticks_msec(),
+			"reconnect_token": "test-credential",
 		}
 		GameState._disconnected_peer_id = peer_id
 

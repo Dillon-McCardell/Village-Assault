@@ -179,5 +179,5 @@ authoring is documented in
 - Matches currently support exactly two players.
 - The Settings screens are placeholders.
 - Troops use multiplayer scene replication for spawn, despawn, and reconnect visibility;
-  non-troop shop objects still use their existing local behavior.
+  unavailable defense and turret purchases are disabled without charging money.
 - Development builds expose the debug console, test spawn button, and F9 network toggle.

@@ -311,7 +311,13 @@ func test_confirmed_selection_is_stored_per_miner_and_shown_in_passive_view() ->
 	var all_tiles: Dictionary = game.get_all_committed_mining_tiles()
 	assert_bool((all_tiles.get(1, {}) as Dictionary).has(tile_a)).is_true()
 	assert_bool((all_tiles.get(2, {}) as Dictionary).has(tile_b)).is_true()
-	assert_int(game.territory_manager.tile_map.get_cell_source_id(game.territory_manager.MINING_COMMITTED_LAYER_START, tile_a)).is_equal(0)
+	var territory: TerritoryManager = game.territory_manager
+	assert_int(territory.tile_map.get_cell_source_id(
+		territory.MINING_COMMITTED_LAYER_START, tile_a
+	)).is_equal(territory.MINING_OVERLAY_SOURCE)
+	assert_vector(territory.tile_map.get_cell_atlas_coords(
+		territory.MINING_COMMITTED_LAYER_START, tile_a
+	)).is_equal(Vector2i(territory.MiningMask.COMMITTED, 0))
 	assert_float(game.territory_manager.tile_map.get_layer_modulate(game.territory_manager.MINING_COMMITTED_LAYER_START).a).is_equal_approx(
 		game.territory_manager.MINING_COMMITTED_ALPHA,
 		0.001
@@ -332,7 +338,16 @@ func test_invalid_unreachable_tiles_highlight_red_and_are_removed_on_confirm() -
 	game.toggle_draft_tile(invalid_tile)
 
 	assert_bool(game.get_current_invalid_mining_tiles().has(invalid_tile)).is_true()
-	assert_int(game.territory_manager.tile_map.get_cell_source_id(game.territory_manager.MINING_INVALID_LAYER, invalid_tile)).is_equal(0)
+	var territory: TerritoryManager = game.territory_manager
+	assert_int(territory.tile_map.get_cell_source_id(
+		territory.MINING_INVALID_LAYER, invalid_tile
+	)).is_equal(territory.MINING_OVERLAY_SOURCE)
+	assert_vector(territory.tile_map.get_cell_atlas_coords(
+		territory.MINING_INVALID_LAYER, invalid_tile
+	)).is_equal(Vector2i(territory.MiningMask.INVALID, 0))
+	assert_vector(territory.tile_map.get_cell_atlas_coords(
+		territory.MINING_DRAFT_LAYER, valid_tile
+	)).is_equal(Vector2i(territory.MiningMask.DRAFT, 0))
 
 	game.confirm_mining_selection()
 
@@ -821,5 +836,33 @@ func test_single_ore_depletion_keeps_full_miner_returning_until_deposit() -> voi
 	assert_int(miner.current_status).is_equal(TroopStatus.DEFENDING)
 	assert_vector(miner.defense_anchor_tile).is_equal(base_tile)
 
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_unreachable_ore_does_not_take_damage_or_fill_cargo() -> void:
+	var game := _start_host_game()
+	var miner := _spawn_miner(game, 1, Color.WHITE)
+	var territory: TerritoryManager = game.territory_manager
+	var ore := _sample_gold_tile(game)
+	for x in range(ore.x - 2, ore.x + 3):
+		for y in range(ore.y - 2, ore.y + 3):
+			var tile := Vector2i(x, y)
+			if tile != ore and territory.is_tile_in_bounds(tile):
+				territory.tile_map.set_cell(territory.TERRAIN_LAYER, tile, 0, territory.TILE_DIRT)
+	var attack_tile := ore + Vector2i.LEFT
+	territory.tile_map.erase_cell(territory.TERRAIN_LAYER, attack_tile)
+	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, attack_tile, 0, territory.TILE_UNDERGROUND)
+	var start := territory.get_standable_tile_for_world_position(territory.get_base_anchor_world(0))
+	miner.position = territory.stand_tile_to_world_position(start)
+	var goals: Array[Vector2i] = [attack_tile]
+	assert_array(territory.find_miner_path(start, goals)).is_empty()
+	territory.reveal_ore_tiles_for_team(0, [ore])
+	var targets: Array[Vector2i] = [ore]
+	miner.set_miner_job(game._build_harvest_job(1, targets))
+	var health_before := territory.get_ore_health(ore)
+	miner._attack_cooldown = 0.0
+	miner._physics_process(0.1)
+	assert_int(territory.get_ore_health(ore)).is_equal(health_before)
+	assert_bool(bool(miner.get_runtime_snapshot().get("cargo_full", false))).is_false()
 	_clear_node(game)
 	_reset_runtime_state()

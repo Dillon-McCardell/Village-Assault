@@ -1,0 +1,24 @@
+[
+  {
+    "cycle": 1,
+    "host": {
+      "received_bytes": 64,
+      "sent_bytes": 7797
+    },
+    "client": {
+      "received_bytes": 7890,
+      "sent_bytes": 64
+    }
+  },
+  {
+    "cycle": 2,
+    "host": {
+      "received_bytes": 82,
+      "sent_bytes": 21920
+    },
+    "client": {
+      "received_bytes": 21920,
+      "sent_bytes": 82
+    }
+  }
+]

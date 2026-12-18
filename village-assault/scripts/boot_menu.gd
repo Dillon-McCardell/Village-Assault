@@ -125,11 +125,17 @@ func start_custom_test_host(
 	fog_enabled: bool = GameState.DEFAULT_FOG_OF_WAR_ENABLED
 ) -> void:
 	GameState.reset_all()
-	NetworkManager.host(port)
+	var result := NetworkManager.host(port)
+	if result != OK:
+		_set_status("Unable to host: %s" % error_string(result))
+		return
 	GameState.set_world_settings(map_width, map_height, map_seed_val, fog_enabled)
 	_set_status("Hosting...")
 	get_tree().change_scene_to_file(LOBBY_SCENE)
 
 func join_for_test(address: String, port: int) -> void:
-	NetworkManager.join(address, port)
+	var result := NetworkManager.join(address, port)
+	if result != OK:
+		_set_status("Unable to connect: %s" % error_string(result))
+		return
 	_set_status("Connecting to %s..." % address)

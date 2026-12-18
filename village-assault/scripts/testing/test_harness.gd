@@ -48,6 +48,7 @@ var _join_started: bool = false
 var _match_started: bool = false
 var _spawn_requested: bool = false
 var _spawned_unit_id: int = -1
+var _control_command_count: int = 0
 var _client_pre_disconnect_snapshot_sent: bool = false
 var _client_disconnect_triggered: bool = false
 var _client_reconnect_started: bool = false
@@ -107,6 +108,7 @@ func _process(_delta: float) -> void:
 	if not _active:
 		return
 	if _scenario == SCENARIO_CUSTOM_SESSION:
+		_poll_control_commands()
 		_drive_custom_session_automation()
 	elif _role == ROLE_CLIENT:
 		match _scenario:
@@ -232,6 +234,80 @@ func _apply_custom_session(game: Node) -> void:
 		"spawned_unit_ids": spawned_ids,
 		"snapshot": game.call("get_test_snapshot"),
 	})
+
+## Local test-mode control channel. Never enabled in normal gameplay.
+func _poll_control_commands() -> void:
+	if not _custom_session_ready:
+		return
+	var path := _artifacts_dir.path_join("%s_%s.commands.json" % [_run_id, _role])
+	if not FileAccess.file_exists(path):
+		return
+	var commands: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not commands is Array:
+		return
+	while _control_command_count < commands.size():
+		var command: Dictionary = commands[_control_command_count]
+		_control_command_count += 1
+		var game := get_tree().current_scene
+		match str(command.get("action", "snapshot")):
+			"disconnect":
+				NetworkManager.simulate_disconnect()
+			"reconnect":
+				NetworkManager.attempt_reconnect()
+			"pause":
+				game._request_pause()
+			"resume":
+				game._request_unpause()
+			"freeze":
+				for unit in game.units_root.get_children():
+					unit.set_physics_process(false)
+			"run":
+				for unit in game.units_root.get_children():
+					unit.set_physics_process(true)
+			"prepare":
+				if _role == ROLE_HOST:
+					_prepare_stability_state(game)
+		var snapshot: Dictionary = game.get_test_snapshot()
+		if command.get("action") == "network_stats" and NetworkManager.peer != null:
+			var connection: ENetConnection = NetworkManager.peer.host
+			snapshot["network_stats"] = {
+				"sent_bytes": int(connection.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)),
+				"received_bytes": int(connection.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_DATA)),
+			}
+		_emit_event("control_complete", {"command_id": command.get("id", 0), "snapshot": snapshot})
+
+func _prepare_stability_state(game: Node) -> void:
+	GameState._passive_income_timer.stop()
+	var territory: TerritoryManager = game.territory_manager
+	var ore_tiles: Array = territory.get_gold_tiles().keys()
+	ore_tiles.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
+	if ore_tiles.size() >= 2:
+		territory.reveal_ore_tiles_for_team(GameState.Team.RIGHT, [ore_tiles[0], ore_tiles[1]])
+		game._on_ore_revealed_for_team(GameState.Team.RIGHT, [ore_tiles[0], ore_tiles[1]])
+		territory.apply_ore_damage(ore_tiles[1], 10000)
+		var miner: Node = game.get_unit_by_id(201)
+		var targets: Array[Vector2i] = [ore_tiles[0]]
+		miner.set_miner_job(game._build_harvest_job(201, targets))
+		miner._runtime_snapshot["cargo_full"] = true
+		miner._runtime_snapshot["ore_hits_since_last_deposit"] = 2
+		miner._set_runtime_state(5)
+		miner._refresh_runtime_snapshot()
+	var tile := Vector2i(30, territory.get_surface_tile_y_at_x(30.0 * territory.tile_size))
+	territory.destroy_tile(tile)
+	territory.reveal_fog_circle_for_team(GameState.Team.RIGHT, tile, 5.0)
+	var left: Node2D = game.get_unit_by_id(101)
+	var right: Node2D = game.get_unit_by_id(102)
+	left.position = territory.get_base_anchor_world(0)
+	right.position = left.position + Vector2(8, 0)
+	left.initialize_runtime_state(100, 1, 0)
+	right.initialize_runtime_state(100, 1, 0)
+	var miner: Node = game.get_unit_by_id(201)
+	miner.position = Vector2(20 * territory.tile_size, 0)
+	miner._snap_to_ground()
+	var digger: Node = game.get_unit_by_id(202)
+	var dig_tile := Vector2i(40, territory.get_surface_tile_y_at_x(40.0 * territory.tile_size))
+	var dig_targets: Array[Vector2i] = [dig_tile]
+	digger.set_miner_job(game._build_dig_job(202, dig_targets, false))
 
 func _drive_custom_session_automation() -> void:
 	if not _custom_session_ready or _custom_automation_complete_sent:
@@ -451,6 +527,7 @@ func _game_has_units(game: Node, unit_ids: Array[int]) -> bool:
 	return true
 
 func _connect_runtime_signals() -> void:
+	NetworkManager.connection_failed.connect(func() -> void: _emit_event("connection_rejected"))
 	NetworkManager.connected_to_server.connect(_on_connected_to_server)
 	NetworkManager.local_disconnected.connect(_on_local_disconnected)
 	NetworkManager.reconnect_attempted.connect(_on_reconnect_attempted)
@@ -491,7 +568,7 @@ func _handle_local_disconnected_deferred() -> void:
 		"reason": "local_disconnected",
 		"snapshot": _capture_scene_snapshot(),
 	})
-	if _role == ROLE_CLIENT and not _client_reconnect_started:
+	if _scenario != SCENARIO_CUSTOM_SESSION and _role == ROLE_CLIENT and not _client_reconnect_started:
 		_client_reconnect_started = true
 		NetworkManager.attempt_reconnect()
 
@@ -514,6 +591,9 @@ func _handle_peer_disconnected_deferred(peer_id: int) -> void:
 	})
 
 func _handle_peer_reconnected_deferred(peer_id: int) -> void:
+	var scene := get_tree().current_scene
+	while is_instance_valid(scene) and scene.get("_disconnect_suspended") == true:
+		await get_tree().process_frame
 	_emit_event("snapshot", {
 		"stage": "post_reconnect",
 		"peer_id": peer_id,
@@ -558,7 +638,7 @@ func _drive_client_game_scenario() -> void:
 	if not _client_reconnect_succeeded:
 		return
 	var post_unit_ids: Array = snapshot.get("visible_unit_ids", [])
-	if not post_unit_ids.is_empty():
+	if not post_unit_ids.is_empty() and not bool(snapshot.get("paused", true)):
 		_emit_client_complete(snapshot)
 		return
 	if _post_reconnect_deadline_msec > 0 and Time.get_ticks_msec() >= _post_reconnect_deadline_msec:
@@ -652,6 +732,16 @@ func _build_event_path() -> String:
 	return "%s/%s_%s.events.jsonl" % [base, _run_id, _role]
 
 func _emit_event(event_name: String, payload: Dictionary = {}) -> void:
+	if payload.get("snapshot") is Dictionary:
+		var snapshot: Dictionary = payload["snapshot"].duplicate()
+		var fog: Dictionary = snapshot.get("revealed_fog_snapshot", {}).duplicate(true)
+		for team in fog:
+			if fog[team] is Dictionary and fog[team].get("data") is PackedByteArray:
+				var data: PackedByteArray = fog[team]["data"]
+				fog[team]["data"] = data.hex_encode().sha256_text()
+		snapshot["revealed_fog_snapshot"] = fog
+		payload = payload.duplicate()
+		payload["snapshot"] = snapshot
 	if _event_file == null:
 		return
 	var event := {

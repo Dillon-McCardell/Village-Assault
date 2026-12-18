@@ -4,6 +4,8 @@ class_name FogOfWarOverlay
 const FOG_SHADER_CODE := """
 shader_type canvas_item;
 
+uniform sampler2D fog_mask : filter_linear, repeat_disable;
+
 uniform float edge_motion_pixels = 1.4;
 uniform float edge_texture_strength = 0.08;
 uniform float drift_speed = 0.18;
@@ -27,24 +29,24 @@ float value_noise(vec2 point) {
 	return mix(top, bottom, blend.y);
 }
 
-float fog_alpha_at(sampler2D fog_texture, vec2 uv) {
-	return texture(fog_texture, clamp(uv, vec2(0.0), vec2(1.0))).a;
+float fog_alpha_at(vec2 uv) {
+	return texture(fog_mask, clamp(uv, vec2(0.0), vec2(1.0))).a;
 }
 
-float rounded_fog_alpha(sampler2D fog_texture, vec2 texel_size, vec2 uv) {
+float rounded_fog_alpha(vec2 texel_size, vec2 uv) {
 	vec2 offset = texel_size * corner_rounding_mask_pixels;
-	float center = fog_alpha_at(fog_texture, uv) * 4.0;
+	float center = fog_alpha_at(uv) * 4.0;
 	float cardinal = (
-		fog_alpha_at(fog_texture, uv + vec2(offset.x, 0.0))
-		+ fog_alpha_at(fog_texture, uv - vec2(offset.x, 0.0))
-		+ fog_alpha_at(fog_texture, uv + vec2(0.0, offset.y))
-		+ fog_alpha_at(fog_texture, uv - vec2(0.0, offset.y))
+		fog_alpha_at(uv + vec2(offset.x, 0.0))
+		+ fog_alpha_at(uv - vec2(offset.x, 0.0))
+		+ fog_alpha_at(uv + vec2(0.0, offset.y))
+		+ fog_alpha_at(uv - vec2(0.0, offset.y))
 	) * 2.0;
 	float diagonal = (
-		fog_alpha_at(fog_texture, uv + offset)
-		+ fog_alpha_at(fog_texture, uv - offset)
-		+ fog_alpha_at(fog_texture, uv + vec2(offset.x, -offset.y))
-		+ fog_alpha_at(fog_texture, uv + vec2(-offset.x, offset.y))
+		fog_alpha_at(uv + offset)
+		+ fog_alpha_at(uv - offset)
+		+ fog_alpha_at(uv + vec2(offset.x, -offset.y))
+		+ fog_alpha_at(uv + vec2(-offset.x, offset.y))
 	);
 	return (center + cardinal + diagonal) / 16.0;
 }
@@ -60,7 +62,7 @@ void fragment() {
 		vec2(0.0),
 		vec2(1.0)
 	);
-	float alpha = rounded_fog_alpha(TEXTURE, TEXTURE_PIXEL_SIZE, warped_uv);
+	float alpha = rounded_fog_alpha(TEXTURE_PIXEL_SIZE, warped_uv);
 	float transition = 4.0 * alpha * (1.0 - alpha);
 	float texture_noise = value_noise(pixel_position * 0.075 + vec2(-drift, drift * 0.5));
 	alpha = clamp(
@@ -68,7 +70,8 @@ void fragment() {
 		0.0,
 		1.0
 	);
-	COLOR = vec4(0.0, 0.0, 0.0, alpha);
+	// Keep the moving blur inside the unwarped mask at open surface edges.
+	COLOR = vec4(0.0, 0.0, 0.0, min(alpha, fog_alpha_at(UV) * 2.0));
 }
 """
 
@@ -85,6 +88,7 @@ func _ready() -> void:
 func set_fog_texture(mask_texture: Texture2D, world_rect: Rect2, should_show: bool) -> void:
 	_ensure_shader_material()
 	texture = mask_texture
+	_shader_material.set_shader_parameter("fog_mask", mask_texture)
 	position = world_rect.position
 	visible = should_show and mask_texture != null
 	if mask_texture != null:

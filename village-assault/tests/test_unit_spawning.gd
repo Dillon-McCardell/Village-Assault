@@ -103,7 +103,7 @@ func test_insufficient_funds_does_not_deduct_money_or_enqueue_spawn() -> void:
 	_clear_node(game)
 	_reset_runtime_state()
 
-func test_non_troop_purchase_deducts_money_without_enqueuing_spawn() -> void:
+func test_unavailable_purchase_keeps_money_without_enqueuing_spawn() -> void:
 	var game := _start_host_game()
 	var shop := _get_shop_menu(game)
 	var item := DEFENSE_GATE_SCRIPT.new() as ShopItem
@@ -111,7 +111,7 @@ func test_non_troop_purchase_deducts_money_without_enqueuing_spawn() -> void:
 
 	shop._process_purchase_request(1, item)
 
-	assert_int(GameState.get_money_for_peer(1)).is_equal(start_money - item.price)
+	assert_int(GameState.get_money_for_peer(1)).is_equal(start_money)
 	assert_int(GameState._spawn_queue.size()).is_equal(0)
 
 	_clear_node(game)

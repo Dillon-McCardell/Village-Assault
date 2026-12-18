@@ -57,6 +57,7 @@ var _exact_surface_profile_active: bool = false
 var _harvest_queue_overlay_tiles: Array[Vector2i] = []
 var _harvest_queue_overlay_visible: bool = false
 var _fog_overlay: CanvasItem = null
+var _fog_transition_pixels: Array[Vector2i] = []
 var _fog_mask_image: Image = null
 var _fog_mask_texture: ImageTexture = null
 var _fog_local_team: int = GameState.Team.NONE
@@ -98,9 +99,12 @@ const TILE_SILT: Vector2i = Vector2i(0, 6)
 const TILE_STONE_DIRT: Vector2i = Vector2i(0, 7)
 const TILE_GRASS_DARK: Vector2i = Vector2i(0, 8)
 const TILE_GOLD: Vector2i = Vector2i(0, 9)
-const MINING_DRAFT_ALPHA: float = 0.45
-const MINING_COMMITTED_ALPHA: float = 0.25
-const MINING_INVALID_COLOR: Color = Color(0.86, 0.18, 0.18, 0.75)
+enum MiningMask { DRAFT, INVALID, COMMITTED }
+const MINING_OVERLAY_SOURCE: int = 1
+const MINING_DRAFT_ALPHA: float = 1.0
+const MINING_COMMITTED_ALPHA: float = 0.75
+const MINING_INVALID_COLOR: Color = Color(1.0, 0.23, 0.23)
+const OPEN_SKY_ALTERNATIVE: int = 1
 const UNDERGROUND_LAYER_MODULATE: Color = Color(0.62, 0.62, 0.62, 1.0)
 const ORE_HEALTH_DEFAULT: int = 100
 const HARVEST_QUEUE_TEXT_COLOR: Color = Color(0, 0, 0, 1)
@@ -303,12 +307,13 @@ func apply_world_state_snapshot(
 	revealed_snapshot: Dictionary,
 	revealed_fog_snapshot: Dictionary = {}
 ) -> void:
-	for raw_tile in destroyed_tiles:
-		if raw_tile is Vector2i:
-			destroy_tile(raw_tile)
+	# Depletion must be classified before generic destruction removes ore identity.
 	for raw_tile in depleted_ore_tiles:
 		if raw_tile is Vector2i:
 			deplete_ore_tile(raw_tile)
+	for raw_tile in destroyed_tiles:
+		if raw_tile is Vector2i:
+			destroy_tile(raw_tile)
 	for raw_team in revealed_snapshot.keys():
 		var team := int(raw_team)
 		reveal_ore_tiles_for_team(team, revealed_snapshot.get(raw_team, []))
@@ -419,8 +424,16 @@ func apply_revealed_fog_tiles_for_team(team: int, tiles: Array) -> Array[Vector2
 	return _apply_revealed_fog_tiles_for_team(team, tiles)
 
 func apply_revealed_fog_delta_for_team(team: int, tiles: Array, circles: Array = []) -> Array[Vector2i]:
-	var newly_revealed := _apply_revealed_fog_tiles_for_team(team, tiles, false)
-	var changed := not newly_revealed.is_empty()
+	# Circle deltas already describe feathered pixel strength. Stamping their
+	# accompanying tile list at full strength over-reveals fog on clients.
+	var newly_revealed: Array[Vector2i] = []
+	if circles.is_empty():
+		newly_revealed = _apply_revealed_fog_tiles_for_team(team, tiles, false)
+	else:
+		for tile in tiles:
+			if tile is Vector2i and not is_fog_revealed_to_team(tile, team):
+				newly_revealed.append(tile)
+	var changed := circles.is_empty() and not newly_revealed.is_empty()
 	for raw_source in circles:
 		if not raw_source is Dictionary:
 			continue
@@ -524,8 +537,10 @@ func find_path_to_any_walkable_tile(start_tile: Vector2i, goal_tiles: Array[Vect
 	var frontier: Array[Vector2i] = [start_tile]
 	var visited: Dictionary = {start_tile: true}
 	var previous: Dictionary = {}
-	while not frontier.is_empty():
-		var current: Vector2i = frontier.pop_front()
+	var frontier_index := 0
+	while frontier_index < frontier.size():
+		var current: Vector2i = frontier[frontier_index]
+		frontier_index += 1
 		for neighbor in get_orthogonal_neighbors(current):
 			if not is_walkable_air_tile(neighbor):
 				continue
@@ -759,7 +774,10 @@ func get_air_tile_for_world_position(world_pos: Vector2) -> Vector2i:
 			return neighbor
 	return above
 
+var miner_path_search_count: int = 0
+
 func find_miner_path(start_tile: Vector2i, goal_tiles: Array[Vector2i]) -> Array[Vector2i]:
+	miner_path_search_count += 1
 	if not is_standable_tile(start_tile):
 		return []
 	if goal_tiles.is_empty():
@@ -775,8 +793,10 @@ func find_miner_path(start_tile: Vector2i, goal_tiles: Array[Vector2i]) -> Array
 	var frontier: Array[Vector2i] = [start_tile]
 	var visited: Dictionary = {start_tile: true}
 	var previous: Dictionary = {}
-	while not frontier.is_empty():
-		var current: Vector2i = frontier.pop_front()
+	var frontier_index := 0
+	while frontier_index < frontier.size():
+		var current: Vector2i = frontier[frontier_index]
+		frontier_index += 1
 		for neighbor in get_miner_walk_neighbors(current):
 			if visited.has(neighbor):
 				continue
@@ -786,6 +806,65 @@ func find_miner_path(start_tile: Vector2i, goal_tiles: Array[Vector2i]) -> Array
 				return _reconstruct_path(previous, start_tile, neighbor)
 			frontier.append(neighbor)
 	return []
+
+## One breadth-first traversal for all candidate work tiles. Finish the nearest
+## distance layer before choosing the stable y/x target tie-breaker.
+func find_nearest_miner_work(start: Vector2i, targets: Array[Vector2i]) -> Dictionary:
+	miner_path_search_count += 1
+	if not is_standable_tile(start):
+		return {}
+	var goals: Dictionary = {}
+	for target in targets:
+		for stand in get_miner_attack_tiles(target):
+			if not is_standable_tile(stand):
+				continue
+			if not goals.has(stand):
+				goals[stand] = []
+			goals[stand].append(target)
+	if goals.is_empty():
+		return {}
+	var frontier: Array[Vector2i] = [start]
+	var visited: Dictionary = {start: true}
+	var previous: Dictionary = {}
+	var index := 0
+	while index < frontier.size():
+		var level_end := frontier.size()
+		var best := Vector2i(-1, -1)
+		var best_stand := Vector2i(-1, -1)
+		while index < level_end:
+			var current := frontier[index]
+			index += 1
+			for raw_target in goals.get(current, []):
+				var target: Vector2i = raw_target
+				if best == Vector2i(-1, -1) or target.y < best.y or (target.y == best.y and target.x < best.x):
+					best = target
+					best_stand = current
+			if best != Vector2i(-1, -1):
+				continue
+			for neighbor in get_miner_walk_neighbors(current):
+				if not visited.has(neighbor):
+					visited[neighbor] = true
+					previous[neighbor] = current
+					frontier.append(neighbor)
+		if best != Vector2i(-1, -1):
+			return {"tile": best, "path": _reconstruct_path(previous, start, best_stand)}
+	return {}
+
+func get_miner_distance_field(start: Vector2i) -> Dictionary:
+	miner_path_search_count += 1
+	if not is_standable_tile(start):
+		return {}
+	var distances: Dictionary = {start: 1}
+	var frontier: Array[Vector2i] = [start]
+	var index := 0
+	while index < frontier.size():
+		var current := frontier[index]
+		index += 1
+		for neighbor in get_miner_walk_neighbors(current):
+			if not distances.has(neighbor):
+				distances[neighbor] = int(distances[current]) + 1
+				frontier.append(neighbor)
+	return distances
 
 func find_troop_path(
 	start_tile: Vector2i,
@@ -895,7 +974,7 @@ func destroy_tile(tile_pos: Vector2i) -> void:
 		return
 	tile_map.erase_cell(TERRAIN_LAYER, tile_pos)
 	tile_map.erase_cell(RESOURCE_LAYER, tile_pos)
-	tile_map.set_cell(UNDERGROUND_LAYER, tile_pos, 0, TILE_UNDERGROUND)
+	_set_excavation_background(tile_pos)
 	_gold_tiles.erase(tile_pos)
 	_tile_health.erase(tile_pos)
 	_ore_health.erase(tile_pos)
@@ -906,6 +985,11 @@ func destroy_tile(tile_pos: Vector2i) -> void:
 	tile_destroyed.emit(tile_pos)
 	_rebuild_current_fog_vision_target()
 	_rebuild_fog_mask()
+
+func _set_excavation_background(tile: Vector2i) -> void:
+	# Keep the excavation in snapshots, but don't leave floating cave walls in the sky.
+	var alternative := OPEN_SKY_ALTERNATIVE if tile.y <= _get_surface_height(tile.x) else 0
+	tile_map.set_cell(UNDERGROUND_LAYER, tile, 0, TILE_UNDERGROUND, alternative)
 
 func apply_test_terrain_layout(
 	surface_heights: Array[int],
@@ -932,7 +1016,7 @@ func apply_test_terrain_layout(
 			continue
 		tile_map.erase_cell(TERRAIN_LAYER, tile)
 		tile_map.erase_cell(RESOURCE_LAYER, tile)
-		tile_map.set_cell(UNDERGROUND_LAYER, tile, 0, TILE_UNDERGROUND)
+		_set_excavation_background(tile)
 		_gold_tiles.erase(tile)
 		_tile_health.erase(tile)
 		_ore_health.erase(tile)
@@ -973,7 +1057,7 @@ func deplete_ore_tile(tile_pos: Vector2i) -> void:
 		return
 	tile_map.erase_cell(TERRAIN_LAYER, tile_pos)
 	tile_map.erase_cell(RESOURCE_LAYER, tile_pos)
-	tile_map.set_cell(UNDERGROUND_LAYER, tile_pos, 0, TILE_UNDERGROUND)
+	_set_excavation_background(tile_pos)
 	_gold_tiles.erase(tile_pos)
 	_ore_health.erase(tile_pos)
 	_tile_health.erase(tile_pos)
@@ -1068,6 +1152,7 @@ func _build_terrain() -> void:
 	_rebuild_fog_mask()
 
 func _reset_terrain_runtime_state() -> void:
+	_fog_transition_pixels.clear()
 	_tile_health.clear()
 	_ore_health.clear()
 	_depleted_ore_tiles.clear()
@@ -1538,8 +1623,37 @@ func _ensure_tileset() -> void:
 	for material_index in range(TERRAIN_MATERIAL_COUNT):
 		for variant_index in range(TERRAIN_TILE_VARIANT_COUNT):
 			source.create_tile(Vector2i(variant_index, material_index))
+	source.create_alternative_tile(TILE_UNDERGROUND, OPEN_SKY_ALTERNATIVE)
+	source.get_tile_data(TILE_UNDERGROUND, OPEN_SKY_ALTERNATIVE).modulate = Color.TRANSPARENT
+	tileset.add_source(_create_mining_overlay_source(), MINING_OVERLAY_SOURCE)
 	tile_map.tile_set = tileset
 	tile_map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+func _create_mining_overlay_source() -> TileSetAtlasSource:
+	# White masks pick up each miner's color from the layer. Keep the border
+	# opaque even on unexplored black tiles, with terrain visible through the fill.
+	var size := TERRAIN_TEXTURE_TILE_SIZE
+	var image := Image.create(size * MiningMask.size(), size, false, Image.FORMAT_RGBA8)
+	for y in range(size):
+		for x in range(size):
+			var edge := mini(mini(x, size - 1 - x), mini(y, size - 1 - y))
+			# Two pixels keep all four sides visible at the minimum 0.5x zoom.
+			var border := edge == 1 or edge == 2
+			var cross := edge >= 4 and (absi(x - y) <= 1 or absi(x + y - size + 1) <= 1)
+			var corner := border and (x < 6 or x >= size - 6) and (y < 6 or y >= size - 6)
+			var rim := 1.0 if edge == 1 else 0.75
+			var draft := Color(1, 1, 1, rim if border else 0.44)
+			var invalid := Color.WHITE if border or cross else Color(0.20, 0.20, 0.20, 0.8)
+			var committed := Color(1, 1, 1, rim if corner else 0.30)
+			image.set_pixel(x + size * MiningMask.DRAFT, y, draft)
+			image.set_pixel(x + size * MiningMask.INVALID, y, invalid)
+			image.set_pixel(x + size * MiningMask.COMMITTED, y, committed)
+	var source := TileSetAtlasSource.new()
+	source.texture = ImageTexture.create_from_image(image)
+	source.texture_region_size = Vector2i(size, size)
+	for i in range(MiningMask.size()):
+		source.create_tile(Vector2i(i, 0))
+	return source
 
 func _apply_world_settings() -> void:
 	grid_width = GameState.map_width
@@ -1558,11 +1672,16 @@ func _fill_rect(image: Image, rect: Rect2i, color: Color) -> void:
 func _rebuild_overlay_layer(layer: int, tiles: Dictionary, color: Color) -> void:
 	_clear_layer_cells(layer)
 	tile_map.set_layer_modulate(layer, color)
+	var mask := MiningMask.COMMITTED
+	if layer == MINING_DRAFT_LAYER:
+		mask = MiningMask.DRAFT
+	elif layer == MINING_INVALID_LAYER:
+		mask = MiningMask.INVALID
 	for raw_tile in tiles.keys():
 		var tile: Vector2i = raw_tile
 		if not has_ground_at_tile(tile):
 			continue
-		tile_map.set_cell(layer, tile, 0, TILE_GOLD)
+		tile_map.set_cell(layer, tile, MINING_OVERLAY_SOURCE, Vector2i(mask, 0))
 
 func _clear_layer_cells(layer: int) -> void:
 	tile_map.clear_layer(layer)
@@ -1579,8 +1698,10 @@ func _get_air_connected_selected_tiles(selected_tiles: Dictionary) -> Dictionary
 				connected[tile] = true
 				frontier.append(tile)
 				break
-	while not frontier.is_empty():
-		var current: Vector2i = frontier.pop_front()
+	var frontier_index := 0
+	while frontier_index < frontier.size():
+		var current: Vector2i = frontier[frontier_index]
+		frontier_index += 1
 		for neighbor in get_orthogonal_neighbors(current):
 			if not selected_tiles.has(neighbor):
 				continue
@@ -1676,12 +1797,21 @@ func _apply_fog_exploration_snapshot(team: int, snapshot: Dictionary) -> void:
 		_rebuild_fog_mask()
 
 func _rebuild_current_fog_vision_target() -> void:
+	_fog_transition_pixels.clear()
 	if _fog_local_team == GameState.Team.NONE:
 		_fog_current_target_image = _create_fog_strength_image()
 		return
 	_fog_current_target_image = _build_fog_vision_image(
 		_fog_current_sources_by_team.get(_fog_local_team, [])
 	)
+	if _fog_current_display_image == null or _fog_current_display_image.get_size() != _fog_current_target_image.get_size():
+		_fog_current_display_image = _create_fog_strength_image()
+	var target_bytes := _fog_current_target_image.get_data()
+	var display_bytes := _fog_current_display_image.get_data()
+	var width := _fog_current_target_image.get_width()
+	for index in range(target_bytes.size()):
+		if target_bytes[index] != display_bytes[index]:
+			_fog_transition_pixels.append(Vector2i(index % width, int(index / width)))
 
 func _build_fog_vision_image(sources: Array) -> Image:
 	var image := _create_fog_strength_image()
@@ -1700,6 +1830,12 @@ func _stamp_fog_vision_image(
 	connected_air: Dictionary
 ) -> bool:
 	if image == null or connected_air.is_empty():
+		return false
+	var underground_air: Dictionary = {}
+	for tile in connected_air:
+		if _is_underground_air_fog_candidate(tile):
+			underground_air[tile] = true
+	if underground_air.is_empty():
 		return false
 	var center: Vector2 = source["center"]
 	var radius_world := float(source["radius_tiles"]) * float(tile_size)
@@ -1721,10 +1857,10 @@ func _stamp_fog_vision_image(
 			if not _is_underground_fog_candidate(tile_pos):
 				continue
 			var strength := 0.0
-			if _is_underground_air_fog_candidate(tile_pos) and connected_air.has(tile_pos):
+			if _is_underground_air_fog_candidate(tile_pos) and underground_air.has(tile_pos):
 				strength = _get_fog_source_circle_strength(world_pos, source)
 			elif has_ground_at_tile(tile_pos):
-				strength = _get_fog_wall_strength(world_pos, source, connected_air)
+				strength = _get_fog_wall_strength(world_pos, source, underground_air)
 			if strength <= image.get_pixelv(pixel).r + 0.001:
 				continue
 			image.set_pixelv(pixel, Color(strength, 0, 0, 1))
@@ -1744,16 +1880,21 @@ func _get_fog_wall_strength(
 ) -> float:
 	var wall_width := maxf(1.0, float(source["wall_feather_tiles"]) * float(tile_size))
 	var nearest := INF
-	for raw_tile in connected_air.keys():
-		var tile: Vector2i = raw_tile
-		if not _is_underground_air_fog_candidate(tile):
-			continue
-		var rect := Rect2(Vector2(tile * tile_size), Vector2(tile_size, tile_size))
-		var closest := Vector2(
-			clampf(world_pos.x, rect.position.x, rect.end.x),
-			clampf(world_pos.y, rect.position.y, rect.end.y)
-		)
-		nearest = minf(nearest, world_pos.distance_to(closest))
+	# Only air tiles within the feather radius can contribute nonzero strength.
+	# Avoid scanning the entire connected component for every mask pixel.
+	var minimum := world_to_tile(world_pos - Vector2.ONE * wall_width)
+	var maximum := world_to_tile(world_pos + Vector2.ONE * wall_width)
+	for x in range(minimum.x, maximum.x + 1):
+		for y in range(minimum.y, maximum.y + 1):
+			var tile := Vector2i(x, y)
+			if not connected_air.has(tile) or not _is_underground_air_fog_candidate(tile):
+				continue
+			var rect := Rect2(Vector2(tile * tile_size), Vector2(tile_size, tile_size))
+			var closest := Vector2(
+				clampf(world_pos.x, rect.position.x, rect.end.x),
+				clampf(world_pos.y, rect.position.y, rect.end.y)
+			)
+			nearest = minf(nearest, world_pos.distance_to(closest))
 	if nearest == INF:
 		return 0.0
 	var wall_strength := 1.0 - smoothstep(0.0, wall_width, nearest)
@@ -1782,8 +1923,10 @@ func _get_connected_air_lookup_for_source(source: Dictionary) -> Dictionary:
 	var connected: Dictionary = {}
 	var frontier: Array[Vector2i] = [start_tile]
 	var visited: Dictionary = {start_tile: true}
-	while not frontier.is_empty():
-		var current: Vector2i = frontier.pop_front()
+	var frontier_index := 0
+	while frontier_index < frontier.size():
+		var current: Vector2i = frontier[frontier_index]
+		frontier_index += 1
 		if not _does_tile_intersect_fog_circle(current, center, radius_world):
 			continue
 		connected[current] = true
@@ -1809,23 +1952,21 @@ func _update_fog_vision_transition(delta: float) -> void:
 		_rebuild_fog_mask()
 	var exploration := _get_or_create_fog_exploration_image(_fog_local_team)
 	var changed := false
-	for pixel_x in range(_fog_current_display_image.get_width()):
-		for pixel_y in range(_fog_current_display_image.get_height()):
-			var pixel := Vector2i(pixel_x, pixel_y)
-			var current := _fog_current_display_image.get_pixelv(pixel).r
-			var target := _fog_current_target_image.get_pixelv(pixel).r
-			if is_equal_approx(current, target):
-				continue
-			var duration := fog_vision_appear_duration_sec if target > current \
-				else fog_vision_recede_duration_sec
-			var next_value := move_toward(current, target, delta / maxf(0.01, duration))
-			_fog_current_display_image.set_pixelv(pixel, Color(next_value, 0, 0, 1))
-			var alpha := 0.0
-			var tile_pos := world_to_tile(_fog_mask_pixel_to_world(pixel))
-			if _is_underground_fog_candidate(tile_pos):
-				alpha = _compose_fog_alpha(exploration.get_pixelv(pixel).r, next_value)
-			_fog_mask_image.set_pixelv(pixel, Color(0, 0, 0, alpha))
-			changed = true
+	var pending: Array[Vector2i] = []
+	for pixel in _fog_transition_pixels:
+		var current := _fog_current_display_image.get_pixelv(pixel).r
+		var target := _fog_current_target_image.get_pixelv(pixel).r
+		if is_equal_approx(current, target):
+			continue
+		var duration := fog_vision_appear_duration_sec if target > current \
+			else fog_vision_recede_duration_sec
+		var next_value := move_toward(current, target, delta / maxf(0.01, duration))
+		_fog_current_display_image.set_pixelv(pixel, Color(next_value, 0, 0, 1))
+		_write_fog_mask_pixel(pixel, exploration)
+		if not is_equal_approx(_fog_current_display_image.get_pixelv(pixel).r, target):
+			pending.append(pixel)
+		changed = true
+	_fog_transition_pixels = pending
 	if changed:
 		if _fog_mask_texture == null:
 			_fog_mask_texture = ImageTexture.create_from_image(_fog_mask_image)
@@ -1836,6 +1977,31 @@ func _update_fog_vision_transition(delta: float) -> void:
 func _compose_fog_alpha(explored: float, current: float) -> float:
 	var inactive_alpha := lerpf(1.0, fog_explored_opacity, clampf(explored, 0.0, 1.0))
 	return inactive_alpha * (1.0 - clampf(current, 0.0, 1.0))
+
+func _write_fog_mask_pixel(pixel: Vector2i, exploration: Image) -> void:
+	var tile := pixel / FOG_MASK_PIXELS_PER_TILE
+	if not _is_underground_fog_candidate(tile):
+		return
+	var alpha := _compose_fog_alpha(
+		exploration.get_pixelv(pixel).r, _fog_current_display_image.get_pixelv(pixel).r
+	)
+	# Fade into the soil below the grass and around steps in the surface.
+	# This is display-only. Never brighten ore or alter team vision.
+	var depth := tile.y - _get_surface_height(tile.x)
+	if depth <= 2 and not is_ore_tile(tile):
+		var local := _fog_mask_pixel_to_world(pixel) / float(tile_size) - Vector2(tile)
+		var below_grass := float(depth - 1) + local.y
+		var distance := below_grass
+		for side in [-1, 1]:
+			var x: int = tile.x + side
+			if x < 0 or x >= grid_width:
+				continue
+			var dx := local.x if side < 0 else 1.0 - local.x
+			var dy := maxf(0.0, tile.y + local.y - (_get_surface_height(x) + 1))
+			distance = minf(distance, Vector2(dx * 1.5, dy).length())
+		# Return to full shadow before deeper strata and ore begin.
+		alpha *= smoothstep(0.0, 1.5, maxf(distance, below_grass - 0.5))
+	_fog_mask_image.set_pixelv(pixel, Color(0, 0, 0, alpha))
 
 func _sample_fog_strength_image(image: Image, world_pos: Vector2) -> float:
 	if image == null:
@@ -1877,15 +2043,7 @@ func _rebuild_fog_mask() -> void:
 			_fog_current_display_image = _create_fog_strength_image()
 		for pixel_x in range(image_width):
 			for pixel_y in range(image_height):
-				var pixel := Vector2i(pixel_x, pixel_y)
-				var tile_pos := world_to_tile(_fog_mask_pixel_to_world(pixel))
-				if not _is_underground_fog_candidate(tile_pos):
-					continue
-				var alpha := _compose_fog_alpha(
-					exploration.get_pixelv(pixel).r,
-					_fog_current_display_image.get_pixelv(pixel).r
-				)
-				_fog_mask_image.set_pixelv(pixel, Color(0, 0, 0, alpha))
+				_write_fog_mask_pixel(Vector2i(pixel_x, pixel_y), exploration)
 	if _fog_mask_texture == null \
 			or _fog_mask_texture.get_width() != image_width \
 			or _fog_mask_texture.get_height() != image_height:

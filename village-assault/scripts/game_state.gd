@@ -15,11 +15,10 @@ enum Team {
 	RIGHT = 1,
 }
 
+const LOBBY_RESERVATION_TIMEOUT_MSEC: int = 60000
 const STARTING_MONEY: int = 100
 const PASSIVE_INCOME_INTERVAL_SEC: float = 10.0
 const PASSIVE_INCOME_AMOUNT: int = 1
-# TODO: Replace or supplement passive income with host-authoritative miner delivery income.
-# TODO: Add an explicit resource-return money credit API for mined gold hand-ins.
 ## Which scene the game is currently in, so reconnecting clients land in the right place.
 ## Set by scene scripts on _ready(). Values: "boot_menu", "lobby", "game"
 var current_scene: String = "boot_menu"
@@ -52,7 +51,7 @@ func _ready() -> void:
 
 func _on_host_started(_port: int) -> void:
 	DebugConsole.log_msg("GS._on_host_started: is_server=%s peer_team=%s inactive=%s" % [str(multiplayer.is_server()), str(_peer_team.keys()), str(_inactive_peers.keys())])
-	if not multiplayer.is_server():
+	if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
 		return
 	var is_rehost := _peer_team.has(1)
 	_assign_team_to_peer(1)
@@ -71,7 +70,7 @@ func _on_join_started(_address: String, _port: int) -> void:
 func _on_peer_connected(peer_id: int) -> void:
 	DebugConsole.log_msg("GS._on_peer_connected: peer=%d is_server=%s inactive=%s" % [peer_id, str(multiplayer.is_server()), str(_inactive_peers.keys())])
 	if multiplayer.is_server():
-		if not try_restore_peer(peer_id):
+		if not try_restore_peer(peer_id, NetworkManager.get_peer_token(peer_id)):
 			_assign_team_to_peer(peer_id)
 		_send_world_settings(peer_id)
 
@@ -83,18 +82,26 @@ func _on_peer_disconnected(peer_id: int) -> void:
 			"team": team,
 			"money": _peer_money.get(peer_id, 0),
 			"disconnect_time": Time.get_ticks_msec(),
+			"reconnect_token": NetworkManager.get_peer_token(peer_id),
 		}
 		_disconnected_peer_id = peer_id
 		peer_disconnected_graceful.emit(peer_id)
+	NetworkManager._peer_tokens.erase(peer_id)
 	_peer_team.erase(peer_id)
 	_peer_money.erase(peer_id)
 	player_removed.emit(peer_id)
 
-func try_restore_peer(new_peer_id: int) -> bool:
+func try_restore_peer(new_peer_id: int, token: String = "") -> bool:
 	if _inactive_peers.is_empty():
 		DebugConsole.log_msg("GS.try_restore_peer: no inactive peers")
 		return false
-	var old_peer_id: int = _inactive_peers.keys()[0]
+	var old_peer_id: int = -1
+	for candidate in _inactive_peers.keys():
+		if not token.is_empty() and _inactive_peers[candidate].get("reconnect_token", "") == token:
+			old_peer_id = candidate
+			break
+	if old_peer_id == -1:
+		return false
 	DebugConsole.log_msg("GS.try_restore_peer: restoring old=%d as new=%d" % [old_peer_id, new_peer_id])
 	var record: Dictionary = _inactive_peers[old_peer_id]
 	var team: int = record["team"]
@@ -113,14 +120,26 @@ func try_restore_peer(new_peer_id: int) -> bool:
 	money_updated.emit(new_peer_id, money)
 	return true
 
+## A running match keeps its slot reserved until the host ends the session.
+## A lobby may accept a new player after an abandoned reservation expires.
+func expire_lobby_reservations() -> void:
+	if current_scene != "lobby":
+		return
+	for peer_id in _inactive_peers.keys():
+		var disconnected_at := int(_inactive_peers[peer_id].get("disconnect_time", Time.get_ticks_msec()))
+		if Time.get_ticks_msec() - disconnected_at >= LOBBY_RESERVATION_TIMEOUT_MSEC:
+			clear_inactive_peer(peer_id)
+
 func clear_inactive_peer(peer_id: int) -> void:
 	_inactive_peers.erase(peer_id)
 	_disconnected_peer_id = -1
 
 func _assign_team_to_peer(peer_id: int) -> void:
-	if not multiplayer.is_server():
+	if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
 		return
 	if _peer_team.has(peer_id):
+		return
+	if _peer_team.size() + _inactive_peers.size() >= 2:
 		return
 	var left_count := _count_team(Team.LEFT)
 	var right_count := _count_team(Team.RIGHT)
@@ -184,6 +203,15 @@ func _receive_scene_redirect(scene_name: String) -> void:
 			scene_path = "res://scenes/boot_menu.tscn"
 	get_tree().change_scene_to_file(scene_path)
 
+@rpc("any_peer", "reliable")
+func request_current_scene() -> void:
+	if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if get_team_for_peer(sender) != Team.NONE:
+		_send_world_settings(sender)
+		_receive_scene_redirect.rpc_id(sender, current_scene)
+
 func get_team_for_peer(peer_id: int) -> int:
 	return _peer_team.get(peer_id, Team.NONE)
 
@@ -202,7 +230,7 @@ func set_current_scene(scene_name: String) -> void:
 	_update_passive_income_timer_state()
 
 func set_money_for_peer(peer_id: int, money: int) -> void:
-	if not multiplayer.is_server():
+	if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
 		return
 	_peer_money[peer_id] = money
 	money_updated.emit(peer_id, money)
@@ -212,7 +240,7 @@ func set_money_for_peer(peer_id: int, money: int) -> void:
 		_receive_player_state.rpc_id(peer_id, _peer_team.get(peer_id, Team.NONE), money)
 
 func enqueue_spawn(request: Dictionary) -> void:
-	if not multiplayer.is_server():
+	if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
 		return
 	_spawn_queue.append(request)
 
@@ -305,7 +333,7 @@ func _update_passive_income_timer_state() -> void:
 		_passive_income_timer.stop()
 
 func _on_passive_income_timer_timeout() -> void:
-	if not multiplayer.is_server():
+	if multiplayer.multiplayer_peer == null or not multiplayer.is_server():
 		return
 	if current_scene != "game":
 		return

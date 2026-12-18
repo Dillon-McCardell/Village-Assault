@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from runtime_logs import unexpected_runtime_errors
+
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PROJECT_DIR = ROOT_DIR / "village-assault"
@@ -52,6 +54,7 @@ def resolve_godot_binary(explicit_path: str | None) -> str:
     candidates = [
         explicit_path,
         os.environ.get("GODOT_BIN"),
+        "/Applications/Godot.app/Contents/MacOS/Godot",
         str(Path.home() / "Downloads/Godot.app/Contents/MacOS/Godot"),
         shutil.which("godot4"),
         shutil.which("godot"),
@@ -266,6 +269,9 @@ def main() -> int:
         print(f"Artifacts: {artifacts_dir}")
         print("Processes: " + ", ".join(f"{role}={process.pid}" for role, process, _ in roles))
         if args.exit_after_ready:
+            errors = unexpected_runtime_errors(artifacts_dir, run_id)
+            if errors:
+                raise SessionError("Unexpected runtime errors:\n" + "\n".join(errors))
             return 0
         if args.run_automation:
             completion_events = {
@@ -279,6 +285,9 @@ def main() -> int:
                 for role, process, event_path in roles
             }
             verify_automation_states(completion_events)
+            errors = unexpected_runtime_errors(artifacts_dir, run_id)
+            if errors:
+                raise SessionError("Unexpected runtime errors:\n" + "\n".join(errors))
             print("Custom session automation passed on every peer.")
             return 0
         print("Press Ctrl-C to stop the session.")

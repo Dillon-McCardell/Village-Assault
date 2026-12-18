@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from runtime_logs import unexpected_runtime_errors
+
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 PROJECT_DIR = ROOT_DIR / "village-assault"
@@ -87,6 +89,7 @@ def resolve_godot_binary(explicit_path: str | None) -> str:
     candidates = [
         explicit_path,
         os.environ.get("GODOT_BIN"),
+        "/Applications/Godot.app/Contents/MacOS/Godot",
         shutil.which("godot4"),
         shutil.which("godot"),
     ]
@@ -589,6 +592,8 @@ def main() -> int:
         ]
         assert_true(not failure_events, f"Child process reported failure events: {json.dumps(failure_events, sort_keys=True)}")
 
+        runtime_errors = unexpected_runtime_errors(artifacts_dir, run_id)
+        assert_true(not runtime_errors, "Unexpected runtime errors:\n" + "\n".join(runtime_errors))
         print(f"Reconnect harness passed for scenario '{args.scenario}'.")
         print(f"Artifacts: {artifacts_dir}")
         print(f"Port: {port}")

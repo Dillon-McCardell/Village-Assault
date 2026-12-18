@@ -1,0 +1,10 @@
+{
+  "name": "Repeated reconnect during combat and worker jobs",
+  "map": {"width": 64, "height": 32, "seed": 424242},
+  "troops": [
+    {"type": "troop_grunt", "team": "left", "tile": [5, 7], "unit_id": 101, "frozen": true},
+    {"type": "troop_grunt", "team": "right", "tile": [6, 7], "unit_id": 102, "frozen": true},
+    {"type": "troop_miner", "team": "right", "tile": [20, 7], "unit_id": 201, "frozen": true},
+    {"type": "troop_miner", "team": "right", "tile": [35, 7], "unit_id": 202, "frozen": true}
+  ]
+}

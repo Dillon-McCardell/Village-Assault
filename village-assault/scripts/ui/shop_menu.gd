@@ -102,6 +102,9 @@ func _build_buttons() -> void:
 			var item_button := _make_button(label, func() -> void:
 				_on_item_pressed(i, j)
 			)
+			item_button.disabled = item.category != "Troops"
+			if item_button.disabled:
+				item_button.tooltip_text = "Unavailable"
 			add_child(item_button)
 			item_row.append(item_button)
 		_item_buttons.append(item_row)
@@ -221,6 +224,10 @@ func _request_purchase(category_index: int, item_index: int) -> void:
 	_process_purchase_request(peer_id, item)
 
 func _process_purchase_request(peer_id: int, item: ShopItem) -> void:
+	if not _is_multiplayer_server() or item == null or item.category != "Troops":
+		return
+	if GameState.get_team_for_peer(peer_id) == GameState.Team.NONE:
+		return
 	var price: int = item.price
 	var current_money := GameState.get_money_for_peer(peer_id)
 	if current_money < price:
@@ -232,7 +239,7 @@ func _process_purchase_request(peer_id: int, item: ShopItem) -> void:
 	if item.category == "Troops":
 		var team := GameState.get_team_for_peer(peer_id)
 		DebugConsole.log_msg("Enqueuing spawn: peer=%d item=%s team=%d" % [peer_id, item.id, team])
-		GameState.enqueue_spawn({ "peer_id": peer_id, "item_id": item.id, "team": team })
+		GameState.enqueue_spawn({ "peer_id": peer_id, "item_id": item.id, "team": team, "price": price })
 
 func _can_purchase_miner(peer_id: int) -> bool:
 	var team := GameState.get_team_for_peer(peer_id)

@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_DIR="$ROOT_DIR/village-assault"
-DEFAULT_GODOT_BIN="/Users/dmccard/Downloads/Godot.app/Contents/MacOS/Godot"
+DEFAULT_GODOT_BIN="/Applications/Godot.app/Contents/MacOS/Godot"
 HEADLESS=1
 GODOT_BIN="${GODOT_BIN:-}"
 
@@ -16,6 +16,7 @@ Runs all automated test suites for Village Assault:
 - Reconnect acceptance harness (`game_reconnect`)
 - Reconnect acceptance harness (`lobby_reconnect`)
 - Grouped mining host/client acceptance scenario
+- Admission and repeated reconnect stability scenario
 
 Options:
   --godot-bin PATH  Path to the Godot executable.
@@ -104,5 +105,9 @@ printf '\n==> Running multiplayer scenario: grouped mining\n'
     --run-automation \
     "${HARNESS_ARGS[@]}"
 )
+
+printf '\n==> Running admission and repeated reconnect stability harness\n'
+python3 "$ROOT_DIR/tools/run_stability_harness.py" \
+  --godot-bin "$GODOT_BIN" --cycles 2
 
 printf '\nAll automated test suites passed.\n'

@@ -484,8 +484,12 @@ func test_mining_selection_layers_render_and_clear_independently() -> void:
 	manager.set_mining_draft_tiles({draft_tile: true})
 	manager.set_mining_committed_tiles({committed_tile: true})
 
-	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_DRAFT_LAYER, draft_tile)).is_equal(0)
-	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_COMMITTED_LAYER, committed_tile)).is_equal(0)
+	assert_int(manager.tile_map.get_cell_source_id(
+		manager.MINING_DRAFT_LAYER, draft_tile
+	)).is_equal(manager.MINING_OVERLAY_SOURCE)
+	assert_int(manager.tile_map.get_cell_source_id(
+		manager.MINING_COMMITTED_LAYER, committed_tile
+	)).is_equal(manager.MINING_OVERLAY_SOURCE)
 	assert_float(manager.tile_map.get_layer_modulate(manager.MINING_DRAFT_LAYER).a).is_equal_approx(
 		manager.MINING_DRAFT_ALPHA,
 		0.001
@@ -500,6 +504,31 @@ func test_mining_selection_layers_render_and_clear_independently() -> void:
 	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_DRAFT_LAYER, draft_tile)).is_equal(-1)
 	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_COMMITTED_LAYER, committed_tile)).is_equal(-1)
 
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_mining_masks_cover_the_tile_and_distinguish_each_state() -> void:
+	_terrain_harness.reset_runtime_state()
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var source := manager.tile_map.tile_set.get_source(manager.MINING_OVERLAY_SOURCE) as TileSetAtlasSource
+	var image := source.texture.get_image()
+	var size := manager.TERRAIN_TEXTURE_TILE_SIZE
+	var center := size / 2
+	var draft := size * manager.MiningMask.DRAFT
+	var invalid := size * manager.MiningMask.INVALID
+	var committed := size * manager.MiningMask.COMMITTED
+	var minimum_alpha := 1.0
+	for y in range(size):
+		for x in range(size):
+			minimum_alpha = minf(minimum_alpha, image.get_pixel(draft + x, y).a)
+	assert_float(minimum_alpha * manager.MINING_DRAFT_ALPHA).is_greater(0.4)
+	assert_float(image.get_pixel(draft + center, 1).a).is_equal(1.0)
+	assert_float(image.get_pixel(draft + center, 2).a).is_greater(0.7)
+	assert_float(image.get_pixel(invalid + center, center).r).is_equal(1.0)
+	assert_float(image.get_pixel(invalid + center, 4).r).is_less(0.3)
+	assert_float(image.get_pixel(committed + 1, 1).a).is_equal(1.0)
+	assert_float(image.get_pixel(committed + center, 1).a).is_less(0.4)
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
@@ -876,6 +905,47 @@ func test_world_state_snapshot_reapplies_destroyed_tiles_depleted_ore_and_reveal
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
+func test_surface_fog_rounds_steps_without_granting_vision() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(32, 20, 10010)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var heights: Array[int] = []
+	heights.resize(manager.grid_width)
+	heights.fill(8)
+	heights[10] = 7
+	heights[11] = 7
+	manager.apply_test_terrain_layout(heights, [], [])
+	manager.set_fog_local_team(GameState.Team.LEFT)
+	var tile := Vector2i(10, 8)
+	var center := manager.tile_to_world_center(tile)
+	var edge := center - Vector2(6, 0)
+	assert_float(manager._get_fog_mask_alpha_at_world(center - Vector2(0, 16))).is_equal(0.0)
+	assert_float(manager._get_fog_mask_alpha_at_world(edge)).is_between(0.01, 0.1)
+	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_between(0.3, 0.5)
+	assert_float(manager._get_fog_mask_alpha_at_world(center + Vector2(0, 32))).is_equal(1.0)
+	assert_bool(manager.is_fog_revealed_to_team(tile, GameState.Team.LEFT)).is_false()
+	assert_float(manager.get_current_fog_visibility_at_world_position(edge, GameState.Team.LEFT)).is_equal(0.0)
+
+	manager.destroy_tile(tile + Vector2i.UP)
+	manager.destroy_tile(tile)
+	var layer := manager.UNDERGROUND_LAYER
+	assert_int(manager.tile_map.get_cell_alternative_tile(layer, tile + Vector2i.UP)).is_equal(
+		manager.OPEN_SKY_ALTERNATIVE
+	)
+	assert_int(manager.tile_map.get_cell_alternative_tile(layer, tile)).is_equal(0)
+	assert_array(manager.get_destroyed_terrain_tiles()).contains([tile + Vector2i.UP, tile])
+	manager.set_current_fog_vision_sources_for_team(GameState.Team.LEFT, [
+		{"center": center, "radius_tiles": 3.0}
+	])
+	manager._update_fog_vision_transition(1.0)
+	assert_float(manager._get_fog_mask_alpha_at_world(edge)).is_equal(0.0)
+	manager.set_current_fog_vision_sources_for_team(GameState.Team.LEFT, [])
+	manager._update_fog_vision_transition(1.0)
+	assert_float(manager._get_fog_mask_alpha_at_world(edge)).is_between(0.01, 0.1)
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
 func test_fog_reveal_state_resets_per_team_after_terrain_rebuild() -> void:
 	_terrain_harness.reset_runtime_state()
 	GameState.set_world_settings(32, 20, 10006)
@@ -1216,5 +1286,58 @@ func test_current_fog_vision_feathers_one_block_into_cavern_walls() -> void:
 	assert_float(deep_wall).is_less(0.2)
 	assert_float(near_wall).is_greater(deep_wall)
 
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_world_snapshot_preserves_depleted_ore_classification() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(64, 32, 424242)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var ore: Vector2i = manager.get_gold_tiles().keys()[0]
+	manager.apply_world_state_snapshot([ore], [ore], {})
+	assert_bool(manager.is_ore_tile(ore)).is_false()
+	assert_array(manager.get_depleted_ore_tiles()).contains([ore])
+	manager.apply_world_state_snapshot([ore], [ore], {})
+	assert_array(manager.get_depleted_ore_tiles()).contains([ore])
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_nearest_miner_work_uses_distance_then_stable_target_coordinates() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(32, 20, 424242)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var heights: Array[int] = []
+	heights.resize(32)
+	heights.fill(8)
+	manager.apply_test_terrain_layout(heights, [], [])
+	var targets: Array[Vector2i] = [Vector2i(14, 8), Vector2i(6, 8)]
+	var chosen := manager.find_nearest_miner_work(Vector2i(10, 7), targets)
+	assert_vector(chosen["tile"]).is_equal(Vector2i(6, 8))
+	var path: Array[Vector2i] = chosen["path"]
+	assert_vector(path[0]).is_equal(Vector2i(10, 7))
+	assert_vector(path[-1]).is_equal(Vector2i(7, 7))
+	var distances := manager.get_miner_distance_field(Vector2i(10, 7))
+	assert_int(int(distances[path[-1]])).is_equal(path.size())
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_circle_fog_delta_matches_authoritative_feathered_pixels() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(32, 24, 424242)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var center := Vector2i(14, 15)
+	for x in range(-4, 5):
+		for y in range(-4, 5):
+			_make_underground_air(manager, center + Vector2i(x, y))
+	var source := manager._normalize_fog_source({"center": manager.tile_to_world_center(center), "radius_tiles": 3.0, "edge_feather_tiles": 1.0, "wall_feather_tiles": 1.0}, true)
+	var tiles := manager.reveal_fog_from_source_for_team(0, source)
+	var expected: Dictionary = manager.get_revealed_fog_snapshot_for_team(0)[0]
+	manager._fog_exploration_images_by_team[0] = manager._create_fog_strength_image()
+	manager.apply_revealed_fog_delta_for_team(0, tiles, [source])
+	var actual: Dictionary = manager.get_revealed_fog_snapshot_for_team(0)[0]
+	assert_that(actual["data"]).is_equal(expected["data"])
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()

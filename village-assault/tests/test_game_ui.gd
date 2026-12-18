@@ -97,12 +97,17 @@ func test_local_disconnect_shows_self_disconnect_message_and_pauses() -> void:
 	_clear_node(game)
 	_reset_runtime_state()
 
-func test_reconnect_success_hides_overlay_and_unpauses() -> void:
+func test_transport_reconnect_waits_for_world_ack_before_unpausing() -> void:
 	var game := _start_host_game()
 	game._on_local_disconnected_game()
 
 	game._on_reconnect_succeeded_game()
 
+	assert_bool(get_tree().paused).is_true()
+	assert_bool(_overlay_visible(game)).is_true()
+	game._pending_restore_peer = 1
+	assert_bool(game._finish_world_restore(99)).is_false()
+	assert_bool(game._finish_world_restore(1)).is_true()
 	assert_bool(get_tree().paused).is_false()
 	assert_bool(_overlay_visible(game)).is_false()
 
@@ -179,4 +184,21 @@ func test_pause_menu_message_and_button_visibility_modes() -> void:
 	assert_bool(pause_menu.get_node("Background").visible).is_false()
 
 	_clear_node(pause_menu)
+	_reset_runtime_state()
+
+func test_pause_requests_respect_owner_and_disconnect_suspension() -> void:
+	var game := _start_host_game()
+	GameState._peer_team[2] = GameState.Team.RIGHT
+	assert_bool(game._apply_pause_request(1, true)).is_true()
+	assert_bool(game._apply_pause_request(2, false)).is_false()
+	assert_bool(game._apply_pause_request(2, true)).is_false()
+	assert_bool(get_tree().paused).is_true()
+	game._on_peer_disconnected_graceful(2)
+	assert_bool(game._apply_pause_request(1, false)).is_false()
+	game._pending_restore_peer = 2
+	assert_bool(game._finish_world_restore(2)).is_true()
+	assert_bool(get_tree().paused).is_true()
+	assert_bool(game._apply_pause_request(1, false)).is_true()
+	assert_bool(get_tree().paused).is_false()
+	_clear_node(game)
 	_reset_runtime_state()

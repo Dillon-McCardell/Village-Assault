@@ -36,6 +36,10 @@ var _team: int = GameState.Team.NONE
 @export var team: int = GameState.Team.NONE:
 	set(value):
 		_team = value
+		if is_inside_tree():
+			var scene := get_tree().current_scene
+			if scene != null and scene.has_method("_invalidate_combat_cache"):
+				scene._invalidate_combat_cache()
 		_update_color()
 	get:
 		return _team
@@ -92,7 +96,8 @@ var _troop_movement_target_tile: Vector2i = TROOP_INVALID_TILE
 var _troop_path_tiles: Array[Vector2i] = []
 var _troop_path_index: int = 0
 var _troop_path_goal_tile: Vector2i = TROOP_INVALID_TILE
-var _selection_outline: Line2D = null
+var _selected := false
+var _selection_active := false
 
 func _enter_tree() -> void:
 	_configure_synchronizer()
@@ -112,7 +117,6 @@ func _ready() -> void:
 		_world_rect = _territory_manager.get_world_pixel_rect()
 	_snap_to_ground()
 	_initialize_defense_anchor_if_needed()
-	_ensure_selection_outline()
 	_update_color()
 	_refresh_health_bar()
 
@@ -172,7 +176,11 @@ func sync_current_health(value: int) -> void:
 func _get_enemy_target() -> Node2D:
 	if current_order == TacticalOrder.RETREAT:
 		return null
-	for node in get_tree().get_nodes_in_group("troops"):
+	var scene := get_tree().current_scene
+	var candidates: Array = scene.get_enemy_candidates_for_team(team) if scene != null and scene.has_method("get_enemy_candidates_for_team") else get_tree().get_nodes_in_group("troops")
+	for node in candidates:
+		if not is_instance_valid(node):
+			continue
 		if node == self:
 			continue
 		if not node is Node2D:
@@ -265,60 +273,55 @@ func get_command_state() -> Dictionary:
 func get_role_actions() -> Array[Dictionary]:
 	return []
 
-func get_selection_world_rect() -> Rect2:
+func _selection_body_rect() -> Rect2:
 	var current_body := _get_body()
 	if current_body == null or current_body.polygon.is_empty():
-		return Rect2(global_position - Vector2(8.0, unit_height * 0.5), Vector2(16.0, unit_height))
-	var min_point := current_body.polygon[0]
-	var max_point := current_body.polygon[0]
-	for point in current_body.polygon:
-		min_point.x = minf(min_point.x, point.x)
-		min_point.y = minf(min_point.y, point.y)
-		max_point.x = maxf(max_point.x, point.x)
-		max_point.y = maxf(max_point.y, point.y)
-	return Rect2(global_position + min_point, max_point - min_point).grow(4.0)
+		return Rect2(-8.0, -unit_height, 16.0, unit_height)
+	var points := current_body.polygon
+	var bounds := Rect2(points[0], Vector2.ZERO)
+	for point in points:
+		bounds = bounds.expand(point)
+	# Troops are anchored at their feet. The polygon is offset upward after spawn.
+	bounds.position += current_body.offset
+	return current_body.transform * bounds
+
+func get_selection_world_rect() -> Rect2:
+	return global_transform * _selection_body_rect().grow(4.0)
 
 func set_selection_visual(selected: bool, active: bool = true) -> void:
-	_ensure_selection_outline()
-	if _selection_outline == null:
+	if _selected == selected and _selection_active == active:
 		return
-	_selection_outline.visible = selected
-	_selection_outline.default_color = (
-		Color(0.35, 0.9, 1.0, 1.0) if active else Color(0.65, 0.68, 0.72, 0.55)
-	)
+	_selected = selected
+	_selection_active = active
+	queue_redraw()
+
+func _selection_marker_tip() -> Vector2:
+	var bounds := _selection_body_rect()
+	var top := bounds.position.y
+	if _health_bar_root != null and _health_bar_root.visible:
+		top = minf(top, _health_bar_root.position.y + _health_bar_border.position.y)
+	return Vector2(bounds.get_center().x, top - 2.0)
+
+func _draw() -> void:
+	if not _selected:
+		return
+	# Stepped edges keep the pointer crisp against sky, soil and black fog.
+	var tip := _selection_marker_tip()
+	var ink := Color("142333")
+	var fill := Color("ffcb48") if _selection_active else Color("96a4b4")
+	var highlight := Color("fff5bc") if _selection_active else Color("c0c9d3")
+	for row in range(8):
+		var half_width := mini(6, row + 2)
+		var start := tip - Vector2(half_width, row + 1)
+		var strip := Rect2(start, Vector2(half_width * 2, 1))
+		draw_rect(strip, ink)
+		if row > 0 and row < 7:
+			var inset := 1 if row >= 5 else 2
+			strip = strip.grow_individual(-inset, 0, -inset, 0)
+			draw_rect(strip, highlight if row == 6 else fill)
 
 func _on_tactical_order_replaced() -> void:
 	pass
-
-func _ensure_selection_outline() -> void:
-	if _selection_outline != null and is_instance_valid(_selection_outline):
-		return
-	var current_body := _get_body()
-	if current_body == null or current_body.polygon.is_empty():
-		return
-	var min_point := current_body.polygon[0]
-	var max_point := current_body.polygon[0]
-	for point in current_body.polygon:
-		min_point.x = minf(min_point.x, point.x)
-		min_point.y = minf(min_point.y, point.y)
-		max_point.x = maxf(max_point.x, point.x)
-		max_point.y = maxf(max_point.y, point.y)
-	min_point -= Vector2(3.0, 3.0)
-	max_point += Vector2(3.0, 3.0)
-	_selection_outline = Line2D.new()
-	_selection_outline.name = "SelectionOutline"
-	_selection_outline.width = 2.0
-	_selection_outline.antialiased = true
-	_selection_outline.z_index = 20
-	_selection_outline.points = PackedVector2Array([
-		min_point,
-		Vector2(max_point.x, min_point.y),
-		max_point,
-		Vector2(min_point.x, max_point.y),
-		min_point,
-	])
-	_selection_outline.visible = false
-	add_child(_selection_outline)
 
 func is_alive() -> bool:
 	return current_health > 0
@@ -365,6 +368,8 @@ func set_body_polygon(points: PackedVector2Array) -> void:
 	_troop_occupancy_width_tiles = maxi(1, int(ceil((polygon_width * 2.0) / tile_size_value)))
 	_troop_occupancy_height_tiles = maxi(1, int(ceil(unit_height / float(_territory_manager.tile_size if _territory_manager != null else 16))))
 	current_body.position.y = -bounds.y
+	if _selected:
+		queue_redraw()
 	_update_health_bar_position(bounds)
 	_snap_to_ground()
 
@@ -428,7 +433,10 @@ func _refresh_health_bar() -> void:
 	var ratio: float = float(clamped_current_health) / float(clamped_max_health)
 	_visual_max_health = clamped_max_health
 	_visual_current_health = clamped_current_health
-	_health_bar_root.visible = clamped_current_health > 0 and clamped_current_health < clamped_max_health
+	var show_bar := clamped_current_health > 0 and clamped_current_health < clamped_max_health
+	if _selected and _health_bar_root.visible != show_bar:
+		queue_redraw()
+	_health_bar_root.visible = show_bar
 	_health_bar_fill.size.x = HEALTH_BAR_WIDTH * ratio
 	_health_bar_fill.color = HEALTH_BAR_FILL_LOW.lerp(HEALTH_BAR_FILL_HIGH, ratio)
 

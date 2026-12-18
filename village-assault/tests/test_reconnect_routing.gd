@@ -33,10 +33,11 @@ func test_try_restore_peer_preserves_local_state_and_world_settings() -> void:
 		"team": GameState.Team.RIGHT,
 		"money": 275,
 		"disconnect_time": Time.get_ticks_msec(),
+			"reconnect_token": "test-credential",
 	}
 	GameState._disconnected_peer_id = 17
 
-	var restored := GameState.try_restore_peer(1)
+	var restored := GameState.try_restore_peer(1, "test-credential")
 
 	assert_bool(restored).is_true()
 	assert_int(GameState.local_team).is_equal(GameState.Team.RIGHT)

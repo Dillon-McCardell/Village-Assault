@@ -5,7 +5,7 @@ const MINER_DEFAULT_COLOR: Color = Color(0.9, 0.78, 0.24, 1.0)
 const INVALID_TILE: Vector2i = Vector2i(-1, -1)
 const ORE_HITS_PER_DEPOSIT: int = 2
 const ORE_DEPOSIT_GOLD: int = 20
-const BLOCKED_RETURN_RETRY_INTERVAL_SEC: float = 0.5
+const NAVIGATION_RETRY_INTERVAL_SEC: float = 0.5
 const FALL_ACCELERATION: float = 900.0
 const MAX_FALL_SPEED: float = 400.0
 
@@ -22,6 +22,7 @@ enum MinerRuntimeState {
 	MOVING_TO_ORE,
 	HARVESTING,
 	RETURNING_TO_BASE,
+	BLOCKED,
 }
 
 var _miner_top_color: Color = MINER_DEFAULT_COLOR
@@ -54,9 +55,9 @@ var _path_tiles: Array[Vector2i] = []
 var _path_index: int = 0
 var _current_target_tile: Vector2i = INVALID_TILE
 var _current_target_path_goal: Vector2i = INVALID_TILE
-var _blocked_return_current_tile: Vector2i = INVALID_TILE
-var _blocked_return_base_tile: Vector2i = INVALID_TILE
-var _blocked_return_retry_remaining: float = 0.0
+var _path_retry_remaining: float = 0.0
+var snapshot_serialization_count: int = 0
+var _last_runtime_snapshot: Dictionary = {}
 var _fall_velocity: float = 0.0
 
 @onready var _top_body: Polygon2D = $TopBody
@@ -67,7 +68,13 @@ func _ready() -> void:
 	body.color = BASE_BODY_COLOR
 	_ensure_top_body()
 	_update_miner_visuals()
+	if _territory_manager != null:
+		_territory_manager.tile_destroyed.connect(_on_navigation_changed)
+		_territory_manager.ore_depleted.connect(_on_navigation_changed)
 	_refresh_runtime_snapshot()
+
+func _on_navigation_changed(_tile: Vector2i) -> void:
+	_clear_movement_path()
 
 func _configure_synchronizer() -> void:
 	super._configure_synchronizer()
@@ -83,6 +90,9 @@ func _configure_synchronizer() -> void:
 	synchronizer.replication_config = config
 
 func _physics_process(delta: float) -> void:
+	if not _has_mining_authority():
+		return
+	_path_retry_remaining = maxf(0.0, _path_retry_remaining - delta)
 	if int(_job_payload.get("job_type", MinerJobType.IDLE)) == MinerJobType.IDLE:
 		super._physics_process(delta)
 		_refresh_runtime_snapshot()
@@ -92,13 +102,12 @@ func _physics_process(delta: float) -> void:
 	if not is_alive():
 		return
 	_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)
-	_blocked_return_retry_remaining = maxf(_blocked_return_retry_remaining - delta, 0.0)
 	if _territory_manager == null:
 		_refresh_runtime_snapshot()
 		return
 	_runtime_snapshot["home_base_world"] = _territory_manager.get_base_anchor_world(team)
 	var current_stand_tile := _get_exact_stand_tile_from_position()
-	if _apply_fall_if_unsupported(delta, current_stand_tile):
+	if _path_index >= _path_tiles.size() and _apply_fall_if_unsupported(delta, current_stand_tile):
 		_refresh_runtime_snapshot()
 		return
 	if current_stand_tile == INVALID_TILE:
@@ -152,6 +161,8 @@ func get_passive_status_text() -> String:
 	match runtime_state:
 		MinerRuntimeState.RETURNING_TO_BASE:
 			return "Returning"
+		MinerRuntimeState.BLOCKED:
+			return "Blocked"
 	var job_type := int(_job_payload.get("job_type", MinerJobType.IDLE))
 	match job_type:
 		MinerJobType.DIG:
@@ -191,9 +202,16 @@ func _process_dig_job(delta: float, current_stand_tile: Vector2i) -> void:
 	if current_stand_tile == INVALID_TILE:
 		_set_runtime_state(MinerRuntimeState.IDLE)
 		return
-	var next_target := _choose_reachable_dig_target(current_stand_tile, dig_tiles)
+	if _path_retry_remaining > 0.0:
+		return
+	var next_target: Dictionary = {}
+	if _current_target_tile in dig_tiles and not _path_tiles.is_empty():
+		next_target = {"tile": _current_target_tile, "path": _path_tiles}
+	else:
+		next_target = _choose_reachable_dig_target(current_stand_tile, dig_tiles)
 	if next_target.is_empty():
-		_set_runtime_state(MinerRuntimeState.IDLE)
+		_path_retry_remaining = NAVIGATION_RETRY_INTERVAL_SEC
+		_set_runtime_state(MinerRuntimeState.BLOCKED)
 		return
 	var target_tile: Vector2i = next_target["tile"]
 	var target_path: Array[Vector2i] = next_target["path"]
@@ -220,23 +238,17 @@ func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 		if current_stand_tile == INVALID_TILE:
 			_set_runtime_state(MinerRuntimeState.RETURNING_TO_BASE)
 			return
-		var base_target := _territory_manager.get_standable_tile_for_world_position(_territory_manager.get_base_anchor_world(team))
+		var base_target := _territory_manager.get_base_troop_stand_tile(team, 1, 1)
 		if base_target == INVALID_TILE:
 			_set_runtime_state(MinerRuntimeState.RETURNING_TO_BASE)
 			return
-		if current_stand_tile == base_target:
-			_clear_blocked_return_state()
+		if current_stand_tile == base_target and position.distance_to(_territory_manager.stand_tile_to_world_position(base_target)) <= 0.01:
 			_deposit_ore_and_continue()
 			return
-		if _is_waiting_to_retry_blocked_return(current_stand_tile, base_target):
-			_set_runtime_state(MinerRuntimeState.RETURNING_TO_BASE)
-			return
-		var return_path := _territory_manager.find_miner_path(current_stand_tile, [base_target])
+		var return_path := _cached_or_find_path(base_target, current_stand_tile, [base_target])
 		if _follow_or_prepare_path(base_target, return_path, delta, MinerRuntimeState.RETURNING_TO_BASE):
-			_clear_blocked_return_state()
 			return
-		_set_runtime_state(MinerRuntimeState.RETURNING_TO_BASE)
-		_set_blocked_return_state(current_stand_tile, base_target)
+		_deposit_ore_and_continue()
 		return
 	if ore_queue.is_empty() or active_ore_index >= ore_queue.size():
 		_complete_role_job()
@@ -246,7 +258,6 @@ func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 		_advance_or_finish_harvest_queue(active_ore_index)
 		return
 	if current_stand_tile == INVALID_TILE:
-		_clear_blocked_return_state()
 		_set_runtime_state(MinerRuntimeState.MOVING_TO_ORE)
 		return
 	var attack_tiles := _territory_manager.get_miner_attack_tiles(ore_tile)
@@ -255,14 +266,11 @@ func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 		if _territory_manager.is_standable_tile(attack_tile):
 			valid_attack_tiles.append(attack_tile)
 	if valid_attack_tiles.is_empty():
-		_clear_blocked_return_state()
 		_set_runtime_state(MinerRuntimeState.IDLE)
 		return
-	var ore_path := _territory_manager.find_miner_path(current_stand_tile, valid_attack_tiles)
+	var ore_path := _cached_or_find_path(ore_tile, current_stand_tile, valid_attack_tiles)
 	if _follow_or_prepare_path(ore_tile, ore_path, delta, MinerRuntimeState.MOVING_TO_ORE):
-		_clear_blocked_return_state()
 		return
-	_clear_blocked_return_state()
 	if _attack_cooldown > 0.0 or damage <= 0:
 		_set_runtime_state(MinerRuntimeState.HARVESTING)
 		return
@@ -279,31 +287,48 @@ func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 		else:
 			_advance_or_finish_harvest_queue(active_ore_index)
 
+func _cached_or_find_path(target: Vector2i, start: Vector2i, goals: Array[Vector2i]) -> Array[Vector2i]:
+	if _current_target_tile == target:
+		if not _path_tiles.is_empty() or _path_retry_remaining > 0.0:
+			return _path_tiles
+	return _territory_manager.find_miner_path(start, goals)
+
+## True means movement is unfinished, including blocked navigation. Only exact
+## arrival at a valid attack stand tile permits the caller to apply damage.
 func _follow_or_prepare_path(
 	target_tile: Vector2i,
 	target_path: Array[Vector2i],
 	delta: float,
 	runtime_state: int
 ) -> bool:
-	if _path_tiles.is_empty() or _current_target_tile != target_tile or _current_target_path_goal != _get_path_goal_tile(target_path):
+	if _current_target_tile != target_tile or _path_tiles.is_empty():
 		_current_target_tile = target_tile
 		_current_target_path_goal = _get_path_goal_tile(target_path)
 		_path_tiles = target_path.duplicate()
 		_path_index = 0
 	if _path_tiles.is_empty():
-		return false
-	if _path_index >= _path_tiles.size():
-		return false
-	_set_runtime_state(runtime_state)
-	var path_tile: Vector2i = _path_tiles[_path_index]
-	var path_world := _territory_manager.stand_tile_to_world_position(path_tile)
-	var move_step: float = speed * delta
-	position.x = move_toward(position.x, path_world.x, move_step)
-	position.y = _territory_manager.get_stand_surface_world_y_at_x(position.x, position.y)
-	if absf(position.x - path_world.x) <= 0.01:
-		position = path_world
-		_path_index += 1
-	return true
+		if _path_retry_remaining <= 0.0:
+			_path_retry_remaining = NAVIGATION_RETRY_INTERVAL_SEC
+		_set_runtime_state(runtime_state if runtime_state == MinerRuntimeState.RETURNING_TO_BASE else MinerRuntimeState.BLOCKED)
+		return true
+	while _path_index < _path_tiles.size():
+		var path_tile := _path_tiles[_path_index]
+		if not _territory_manager.is_standable_tile(path_tile):
+			_clear_movement_path()
+			return true
+		var path_world := _territory_manager.stand_tile_to_world_position(path_tile)
+		if position.distance_to(path_world) <= 0.01:
+			position = path_world
+			_path_index += 1
+			continue
+		_set_runtime_state(runtime_state)
+		position = position.move_toward(path_world, speed * delta)
+		return true
+	var goal_world := _territory_manager.stand_tile_to_world_position(_current_target_path_goal)
+	if not _territory_manager.is_standable_tile(_current_target_path_goal) or position.distance_to(goal_world) > 0.01:
+		_clear_movement_path()
+		return true
+	return false
 
 func _get_exact_stand_tile_from_position() -> Vector2i:
 	if _territory_manager == null:
@@ -350,29 +375,7 @@ func _prune_completed_dig_tiles() -> void:
 	_miner_job_serialized = var_to_str(_job_payload)
 
 func _choose_reachable_dig_target(start_stand_tile: Vector2i, dig_tiles: Array[Vector2i]) -> Dictionary:
-	var best_tile := INVALID_TILE
-	var best_path: Array[Vector2i] = []
-	for target_tile in dig_tiles:
-		var stand_tiles: Array[Vector2i] = _territory_manager.get_miner_attack_tiles(target_tile)
-		var valid_stand_tiles: Array[Vector2i] = []
-		for stand_tile in stand_tiles:
-			if _territory_manager.is_standable_tile(stand_tile):
-				valid_stand_tiles.append(stand_tile)
-		if valid_stand_tiles.is_empty():
-			continue
-		var path := _territory_manager.find_miner_path(start_stand_tile, valid_stand_tiles)
-		if path.is_empty():
-			continue
-		if best_tile == INVALID_TILE or path.size() < best_path.size() or (
-			path.size() == best_path.size() and (
-				target_tile.y < best_tile.y or (target_tile.y == best_tile.y and target_tile.x < best_tile.x)
-			)
-		):
-			best_tile = target_tile
-			best_path = path
-	if best_tile == INVALID_TILE:
-		return {}
-	return {"tile": best_tile, "path": best_path}
+	return _territory_manager.find_nearest_miner_work(start_stand_tile, dig_tiles)
 
 func _try_auto_convert_to_harvest(current_stand_tile: Vector2i, revealed_tiles: Array[Vector2i]) -> void:
 	if revealed_tiles.is_empty() or current_stand_tile == INVALID_TILE:
@@ -476,40 +479,22 @@ func _complete_role_job() -> void:
 	_set_runtime_state(MinerRuntimeState.IDLE)
 
 func _refresh_runtime_snapshot() -> void:
-	_runtime_snapshot["path_tiles"] = _path_tiles.duplicate()
+	if _runtime_snapshot.get("path_tiles", []) != _path_tiles:
+		_runtime_snapshot["path_tiles"] = _path_tiles.duplicate()
 	_runtime_snapshot["path_index"] = _path_index
 	_runtime_snapshot["current_target_tile"] = _current_target_tile
 	_runtime_snapshot["home_base_world"] = _territory_manager.get_base_anchor_world(team) if _territory_manager != null else Vector2.ZERO
-	_miner_runtime_serialized = var_to_str(_runtime_snapshot)
+	if _runtime_snapshot != _last_runtime_snapshot:
+		_last_runtime_snapshot = _runtime_snapshot.duplicate(true)
+		_miner_runtime_serialized = var_to_str(_runtime_snapshot)
+		snapshot_serialization_count += 1
 
 func _clear_movement_path() -> void:
+	_path_retry_remaining = 0.0
 	_path_tiles.clear()
 	_path_index = 0
 	_current_target_tile = INVALID_TILE
 	_current_target_path_goal = INVALID_TILE
-	_clear_blocked_return_state()
-
-func _clear_blocked_return_state() -> void:
-	_blocked_return_current_tile = INVALID_TILE
-	_blocked_return_base_tile = INVALID_TILE
-	_blocked_return_retry_remaining = 0.0
-
-func _is_waiting_to_retry_blocked_return(current_tile: Vector2i, base_tile: Vector2i) -> bool:
-	return _blocked_return_current_tile == current_tile \
-		and _blocked_return_base_tile == base_tile \
-		and _blocked_return_retry_remaining > 0.0
-
-func _set_blocked_return_state(current_tile: Vector2i, base_tile: Vector2i) -> void:
-	var is_new_block := _blocked_return_current_tile != current_tile or _blocked_return_base_tile != base_tile
-	_blocked_return_current_tile = current_tile
-	_blocked_return_base_tile = base_tile
-	_blocked_return_retry_remaining = BLOCKED_RETURN_RETRY_INTERVAL_SEC
-	if is_new_block:
-		DebugConsole.log_msg("HarvestLoop: miner=%d blocked_return current=%s base=%s" % [
-			unit_id,
-			str(current_tile),
-			str(base_tile),
-		])
 
 func _get_path_goal_tile(path: Array[Vector2i]) -> Vector2i:
 	if path.is_empty():

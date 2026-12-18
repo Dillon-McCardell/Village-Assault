@@ -58,6 +58,8 @@ func _ready() -> void:
 func _on_peer_changed(_peer_id: int) -> void:
 	_update_player_count()
 	_update_ui()
+	if _player_count == 2 and GameState._inactive_peers.is_empty():
+		_disconnect_overlay.hide_overlay()
 
 func _update_player_count() -> void:
 	_player_count = 1 + _get_connected_peer_count()
@@ -65,7 +67,7 @@ func _update_player_count() -> void:
 func _update_ui() -> void:
 	player_label.text = "Players: %d/2" % _player_count
 	if _is_multiplayer_server():
-		if _player_count >= 2:
+		if _player_count == 2:
 			status_label.text = "All players connected."
 			start_button.disabled = false
 		else:
@@ -79,7 +81,7 @@ func _update_ui() -> void:
 		TestHarness.on_lobby_state_changed(self)
 
 func _on_start_pressed() -> void:
-	if not _is_multiplayer_server():
+	if not _is_multiplayer_server() or _player_count != 2:
 		return
 	start_game.rpc()
 
@@ -120,7 +122,8 @@ func get_player_count() -> int:
 	return _player_count
 
 func start_game_for_test() -> void:
-	_on_start_pressed()
+	if _is_multiplayer_server() and TestHarness.is_active():
+		start_game.rpc()
 
 func get_test_snapshot() -> Dictionary:
 	return {

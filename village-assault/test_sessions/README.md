@@ -82,3 +82,15 @@ An optional `automation` object currently supports `type: "grouped_mining"`, a
 `tiles`, and an optional positive `timeout_sec`. Automated workers should be marked
 `frozen` so both peers can observe their initial assignments before the harness releases
 the host-authoritative simulation.
+
+## Reconnect stability session
+
+`stability.json` is driven by `tools/run_stability_harness.py`. The harness runs
+combat and worker jobs, freezes a checkpoint, rejects unrelated reconnects, and
+compares authoritative and replicated state over repeated recovery cycles.
+
+Custom test-mode processes accept a local JSON command array at
+`<artifacts>/<run_id>_<role>.commands.json`. Commands have an increasing `id` and
+an `action` of `snapshot`, `prepare`, `run`, `freeze`, `pause`, `resume`,
+`disconnect`, `reconnect`, or `network_stats`. The Python harness writes these
+files atomically. This control channel exists only when `--test-mode` is active.
