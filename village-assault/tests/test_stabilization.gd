@@ -248,3 +248,22 @@ func test_working_miner_lands_on_first_floor_after_support_loss_on_long_tick() -
 	miner._physics_process(0.5)
 	assert_vector(miner.position).is_equal(territory.stand_tile_to_world_position(Vector2i(10, 9)))
 	_cleanup(game)
+
+func test_miner_lands_on_bedrock_when_last_dirt_floor_is_mined() -> void:
+	var game := _game()
+	var territory: TerritoryManager = game.territory_manager
+	var floor := Vector2i(12, territory.grid_height - 1)
+	var support := floor + Vector2i.UP
+	var stand := support + Vector2i.UP
+	territory.apply_test_terrain_layout([], [stand], [])
+	var start := territory.stand_tile_to_world_position(stand)
+	game.spawn_unit(start, 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
+	var miner: Node2D = game.get_unit_by_id(10)
+	var targets: Array[Vector2i] = [support]
+	game._apply_miner_job(10, game._build_dig_job(10, targets, false))
+	for tick in range(180):
+		miner._physics_process(1.0 / 60.0)
+	assert_bool(territory.has_ground_at_tile(support)).is_false()
+	assert_vector(miner.position).is_equal(territory.stand_tile_to_world_position(support))
+	assert_bool(territory.is_standable_tile(support)).is_true()
+	_cleanup(game)

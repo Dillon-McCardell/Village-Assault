@@ -107,6 +107,7 @@ const MINING_DRAFT_ALPHA: float = 1.0
 const MINING_COMMITTED_ALPHA: float = 0.75
 const MINING_INVALID_COLOR: Color = Color(1.0, 0.23, 0.23)
 const OPEN_SKY_ALTERNATIVE: int = 1
+const BEDROCK_ALTERNATIVE: int = 1
 const UNDERGROUND_LAYER_MODULATE: Color = Color(0.62, 0.62, 0.62, 1.0)
 const ORE_HEALTH_DEFAULT: int = 100
 const HARVEST_QUEUE_TEXT_COLOR: Color = Color(0, 0, 0, 1)
@@ -182,7 +183,13 @@ func is_ore_tile(tile_pos: Vector2i) -> bool:
 	return _gold_tiles.has(tile_pos)
 
 func is_mineable_terrain_tile(tile_pos: Vector2i) -> bool:
-	return has_ground_at_tile(tile_pos) and not is_ore_tile(tile_pos) and not is_hall_foundation(tile_pos)
+	return has_ground_at_tile(tile_pos) and not is_ore_tile(tile_pos) and not is_protected_terrain_tile(tile_pos)
+
+func is_bedrock_tile(tile: Vector2i) -> bool:
+	return tile.y == grid_height - 1 and is_tile_in_bounds(tile)
+
+func is_protected_terrain_tile(tile: Vector2i) -> bool:
+	return is_bedrock_tile(tile) or is_hall_foundation(tile)
 
 func is_hall_foundation(tile: Vector2i) -> bool:
 	for foundation in _hall_foundations:
@@ -1027,7 +1034,7 @@ func apply_tile_damage(tile_pos: Vector2i, amount: int) -> bool:
 	return false
 
 func destroy_tile(tile_pos: Vector2i) -> void:
-	if not has_ground_at_tile(tile_pos) or is_hall_foundation(tile_pos):
+	if not has_ground_at_tile(tile_pos) or is_protected_terrain_tile(tile_pos):
 		return
 	tile_map.erase_cell(TERRAIN_LAYER, tile_pos)
 	tile_map.erase_cell(RESOURCE_LAYER, tile_pos)
@@ -1069,7 +1076,7 @@ func apply_test_terrain_layout(
 		_reset_terrain_runtime_state()
 		_populate_terrain_tiles()
 	for tile in carved_tiles:
-		if not is_tile_in_bounds(tile):
+		if not is_tile_in_bounds(tile) or is_bedrock_tile(tile):
 			continue
 		tile_map.erase_cell(TERRAIN_LAYER, tile)
 		tile_map.erase_cell(RESOURCE_LAYER, tile)
@@ -1079,7 +1086,7 @@ func apply_test_terrain_layout(
 		_ore_health.erase(tile)
 		_depleted_ore_tiles.erase(tile)
 	for tile in filled_tiles:
-		if not is_tile_in_bounds(tile):
+		if not is_tile_in_bounds(tile) or is_bedrock_tile(tile):
 			continue
 		var atlas_coords := TILE_GRASS if tile.y == _get_surface_height(tile.x) else TILE_DIRT
 		tile_map.set_cell(TERRAIN_LAYER, tile, 0, atlas_coords)
@@ -1111,7 +1118,7 @@ func apply_ore_damage(tile_pos: Vector2i, amount: int) -> bool:
 	return false
 
 func deplete_ore_tile(tile_pos: Vector2i) -> void:
-	if not is_ore_tile(tile_pos):
+	if not is_ore_tile(tile_pos) or is_bedrock_tile(tile_pos):
 		return
 	tile_map.erase_cell(TERRAIN_LAYER, tile_pos)
 	tile_map.erase_cell(RESOURCE_LAYER, tile_pos)
@@ -1236,7 +1243,7 @@ func _reset_terrain_runtime_state() -> void:
 func _populate_terrain_tiles() -> void:
 	for x in range(grid_width):
 		var surface_y: int = _get_surface_height(x)
-		for y in range(surface_y, grid_height):
+		for y in range(surface_y, grid_height - 1):
 			var tile := Vector2i(x, y)
 			if _natural_air_tiles.has(tile):
 				_natural_background_tiles[tile] = true
@@ -1248,6 +1255,9 @@ func _populate_terrain_tiles() -> void:
 				atlas_coords = _get_dirt_atlas_coords(tile, surface_y)
 			tile_map.set_cell(TERRAIN_LAYER, tile, 0, atlas_coords)
 			_tile_health[tile] = TILE_HEALTH_DEFAULT
+		var bedrock := Vector2i(x, grid_height - 1)
+		var rock_variant := _get_tile_variant(TILE_STONE_DIRT, bedrock, 29)
+		tile_map.set_cell(TERRAIN_LAYER, bedrock, 0, rock_variant, BEDROCK_ALTERNATIVE)
 	for raw_tile in _overhang_tiles.keys():
 		var tile: Vector2i = raw_tile
 		if not is_tile_in_bounds(tile):
@@ -1612,7 +1622,7 @@ func _get_eligible_gold_tiles() -> Array[Vector2i]:
 	var min_depth: int = max(0, gold_min_depth_below_surface)
 	for x in range(grid_width):
 		var start_y: int = _get_surface_height(x) + min_depth
-		for y in range(start_y, grid_height):
+		for y in range(start_y, grid_height - 1):
 			var tile := Vector2i(x, y)
 			if _natural_air_tiles.has(tile):
 				continue
@@ -1683,6 +1693,10 @@ func _ensure_tileset() -> void:
 	for material_index in range(TERRAIN_MATERIAL_COUNT):
 		for variant_index in range(TERRAIN_TILE_VARIANT_COUNT):
 			source.create_tile(Vector2i(variant_index, material_index))
+	for variant_index in range(TERRAIN_TILE_VARIANT_COUNT):
+		var coords := Vector2i(variant_index, TILE_STONE_DIRT.y)
+		source.create_alternative_tile(coords, BEDROCK_ALTERNATIVE)
+		source.get_tile_data(coords, BEDROCK_ALTERNATIVE).modulate = Color("858fb4")
 	source.create_alternative_tile(TILE_UNDERGROUND, OPEN_SKY_ALTERNATIVE)
 	source.get_tile_data(TILE_UNDERGROUND, OPEN_SKY_ALTERNATIVE).modulate = Color.TRANSPARENT
 	tileset.add_source(_create_mining_overlay_source(), MINING_OVERLAY_SOURCE)

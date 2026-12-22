@@ -1403,3 +1403,25 @@ func test_move_click_resolves_exposed_floor_without_snapping_sideways() -> void:
 	assert_vector(manager.get_move_target_tile(Vector2i(-1, 8))).is_equal(Vector2i(-1, -1))
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
+
+func test_bedrock_is_continuous_and_resists_damage_and_layout_edits() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(64, 24, 44)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var floor_y := manager.grid_height - 1
+	var carve_attempt: Array[Vector2i] = [Vector2i(0, floor_y)]
+	var fill_attempt: Array[Vector2i] = [Vector2i(1, floor_y)]
+	manager.apply_test_terrain_layout([], carve_attempt, fill_attempt)
+	for x in range(manager.grid_width):
+		var tile := Vector2i(x, floor_y)
+		assert_bool(manager.has_ground_at_tile(tile)).is_true()
+		assert_bool(manager.is_mineable_terrain_tile(tile)).is_false()
+		assert_bool(manager.is_ore_tile(tile)).is_false()
+		assert_int(manager.tile_map.get_cell_alternative_tile(manager.TERRAIN_LAYER, tile)).is_equal(manager.BEDROCK_ALTERNATIVE)
+		assert_bool(manager.apply_tile_damage(tile, 999)).is_false()
+		manager.destroy_tile(tile)
+		assert_bool(manager.has_ground_at_tile(tile)).is_true()
+
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
