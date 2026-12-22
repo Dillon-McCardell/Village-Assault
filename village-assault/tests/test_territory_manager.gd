@@ -438,6 +438,8 @@ func test_overhangs_create_solid_islands_and_noncollision_background_connectors(
 		if manager.has_ground_at_tile(tile):
 			continue
 		background_connector_count += 1
+		assert_bool(manager.move_target_requires_exploration(tile)).is_false()
+		assert_vector(manager.get_move_target_tile(tile)).is_equal(tile)
 		assert_bool(manager.is_underground_tile(tile)).is_true()
 		assert_bool(manager.is_walkable_air_tile(tile)).is_true()
 		assert_bool(manager._is_material_atlas_coords(
@@ -608,9 +610,16 @@ func test_miner_walk_neighbors_allow_one_tile_climb_and_two_tile_drop_only() -> 
 
 	assert_bool(neighbors.has(Vector2i(2, 4))).is_true()
 	assert_bool(neighbors.has(Vector2i(4, 3))).is_true()
-	assert_bool(neighbors.has(Vector2i(4, 6))).is_true()
+	assert_bool(neighbors.has(Vector2i(4, 6))).is_false() # Sealed below the step.
 	assert_bool(neighbors.has(Vector2i(4, 2))).is_false()
 	assert_bool(neighbors.has(Vector2i(4, 5))).is_false()
+
+	manager.destroy_tile(Vector2i(4, 4))
+	assert_bool(manager.get_miner_walk_neighbors(start_tile).has(Vector2i(4, 6))).is_true()
+	_clear_and_fill_ground(manager, [Vector2i(3, 5), Vector2i(4, 8)])
+	assert_bool(manager.get_miner_walk_neighbors(start_tile).has(Vector2i(4, 7))).is_false()
+	_clear_and_fill_ground(manager, [Vector2i(3, 5), Vector2i(3, 3), Vector2i(4, 4)])
+	assert_bool(manager.get_miner_walk_neighbors(start_tile).has(Vector2i(4, 3))).is_false()
 
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
@@ -1364,5 +1373,33 @@ func test_hall_foundations_protect_only_the_support_and_cannot_bridge_a_dig() ->
 		var invalid := manager.get_invalid_mining_selection_tiles({center: true, below: true})
 		assert_bool(invalid.has(center) and invalid.has(below)).is_true()
 		assert_bool(manager.apply_tile_damage(pad.end + Vector2i.UP, 999)).is_true()
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_miner_landing_checks_only_crossed_floors_in_the_current_column() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(12, 12, 9998)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	_clear_and_fill_ground(manager, [Vector2i(2, 5), Vector2i(3, 7), Vector2i(3, 10)])
+	var start := manager.stand_tile_to_world_position(Vector2i(3, 4))
+	var distance := 2.0 * manager.tile_size
+	assert_vector(manager.get_miner_landing_tile(start, distance - 1.0)).is_equal(Vector2i(-1, -1))
+	assert_vector(manager.get_miner_landing_tile(start, distance)).is_equal(Vector2i(3, 6))
+	assert_vector(manager.get_miner_landing_tile(start, 200.0)).is_equal(Vector2i(3, 6))
+
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_move_click_resolves_exposed_floor_without_snapping_sideways() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(12, 12, 9998)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	_clear_and_fill_ground(manager, [Vector2i(4, 8), Vector2i(4, 9), Vector2i(5, 9)])
+	assert_vector(manager.get_move_target_tile(Vector2i(4, 8))).is_equal(Vector2i(4, 7))
+	assert_vector(manager.get_move_target_tile(Vector2i(4, 9))).is_equal(Vector2i(-1, -1))
+	assert_vector(manager.get_move_target_tile(Vector2i(5, 8))).is_equal(Vector2i(5, 8))
+	assert_vector(manager.get_move_target_tile(Vector2i(-1, 8))).is_equal(Vector2i(-1, -1))
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()

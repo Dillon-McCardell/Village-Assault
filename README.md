@@ -84,8 +84,11 @@ normal Host and Join controls to exercise the complete flow manually.
 
 ### Tactical Orders
 
-- **Move** sends the active selection toward a right-clicked tile. If the exact tile is
-  inaccessible, troops stop at the nearest reachable stand tile.
+- **Move** sends the active selection toward a right-clicked tile. Click open space or
+  the floor beneath it. Tunnels must be explored first. A green check means the host
+  accepted the order. Troops stop at the nearest reachable stand tile if they cannot
+  reach the exact point. A red X means the previous order stays in effect. The debug
+  console records the reason for a rejected order.
 - **Advance** pushes troops toward the enemy side and allows them to engage targets.
 - **Defend** holds the current position while retaining combat behavior.
 - **Retreat** disengages troops and routes them toward a valid stand tile at their base.

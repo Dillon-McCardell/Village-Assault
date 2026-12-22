@@ -754,6 +754,18 @@ func get_troop_standable_tile_for_world_position(world_pos: Vector2, width_tiles
 			return candidate
 	return Vector2i(-1, -1)
 
+## A click on a floor means the air directly above it. Never snap through a
+## wall or sideways into another column before checking exploration.
+func get_move_target_tile(clicked: Vector2i) -> Vector2i:
+	if not is_tile_in_bounds(clicked):
+		return Vector2i(-1, -1)
+	var target := clicked + Vector2i.UP if has_ground_at_tile(clicked) else clicked
+	return target if is_walkable_air_tile(target) else Vector2i(-1, -1)
+
+func move_target_requires_exploration(tile: Vector2i) -> bool:
+	# Overhang backdrops share the underground layer but are in open air.
+	return is_underground_tile(tile) and tile.y >= _get_surface_height(tile.x)
+
 func get_troop_walk_target(tile_pos: Vector2i, direction_x: int, width_tiles: int, height_tiles: int) -> Vector2i:
 	if direction_x == 0:
 		return Vector2i(-1, -1)
@@ -780,39 +792,32 @@ func get_troop_walk_target(tile_pos: Vector2i, direction_x: int, width_tiles: in
 			return drop
 	return Vector2i(-1, -1)
 
+## Scan the foot column, including the current row in case a job took over
+## partway through a tactical step with the miner's feet inside the ledge.
+func get_miner_landing_tile(feet: Vector2, fall_distance: float) -> Vector2i:
+	var start := world_to_tile(feet)
+	var end_row := mini(grid_height - 1, floori((feet.y + fall_distance) / tile_size))
+	for row in range(start.y, end_row + 1):
+		var stand := Vector2i(start.x, row - 1)
+		if is_standable_tile(stand):
+			return stand
+	return Vector2i(-1, -1)
+
 func get_miner_walk_neighbors(tile: Vector2i) -> Array[Vector2i]:
 	var neighbors: Array[Vector2i] = []
-	var lateral_directions: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT]
-	var fall_distances: Array[int] = [1, 2]
-	for direction in lateral_directions:
-		var same_level: Vector2i = tile + direction
-		if is_standable_tile(same_level):
-			neighbors.append(same_level)
-		var climb: Vector2i = tile + direction + Vector2i.UP
-		if is_standable_tile(climb):
-			neighbors.append(climb)
-		for fall_distance in fall_distances:
-			var fall: Vector2i = tile + direction + Vector2i.DOWN * fall_distance
-			if not is_standable_tile(fall):
-				continue
-			var clear_fall := true
-			for step in range(1, fall_distance + 1):
-				if has_ground_at_tile(tile + direction + Vector2i.DOWN * step):
-					clear_fall = false
-					break
-			if clear_fall:
-				neighbors.append(fall)
-	for drop_distance in fall_distances:
-		var drop: Vector2i = tile + Vector2i.DOWN * drop_distance
-		if not is_standable_tile(drop):
+	for direction in [Vector2i.LEFT, Vector2i.RIGHT]:
+		var adjacent: Vector2i = tile + direction
+		if has_ground_at_tile(adjacent):
+			# The miner must rise above the ledge before moving across it.
+			if is_walkable_air_tile(tile + Vector2i.UP) and is_standable_tile(adjacent + Vector2i.UP):
+				neighbors.append(adjacent + Vector2i.UP)
 			continue
-		var clear_drop := true
-		for step in range(1, drop_distance + 1):
-			if has_ground_at_tile(tile + Vector2i.DOWN * step):
-				clear_drop = false
+		# Step out into air, stopping at the first floor up to two tiles down.
+		for drop in range(3):
+			var candidate := adjacent + Vector2i.DOWN * drop
+			if is_standable_tile(candidate):
+				neighbors.append(candidate)
 				break
-		if clear_drop:
-			neighbors.append(drop)
 	return neighbors
 
 func get_air_tile_for_world_position(world_pos: Vector2) -> Vector2i:

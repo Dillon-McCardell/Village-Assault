@@ -341,3 +341,75 @@ func test_roster_refreshes_replicated_health_and_status_without_reordering() -> 
 
 	_clear_node(game)
 	_reset_runtime_state()
+
+func _right_click_tile(game: Node, tile: Vector2i) -> void:
+	var center: Vector2 = game.territory_manager.tile_to_world_center(tile)
+	var screen: Vector2 = game.world_to_screen_position(center)
+	game._input(_mouse_button(screen, MOUSE_BUTTON_RIGHT, true))
+	game._input(_mouse_button(screen, MOUSE_BUTTON_RIGHT, false))
+
+func test_move_under_overhang_accepts_background_and_rejects_buried_block() -> void:
+	var game := _start_host_game()
+	var territory: TerritoryManager = game.territory_manager
+	var troop := _spawn_troop(game, "troop_miner", 1, 12)
+	game.select_troops_by_ids([1])
+	var backdrop := Vector2i(16, 9)
+	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, backdrop, 0, territory.TILE_DIRT_DARK)
+	assert_bool(territory.is_fog_revealed_to_team(backdrop, GameState.Team.LEFT)).is_false()
+	assert_bool(game.move_feedback.visible).is_false()
+	_right_click_tile(game, backdrop)
+	assert_bool(game.move_feedback.visible).is_true()
+	assert_bool(game.move_feedback.accepted).is_true()
+	assert_vector(game.move_feedback.position).is_equal(territory.tile_to_world_center(backdrop))
+	assert_vector(troop.command_target_tile).is_equal(backdrop)
+	var revision: int = troop.order_revision
+	var buried := Vector2i(18, 12)
+	_right_click_tile(game, buried)
+	assert_bool(game.move_feedback.accepted).is_false()
+	assert_vector(game.move_feedback.position).is_equal(territory.tile_to_world_center(buried))
+	assert_int(troop.order_revision).is_equal(revision)
+	game.move_feedback._process(1.0)
+	assert_bool(game.move_feedback.visible).is_false()
+	assert_bool(game.move_feedback.is_processing()).is_false()
+	for tick in range(180):
+		troop._physics_process(1.0 / 60.0)
+	assert_vector(troop.position).is_equal(territory.stand_tile_to_world_position(backdrop))
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_underground_right_click_preserves_column_and_requires_exploration() -> void:
+	var game := _start_host_game()
+	var territory: TerritoryManager = game.territory_manager
+	var target := Vector2i(14, 13)
+	var neighbor := target + Vector2i.LEFT
+	territory.apply_test_terrain_layout([], [target, neighbor], [])
+	var troop := _spawn_troop(game, "troop_grunt", 1, 12)
+	troop.position = territory.stand_tile_to_world_position(neighbor)
+	game.select_troops_by_ids([1])
+	_right_click_tile(game, target)
+	assert_bool(game.move_feedback.visible).is_true()
+	assert_bool(game.move_feedback.accepted).is_false()
+	assert_int(troop.current_order).is_equal(TacticalOrder.DEFEND)
+	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [target, neighbor])
+	_right_click_tile(game, target)
+	assert_bool(game.move_feedback.accepted).is_true()
+	assert_vector(troop.command_target_tile).is_equal(target)
+	for tick in range(60):
+		troop._physics_process(1.0 / 60.0)
+	assert_vector(troop.position).is_equal(territory.stand_tile_to_world_position(target))
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_camera_drag_does_not_show_move_feedback() -> void:
+	var game := _start_host_game()
+	_spawn_troop(game, "troop_grunt", 1, 12)
+	game.select_troops_by_ids([1])
+	var start := Vector2(450, 350)
+	game._input(_mouse_button(start, MOUSE_BUTTON_RIGHT, true))
+	var motion := InputEventMouseMotion.new()
+	motion.position = start + Vector2(50, 0)
+	game._input(motion)
+	game._input(_mouse_button(motion.position, MOUSE_BUTTON_RIGHT, false))
+	assert_bool(game.move_feedback.visible).is_false()
+	_clear_node(game)
+	_reset_runtime_state()

@@ -173,3 +173,78 @@ func test_combat_membership_cache_handles_team_changes_deaths_and_new_spawns() -
 	game.spawn_unit(position, 1, "troop_grunt", 4, game.get_troop_spawn_payload("troop_grunt"))
 	assert_object(troop._get_enemy_target()).is_same(game.get_unit_by_id(4))
 	_cleanup(game)
+
+func test_miner_replans_mid_climb_without_falling_through_ground() -> void:
+	_check_uphill_dig(true)
+
+func test_miner_climbs_to_dig_without_entering_sealed_cave() -> void:
+	_check_uphill_dig(false)
+
+func _check_uphill_dig(replan: bool) -> void:
+	var game := _game()
+	var territory: TerritoryManager = game.territory_manager
+	var heights: Array[int] = []
+	for x in range(64):
+		heights.append(8 if x < 11 else (7 if x < 13 else 6))
+	var cave: Array[Vector2i] = [Vector2i(11, 12), Vector2i(11, 13), Vector2i(11, 14)]
+	territory.apply_test_terrain_layout(heights, cave, [])
+	var start := territory.stand_tile_to_world_position(Vector2i(10, 7))
+	game.spawn_unit(start, 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
+	var miner: Node2D = game.get_unit_by_id(10)
+	var targets: Array[Vector2i] = [Vector2i(19, 6), Vector2i(19, 7)]
+	game._apply_miner_job(10, game._build_dig_job(10, targets, false))
+	var crossed_step := false
+	var entered_ground := false
+	for tick in range(600):
+		miner._physics_process(1.0 / 60.0)
+		game._process_troop_fog_reveal(1.0 / 60.0)
+		if not crossed_step and miner.position.x >= 11 * territory.tile_size:
+			crossed_step = true
+			if replan:
+				territory.destroy_tile(Vector2i(26, 6))
+		if territory.has_ground_at_tile(territory.world_to_tile(miner.position + Vector2.UP)):
+			entered_ground = true
+		if territory.get_tile_health(targets[0]) < territory.TILE_HEALTH_DEFAULT:
+			break
+	assert_bool(crossed_step).is_true()
+	assert_bool(entered_ground).is_false()
+	assert_bool(territory.is_fog_revealed_to_team(cave[1], GameState.Team.LEFT)).is_false()
+	assert_int(territory.get_tile_health(targets[0])).is_less(territory.TILE_HEALTH_DEFAULT)
+	_cleanup(game)
+
+func test_miner_switches_from_advance_to_dig_on_a_ledge() -> void:
+	var game := _game()
+	var territory: TerritoryManager = game.territory_manager
+	territory.apply_test_terrain_layout([], [], [Vector2i(11, 7)])
+	var start := territory.stand_tile_to_world_position(Vector2i(10, 7))
+	game.spawn_unit(start, 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
+	var miner: Node2D = game.get_unit_by_id(10)
+	miner.issue_tactical_order(game.TacticalOrder.ADVANCE)
+	for tick in range(90):
+		miner._physics_process(1.0 / 60.0)
+		if miner.position.x >= 11 * territory.tile_size:
+			break
+	assert_float(miner.position.x).is_greater_equal(float(11 * territory.tile_size))
+	var targets: Array[Vector2i] = [Vector2i(14, 8)]
+	game._apply_miner_job(10, game._build_dig_job(10, targets, false))
+	for tick in range(300):
+		miner._physics_process(1.0 / 60.0)
+		if territory.get_tile_health(targets[0]) < territory.TILE_HEALTH_DEFAULT:
+			break
+	assert_int(territory.get_tile_health(targets[0])).is_less(territory.TILE_HEALTH_DEFAULT)
+	assert_float(miner.position.y).is_equal(start.y)
+	_cleanup(game)
+
+func test_working_miner_lands_on_first_floor_after_support_loss_on_long_tick() -> void:
+	var game := _game()
+	var territory: TerritoryManager = game.territory_manager
+	var start := territory.stand_tile_to_world_position(Vector2i(10, 7))
+	game.spawn_unit(start, 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
+	var miner: Node2D = game.get_unit_by_id(10)
+	var targets: Array[Vector2i] = [Vector2i(14, 8)]
+	game._apply_miner_job(10, game._build_dig_job(10, targets, false))
+	territory.destroy_tile(Vector2i(10, 8))
+	territory.destroy_tile(Vector2i(10, 9))
+	miner._physics_process(0.5)
+	assert_vector(miner.position).is_equal(territory.stand_tile_to_world_position(Vector2i(10, 9)))
+	_cleanup(game)
