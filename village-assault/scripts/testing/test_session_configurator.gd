@@ -48,6 +48,7 @@ func validate_scenario(scenario: Dictionary) -> PackedStringArray:
 	_validate_surface(map_config, width, height, validation_errors)
 	_validate_edit_group(map_config.get("carve", {}), "map.carve", width, height, validation_errors)
 	_validate_edit_group(map_config.get("fill", {}), "map.fill", width, height, validation_errors)
+	_validate_explored(map_config.get("explored", []), width, height, validation_errors)
 	_validate_troops(scenario.get("troops", []), width, height, validation_errors)
 	_validate_camera(scenario.get("camera", {}), width, height, validation_errors)
 	_validate_automation(scenario, width, height, validation_errors)
@@ -70,7 +71,23 @@ func apply_terrain(game: Node, scenario: Dictionary) -> bool:
 	var surface_heights := _build_surface_heights(map_config, territory.grid_width)
 	var carved_tiles := _collect_edit_tiles(map_config.get("carve", {}), territory)
 	var filled_tiles := _collect_edit_tiles(map_config.get("fill", {}), territory)
-	return territory.apply_test_terrain_layout(surface_heights, carved_tiles, filled_tiles)
+	if not territory.apply_test_terrain_layout(surface_heights, carved_tiles, filled_tiles):
+		return false
+	_apply_explored_fog(map_config.get("explored", []), territory)
+	return true
+
+## Pre-explores fog for a team so scenarios can model already-discovered
+## terrain. Each entry pairs a team with the carve/fill edit-group format.
+func _apply_explored_fog(raw_entries: Variant, territory: TerritoryManager) -> void:
+	if not raw_entries is Array:
+		return
+	for raw_entry in raw_entries:
+		if not raw_entry is Dictionary:
+			continue
+		var entry: Dictionary = raw_entry
+		var team := _team_from_string(String(entry.get("team", "")))
+		var tiles := _collect_edit_tiles(entry, territory)
+		territory.apply_revealed_fog_tiles_for_team(team, tiles)
 
 func spawn_troops(game: Node, scenario: Dictionary) -> Array[int]:
 	var spawned_ids: Array[int] = []
@@ -179,6 +196,27 @@ func _validate_surface(
 		var surface_y := int(heights[index])
 		if surface_y < 0 or surface_y >= height:
 			validation_errors.append("map.surface_heights[%d] must be inside the map" % index)
+
+func _validate_explored(
+	raw_entries: Variant,
+	width: int,
+	height: int,
+	validation_errors: PackedStringArray
+) -> void:
+	if not raw_entries is Array:
+		validation_errors.append("map.explored must be an array")
+		return
+	var entries: Array = raw_entries
+	for index in range(entries.size()):
+		var path := "map.explored[%d]" % index
+		var raw_entry: Variant = entries[index]
+		if not raw_entry is Dictionary:
+			validation_errors.append("%s must be an object" % path)
+			continue
+		var entry: Dictionary = raw_entry
+		if String(entry.get("team", "")).to_lower() not in VALID_TEAMS:
+			validation_errors.append("%s.team must be one of %s" % [path, str(VALID_TEAMS)])
+		_validate_edit_group(entry, path, width, height, validation_errors)
 
 func _validate_edit_group(
 	raw_group: Variant,

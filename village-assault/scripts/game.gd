@@ -769,6 +769,7 @@ func _on_ore_depleted(tile_pos: Vector2i) -> void:
 	_sync_depleted_ore.rpc(tile_pos.x, tile_pos.y)
 
 func _on_fog_revealed_for_team(team: int, tiles: Array, circles: Array = []) -> void:
+	_prune_explored_air_from_draft_mining(team)
 	if not _is_multiplayer_server():
 		return
 	var peer_id := GameState.get_peer_id_for_team(team)
@@ -819,6 +820,7 @@ func _sync_revealed_fog(team: int, tiles: Array, circles: Array = []) -> void:
 	if territory_manager == null:
 		return
 	territory_manager.apply_revealed_fog_delta_for_team(team, _typed_tile_array(tiles), circles)
+	_prune_explored_air_from_draft_mining(team)
 
 @rpc("authority", "reliable", "call_local")
 func _sync_depleted_ore(tile_x: int, tile_y: int) -> void:
@@ -1048,7 +1050,7 @@ func _validate_requested_miner_job(job_payload: Dictionary, requester_team: int)
 	match job_type:
 		MinerJobType.DIG:
 			for tile in _typed_tile_array(job_payload.get("dig_tiles", [])):
-				if not territory_manager.is_mineable_terrain_tile(tile):
+				if not territory_manager.is_dig_selectable_tile(tile, requester_team):
 					return false
 			return true
 		MinerJobType.HARVEST:
@@ -1537,7 +1539,7 @@ func select_miner_for_mining(unit_id: int) -> void:
 		_draft_harvest_order = _typed_tile_array(committed_job.get("assigned_ore_tiles", []))
 		for tile in _draft_harvest_order:
 			_draft_harvest_lookup[tile] = true
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles)
+	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
 	_mining_selection_state = MiningSelectionState.JOB_PROMPT
 	_selection_drag_active = false
 	_stroke_toggled_tiles.clear()
@@ -1551,7 +1553,7 @@ func _on_dig_job_requested(auto_harvest_first_ore: bool) -> void:
 	if _selected_miner_unit_ids.is_empty():
 		return
 	_draft_auto_harvest_first_ore = auto_harvest_first_ore
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles)
+	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
 	_mining_selection_state = MiningSelectionState.SELECTING_DIG
 	if mining_menu.has_method("show_confirm_state"):
 		mining_menu.show_confirm_state()
@@ -1659,20 +1661,44 @@ func confirm_mining_selection() -> void:
 func toggle_draft_tile(tile: Vector2i) -> bool:
 	if _mining_selection_state != MiningSelectionState.SELECTING_DIG:
 		return false
-	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_protected_terrain_tile(tile):
+	if not territory_manager.is_dig_selectable_tile(tile, GameState.local_team) \
+		and not territory_manager.is_protected_terrain_tile(tile):
 		return false
 	if _draft_mining_tiles.has(tile):
 		_draft_mining_tiles.erase(tile)
 		_draft_mining_order.erase(tile)
-		_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles)
+		_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
 		_refresh_mining_selection_visuals()
 		return false
 	_draft_mining_tiles[tile] = true
 	if not _draft_mining_order.has(tile):
 		_draft_mining_order.append(tile)
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles)
+	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
 	_refresh_mining_selection_visuals()
 	return true
+
+## Discovery pruning: once hidden cave air becomes explored for the local team it
+## behaves like ordinary air again, so drop it from the draft dig selection.
+## Only the fog delta for the local team can change local selections.
+func _prune_explored_air_from_draft_mining(team: int) -> void:
+	if team != GameState.local_team or territory_manager == null:
+		return
+	if _mining_selection_state != MiningSelectionState.SELECTING_DIG or _draft_mining_tiles.is_empty():
+		return
+	var removed := false
+	for raw_tile in _draft_mining_tiles.keys():
+		var tile: Vector2i = raw_tile
+		if territory_manager.is_dig_selectable_tile(tile, team) \
+			or territory_manager.is_protected_terrain_tile(tile) \
+			or territory_manager.has_ground_at_tile(tile):
+			continue
+		_draft_mining_tiles.erase(tile)
+		_draft_mining_order.erase(tile)
+		removed = true
+	if not removed:
+		return
+	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, team)
+	_refresh_mining_selection_visuals()
 
 func toggle_draft_ore_tile(tile: Vector2i) -> bool:
 	if _mining_selection_state != MiningSelectionState.SELECTING_HARVEST:
@@ -1913,7 +1939,8 @@ func _apply_drag_tile_from_screen_position(screen_pos: Vector2) -> void:
 	if _mining_selection_state == MiningSelectionState.SELECTING_HARVEST:
 		toggle_draft_ore_tile(tile)
 		return
-	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_protected_terrain_tile(tile):
+	if not territory_manager.is_dig_selectable_tile(tile, GameState.local_team) \
+		and not territory_manager.is_protected_terrain_tile(tile):
 		return
 	if _stroke_select_mode == null:
 		_stroke_select_mode = toggle_draft_tile(tile)
@@ -1929,7 +1956,7 @@ func _apply_drag_tile_from_screen_position(screen_pos: Vector2) -> void:
 			return
 		_draft_mining_tiles.erase(tile)
 		_draft_mining_order.erase(tile)
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles)
+	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
 	_refresh_mining_selection_visuals()
 
 func _screen_to_world_position(screen_pos: Vector2) -> Vector2:

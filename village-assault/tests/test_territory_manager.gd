@@ -575,6 +575,110 @@ func test_invalid_mining_selection_tiles_require_air_connectivity() -> void:
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
+func test_hidden_cave_air_is_dig_selectable_until_explored() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(64, 20, 9996)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var cave_tile := Vector2i(12, manager._get_surface_height(12) + 3)
+	var surface_air := Vector2i(12, manager._get_surface_height(12) - 1)
+	assert_bool(manager.is_mineable_terrain_tile(cave_tile)).is_true()
+	manager.destroy_tile(cave_tile)
+
+	assert_bool(manager.is_hidden_cave_air_tile_for_team(cave_tile, GameState.Team.LEFT)).is_true()
+	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.LEFT)).is_true()
+	assert_bool(manager.is_dig_selectable_tile(surface_air, GameState.Team.LEFT)).is_false()
+	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.NONE)).is_false()
+
+	manager.reveal_fog_tiles_for_team(GameState.Team.LEFT, [cave_tile])
+
+	assert_bool(manager.is_hidden_cave_air_tile_for_team(cave_tile, GameState.Team.LEFT)).is_false()
+	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.LEFT)).is_false()
+	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.RIGHT)).is_true()
+
+	manager.set_fog_of_war_enabled(false)
+	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.RIGHT)).is_false()
+
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_mining_selection_validity_treats_hidden_cave_air_like_terrain() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(64, 20, 9996)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var team := GameState.Team.LEFT
+	var surface_y := manager._get_surface_height(12)
+	var cave_tile := Vector2i(12, surface_y + 3)
+	var sealed_neighbor := Vector2i(12, surface_y + 2)
+	var control_neighbor := Vector2i(14, manager._get_surface_height(14) + 2)
+	manager.destroy_tile(cave_tile)
+
+	# A sealed solid tile next to unselected hidden cave air must look exactly
+	# like one with no cave nearby, or the validity overlay leaks the cave.
+	var leak_check := manager.get_invalid_mining_selection_tiles({sealed_neighbor: true}, team)
+	var control_check := manager.get_invalid_mining_selection_tiles({control_neighbor: true}, team)
+	assert_bool(leak_check.has(sealed_neighbor)).is_true()
+	assert_bool(control_check.has(control_neighbor)).is_true()
+
+	# Selected hidden cave air chains validity like unexplored solid terrain.
+	var chain: Dictionary = {
+		Vector2i(12, surface_y): true,
+		Vector2i(12, surface_y + 1): true,
+		sealed_neighbor: true,
+		cave_tile: true,
+	}
+	assert_bool(manager.get_invalid_mining_selection_tiles(chain, team).is_empty()).is_true()
+
+	# Once explored, the tile behaves like ordinary air: no longer selectable,
+	# but it seeds air connectivity for its neighbors.
+	manager.reveal_fog_tiles_for_team(team, [cave_tile])
+	var explored_check := manager.get_invalid_mining_selection_tiles(chain, team)
+	assert_bool(explored_check.has(cave_tile)).is_true()
+	assert_bool(manager.get_invalid_mining_selection_tiles({sealed_neighbor: true}, team).is_empty()).is_true()
+
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_bedrock_floor_is_lit_like_the_tile_above_it() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(48, 16, 12345)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	manager.set_fog_local_team(GameState.Team.LEFT)
+	var x := 12
+	var surface_y := manager._get_surface_height(x)
+	for y in range(surface_y, manager.grid_height - 1):
+		manager.destroy_tile(Vector2i(x, y))
+	var floor_air := Vector2i(x, manager.grid_height - 2)
+	var bedrock := Vector2i(x, manager.grid_height - 1)
+	var side_wall := floor_air + Vector2i.LEFT
+
+	manager.reveal_fog_from_source_for_team(GameState.Team.LEFT, {
+		"center": manager.tile_to_world_center(floor_air),
+		"radius_tiles": 3.0,
+	})
+
+	# The exposed bottom mirrors the visibility of the tile standing on it
+	# instead of fading to black inside its own row.
+	var floor_alpha := manager._get_fog_mask_alpha_at_world(manager.tile_to_world_center(floor_air))
+	var bedrock_alpha := manager._get_fog_mask_alpha_at_world(manager.tile_to_world_center(bedrock))
+	var bedrock_bottom_alpha := manager._get_fog_mask_alpha_at_world(
+		manager.tile_to_world_center(bedrock) + Vector2(0.0, manager.tile_size * 0.49)
+	)
+	var side_alpha := manager._get_fog_mask_alpha_at_world(manager.tile_to_world_center(side_wall))
+	assert_float(bedrock_alpha).is_equal_approx(floor_alpha, 0.02)
+	assert_float(bedrock_bottom_alpha).is_equal_approx(floor_alpha, 0.02)
+	assert_bool(bedrock_alpha < side_alpha).is_true()
+	# Unexplored bedrock stays dark.
+	var far_bedrock := Vector2i(x + 10, manager.grid_height - 1)
+	assert_float(manager._get_fog_mask_alpha_at_world(
+		manager.tile_to_world_center(far_bedrock)
+	)).is_equal_approx(1.0, 0.02)
+
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
 func test_destroyed_tiles_become_underground_air() -> void:
 	_terrain_harness.reset_runtime_state()
 	GameState.set_world_settings(64, 20, 9997)

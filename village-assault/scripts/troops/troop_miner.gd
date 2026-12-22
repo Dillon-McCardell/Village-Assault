@@ -372,9 +372,11 @@ func _debug_fall_started_if_needed() -> void:
 	DebugConsole.log_msg("MiningJob: miner=%d runtime=falling" % unit_id)
 
 func _prune_completed_dig_tiles() -> void:
+	# Keep hidden cave air queued like ordinary work; drop it the moment the
+	# owning team explores it, so the miner continues with the remaining tiles.
 	var remaining: Array[Vector2i] = []
 	for tile in _typed_vector_array(_job_payload.get("dig_tiles", [])):
-		if _territory_manager != null and _territory_manager.is_mineable_terrain_tile(tile):
+		if _territory_manager != null and _territory_manager.is_dig_selectable_tile(tile, team):
 			remaining.append(tile)
 	if remaining.size() == _typed_vector_array(_job_payload.get("dig_tiles", [])).size():
 		return

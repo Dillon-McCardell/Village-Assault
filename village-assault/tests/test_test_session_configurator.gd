@@ -88,6 +88,10 @@ func test_validation_reports_out_of_bounds_shapes_and_duplicate_units() -> void:
 			"carve": {
 				"rects": [{"position": [10, 10], "size": [4, 3]}],
 			},
+			"explored": [{
+				"team": "blue",
+				"rects": [{"position": [10, 10], "size": [4, 3]}],
+			}],
 		},
 		"troops": [
 			{"type": "troop_scout", "team": "left", "tile": [4, 5], "unit_id": 10},
@@ -99,6 +103,8 @@ func test_validation_reports_out_of_bounds_shapes_and_duplicate_units() -> void:
 	var message := "; ".join(validation_errors)
 
 	assert_bool(message.contains("map.carve.rects[0] must fit inside the map")).is_true()
+	assert_bool(message.contains("map.explored[0].team must be one of")).is_true()
+	assert_bool(message.contains("map.explored[0].rects[0] must fit inside the map")).is_true()
 	assert_bool(message.contains("troops[1].type is not a supported troop")).is_true()
 	assert_bool(message.contains("troops[1].team must be left or right")).is_true()
 	assert_bool(message.contains("troops[1].tile must be inside the map")).is_true()
@@ -122,6 +128,10 @@ func test_runtime_configuration_applies_map_troop_payload_and_camera() -> void:
 				"lines": [{"from": [4, 3], "to": [4, 9], "thickness": 1}],
 			},
 			"fill": {"tiles": [[6, 10]]},
+			"explored": [{
+				"team": "left",
+				"rects": [{"position": [4, 8], "size": [6, 4]}],
+			}],
 		},
 		"troops": [{
 			"type": "troop_scout",
@@ -143,6 +153,8 @@ func test_runtime_configuration_applies_map_troop_payload_and_camera() -> void:
 	assert_bool(territory.is_underground_tile(Vector2i(4, 8))).is_true()
 	assert_bool(territory.has_ground_at_tile(Vector2i(6, 10))).is_true()
 	assert_bool(territory.is_underground_tile(Vector2i(6, 10))).is_false()
+	assert_bool(territory.is_fog_revealed_to_team(Vector2i(4, 8), GameState.Team.LEFT)).is_true()
+	assert_bool(territory.is_fog_revealed_to_team(Vector2i(4, 8), GameState.Team.RIGHT)).is_false()
 
 	var spawned_ids := configurator.spawn_troops(game, scenario)
 	assert_array(spawned_ids).is_equal([701])
