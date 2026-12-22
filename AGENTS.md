@@ -142,6 +142,11 @@
 - The in-game debug console is useful for temporary instrumentation. Log order
   acceptance, blocked-by-UI events, screen/world/tile conversions, path goals, and
   selection changes while reproducing input or movement failures.
+- Rendering issues (fog, tile layers, overlays) should be verified from actual
+  pixels, not inferred from state. Pass `--screenshot` to
+  `tools/run_test_session.py` to capture each peer at ready/complete, or call
+  `scripts/testing/screenshot_probe.gd` (`ScreenshotProbe.capture_world_position`)
+  from a GdUnit scene test run without `--headless`, then inspect the saved PNG.
 
 ## Godot File Hygiene
 

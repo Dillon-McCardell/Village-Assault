@@ -70,6 +70,22 @@ column. Omitting both retains the seeded procedural surface.
 Coordinates are tile coordinates. Fill shapes are applied after carve shapes, which makes
 it possible to add supports or terrain islands inside a carved region.
 
+Pass `--screenshot` (not combinable with `--headless`) to save per-peer viewport
+screenshots into the artifacts directory when the scenario becomes ready and when
+automation completes; the runner prints each saved path. For ad-hoc captures inside
+GdUnit scene tests, use `scripts/testing/screenshot_probe.gd`
+(`await ScreenshotProbe.capture_world_position(game, world_pos, path)`).
+
+`map.explored` pre-explores underground fog for a team, using the same shape lists as
+`map.carve` plus a required `team`. Use it when a scenario assumes a team has already
+discovered a carved region, for example before ordering digs that chain to that air:
+
+```json
+"explored": [
+  {"team": "right", "rects": [{"position": [26, 14], "size": [14, 6]}]}
+]
+```
+
 Each troop entry supports `type`, `team`, `tile`, optional `unit_id`, optional `frozen`,
 and optional `spawn_payload` overrides. `tile` is the troop's standing air tile. Supported
 types are `troop_grunt`, `troop_ranger`, `troop_brute`, `troop_scout`, and `troop_miner`.

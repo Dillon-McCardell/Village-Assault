@@ -12,7 +12,18 @@
           "size": [14, 6]
         }
       ]
-    }
+    },
+    "explored": [
+      {
+        "team": "right",
+        "rects": [
+          {
+            "position": [26, 14],
+            "size": [14, 6]
+          }
+        ]
+      }
+    ]
   },
   "troops": [
     {

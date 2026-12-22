@@ -185,6 +185,17 @@ func is_ore_tile(tile_pos: Vector2i) -> bool:
 func is_mineable_terrain_tile(tile_pos: Vector2i) -> bool:
 	return has_ground_at_tile(tile_pos) and not is_ore_tile(tile_pos) and not is_protected_terrain_tile(tile_pos)
 
+## Underground air the team has not explored yet. Dig selection must treat these
+## tiles exactly like mineable terrain so probing clicks cannot map hidden caves.
+func is_hidden_cave_air_tile_for_team(tile_pos: Vector2i, team: int) -> bool:
+	if not _fog_of_war_enabled or team == GameState.Team.NONE:
+		return false
+	return _is_underground_air_fog_candidate(tile_pos) \
+		and not is_fog_revealed_to_team(tile_pos, team)
+
+func is_dig_selectable_tile(tile_pos: Vector2i, team: int) -> bool:
+	return is_mineable_terrain_tile(tile_pos) or is_hidden_cave_air_tile_for_team(tile_pos, team)
+
 func is_bedrock_tile(tile: Vector2i) -> bool:
 	return tile.y == grid_height - 1 and is_tile_in_bounds(tile)
 
@@ -575,8 +586,8 @@ func clear_mining_selection_visuals() -> void:
 	for layer in range(MINING_COMMITTED_LAYER_START, MINING_COMMITTED_LAYER_END + 1):
 		_clear_layer_cells(layer)
 
-func get_invalid_mining_selection_tiles(selected_tiles: Dictionary) -> Dictionary:
-	var valid_tiles := _get_air_connected_selected_tiles(selected_tiles)
+func get_invalid_mining_selection_tiles(selected_tiles: Dictionary, team: int = GameState.Team.NONE) -> Dictionary:
+	var valid_tiles := _get_air_connected_selected_tiles(selected_tiles, team)
 	var invalid_tiles: Dictionary = {}
 	for raw_tile in selected_tiles.keys():
 		var tile: Vector2i = raw_tile
@@ -1760,15 +1771,18 @@ func _rebuild_overlay_layer(layer: int, tiles: Dictionary, color: Color) -> void
 func _clear_layer_cells(layer: int) -> void:
 	tile_map.clear_layer(layer)
 
-func _get_air_connected_selected_tiles(selected_tiles: Dictionary) -> Dictionary:
+func _get_air_connected_selected_tiles(selected_tiles: Dictionary, team: int = GameState.Team.NONE) -> Dictionary:
+	# Hidden cave air must behave exactly like unexplored solid terrain here:
+	# selected hidden air counts as diggable, and unselected hidden air must not
+	# seed connectivity, or the valid/invalid overlay would leak the cave layout.
 	var connected: Dictionary = {}
 	var frontier: Array[Vector2i] = []
 	for raw_tile in selected_tiles.keys():
 		var tile: Vector2i = raw_tile
-		if not is_mineable_terrain_tile(tile):
+		if not is_dig_selectable_tile(tile, team):
 			continue
 		for neighbor in get_orthogonal_neighbors(tile):
-			if is_walkable_air_tile(neighbor):
+			if is_walkable_air_tile(neighbor) and not is_hidden_cave_air_tile_for_team(neighbor, team):
 				connected[tile] = true
 				frontier.append(tile)
 				break
@@ -1777,7 +1791,7 @@ func _get_air_connected_selected_tiles(selected_tiles: Dictionary) -> Dictionary
 		var current: Vector2i = frontier[frontier_index]
 		frontier_index += 1
 		for neighbor in get_orthogonal_neighbors(current):
-			if not selected_tiles.has(neighbor) or not is_mineable_terrain_tile(neighbor):
+			if not selected_tiles.has(neighbor) or not is_dig_selectable_tile(neighbor, team):
 				continue
 			if connected.has(neighbor):
 				continue
@@ -2056,8 +2070,14 @@ func _write_fog_mask_pixel(pixel: Vector2i, exploration: Image) -> void:
 	var tile := pixel / FOG_MASK_PIXELS_PER_TILE
 	if not _is_underground_fog_candidate(tile):
 		return
+	var sample_pixel := pixel
+	if is_bedrock_tile(tile):
+		# Bedrock is the floor of every deep dig. Light the whole row from the
+		# tile above it so an exposed bottom reads clearly instead of fading to
+		# black within its own tile. This is display-only, like the grass fade.
+		sample_pixel.y = tile.y * FOG_MASK_PIXELS_PER_TILE - 1
 	var alpha := _compose_fog_alpha(
-		exploration.get_pixelv(pixel).r, _fog_current_display_image.get_pixelv(pixel).r
+		exploration.get_pixelv(sample_pixel).r, _fog_current_display_image.get_pixelv(sample_pixel).r
 	)
 	# Fade into the soil below the grass and around steps in the surface.
 	# This is display-only. Never brighten ore or alter team vision.
@@ -2076,6 +2096,12 @@ func _write_fog_mask_pixel(pixel: Vector2i, exploration: Image) -> void:
 		# Return to full shadow before deeper strata and ore begin.
 		alpha *= smoothstep(0.0, 1.5, maxf(distance, below_grass - 0.5))
 	_fog_mask_image.set_pixelv(pixel, Color(0, 0, 0, alpha))
+	# Incremental vision transitions only rewrite changed pixels, so refresh the
+	# bedrock pixels that mirror this one whenever their source row updates.
+	var bedrock_top := (grid_height - 1) * FOG_MASK_PIXELS_PER_TILE
+	if pixel.y == bedrock_top - 1:
+		for offset in range(FOG_MASK_PIXELS_PER_TILE):
+			_write_fog_mask_pixel(Vector2i(pixel.x, bedrock_top + offset), exploration)
 
 func _sample_fog_strength_image(image: Image, world_pos: Vector2) -> float:
 	if image == null:

@@ -47,6 +47,15 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Wait for and verify the scenario's automated multiplayer acceptance flow.",
     )
+    parser.add_argument(
+        "--screenshot",
+        action="store_true",
+        help=(
+            "Save per-peer viewport screenshots into the artifacts directory when the "
+            "scenario is ready and when automation completes. Requires a rendered window, "
+            "so it cannot be combined with --headless."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -102,6 +111,7 @@ def launch_process(
     run_id: str,
     port: int,
     headless: bool,
+    screenshot: bool = False,
 ) -> subprocess.Popen[Any]:
     stdout_path = artifacts_dir / f"{run_id}_{role}.stdout.log"
     stderr_path = artifacts_dir / f"{run_id}_{role}.stderr.log"
@@ -135,6 +145,8 @@ def launch_process(
             str(player_count),
         ]
     )
+    if screenshot:
+        command.append("--test-screenshot")
     with stdout_path.open("w", encoding="utf-8") as stdout_handle, stderr_path.open(
         "w", encoding="utf-8"
     ) as stderr_handle:
@@ -212,6 +224,25 @@ def verify_automation_states(
             )
 
 
+def print_saved_screenshots(roles, timeout_sec: float, stages: tuple[str, ...]) -> None:
+    deadline = time.time() + min(5.0, timeout_sec)
+    expected = {(role, stage) for role, _process, _path in roles for stage in stages}
+    printed: set[tuple[str, str]] = set()
+    while True:
+        for role, _process, event_path in roles:
+            for event in read_events(event_path):
+                if event.get("event") != "screenshot_saved":
+                    continue
+                key = (role, str(event.get("stage", "?")))
+                if key in printed:
+                    continue
+                printed.add(key)
+                print(f"Screenshot ({role}, {key[1]}): {event.get('path', '')}")
+        if expected <= printed or time.time() >= deadline:
+            break
+        time.sleep(0.2)
+
+
 def main() -> int:
     args = parse_args()
     processes: list[subprocess.Popen[Any]] = []
@@ -221,6 +252,8 @@ def main() -> int:
             raise SessionError("--exit-after-ready and --run-automation cannot be combined.")
         if args.run_automation and not isinstance(scenario.get("automation"), dict):
             raise SessionError("--run-automation requires an automation object in the scenario.")
+        if args.screenshot and args.headless:
+            raise SessionError("--screenshot requires a rendered window; drop --headless.")
         godot_bin = resolve_godot_binary(args.godot_bin)
         artifacts_dir = make_artifacts_dir(args.artifacts_dir)
         port = choose_free_port()
@@ -235,6 +268,7 @@ def main() -> int:
             run_id=run_id,
             port=port,
             headless=args.headless,
+            screenshot=args.screenshot,
         )
         processes.append(host)
         host_events = artifacts_dir / f"{run_id}_host.events.jsonl"
@@ -257,6 +291,7 @@ def main() -> int:
                 run_id=run_id,
                 port=port,
                 headless=args.headless,
+                screenshot=args.screenshot,
             )
             processes.append(client)
             roles.append(("client", client, artifacts_dir / f"{run_id}_client.events.jsonl"))
@@ -276,6 +311,8 @@ def main() -> int:
         print(f"Artifacts: {artifacts_dir}")
         print("Processes: " + ", ".join(f"{role}={process.pid}" for role, process, _ in roles))
         if args.exit_after_ready:
+            if args.screenshot:
+                print_saved_screenshots(roles, args.timeout_sec, ("ready",))
             errors = unexpected_runtime_errors(artifacts_dir, run_id)
             if errors:
                 raise SessionError("Unexpected runtime errors:\n" + "\n".join(errors))
@@ -292,11 +329,15 @@ def main() -> int:
                 for role, process, event_path in roles
             }
             verify_automation_states(completion_events, scenario["automation"])
+            if args.screenshot:
+                print_saved_screenshots(roles, args.timeout_sec, ("ready", "complete"))
             errors = unexpected_runtime_errors(artifacts_dir, run_id)
             if errors:
                 raise SessionError("Unexpected runtime errors:\n" + "\n".join(errors))
             print("Custom session automation passed on every peer.")
             return 0
+        if args.screenshot:
+            print_saved_screenshots(roles, args.timeout_sec, ("ready",))
         print("Press Ctrl-C to stop the session.")
         while all(process.poll() is None for process in processes):
             time.sleep(0.25)

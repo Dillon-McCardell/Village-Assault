@@ -80,6 +80,12 @@ func _left_mouse_button_event(position: Vector2, pressed: bool) -> InputEventMou
 	event.position = position
 	return event
 
+func _mouse_motion_event(position: Vector2) -> InputEventMouseMotion:
+	var event := InputEventMouseMotion.new()
+	event.position = position
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	return event
+
 func _spawn_miner(game: Node, unit_id: int, color: Color) -> Node2D:
 	var payload: Dictionary = game.get_troop_spawn_payload("troop_miner")
 	payload["miner_top_color"] = color
@@ -356,6 +362,135 @@ func test_invalid_unreachable_tiles_highlight_red_and_are_removed_on_confirm() -
 
 	_clear_node(game)
 	_reset_runtime_state()
+
+func test_hidden_cave_air_clicks_and_drags_like_unexplored_terrain() -> void:
+	var game := _start_host_game()
+	GameState.local_team = GameState.Team.LEFT
+	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var territory: TerritoryManager = game.territory_manager
+	var surface_tile := _sample_ground_tile(game, 12)
+	var hidden_tile := _sample_ground_tile(game, 12, 3)
+	var control_tile := _sample_ground_tile(game, 14, 3)
+	territory.destroy_tile(hidden_tile)
+
+	game.select_miner_for_mining(1)
+	_press_job_button(game, "DigButton")
+
+	# Clicking hidden cave air behaves exactly like clicking the solid control
+	# tile: both enter the draft and both read as unreachable for now.
+	for raw_tile in [hidden_tile, control_tile]:
+		var click_position := _tile_screen_position(game, raw_tile)
+		game._input(_left_mouse_button_event(click_position, true))
+		game._input(_left_mouse_button_event(click_position, false))
+	assert_bool(game.get_draft_mining_tiles().has(hidden_tile)).is_true()
+	assert_bool(game.get_draft_mining_tiles().has(control_tile)).is_true()
+	assert_bool(game.get_current_invalid_mining_tiles().has(hidden_tile)).is_true()
+	assert_bool(game.get_current_invalid_mining_tiles().has(control_tile)).is_true()
+
+	# Dragging a column from the surface chains validity through the hidden
+	# air tile just like it would through unexplored solid terrain.
+	game._input(_left_mouse_button_event(_tile_screen_position(game, surface_tile), true))
+	for extra_depth in range(1, 3):
+		game._input(_mouse_motion_event(
+			_tile_screen_position(game, _sample_ground_tile(game, 12, extra_depth))
+		))
+	game._input(_left_mouse_button_event(
+		_tile_screen_position(game, _sample_ground_tile(game, 12, 2)), false
+	))
+	for extra_depth in range(0, 3):
+		assert_bool(game.get_draft_mining_tiles().has(_sample_ground_tile(game, 12, extra_depth))).is_true()
+	assert_bool(game.get_current_invalid_mining_tiles().has(hidden_tile)).is_false()
+	assert_bool(game.get_current_invalid_mining_tiles().has(control_tile)).is_true()
+
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_discovery_prunes_explored_air_from_draft_for_owning_team_only() -> void:
+	var game := _start_host_game()
+	GameState.local_team = GameState.Team.LEFT
+	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var territory: TerritoryManager = game.territory_manager
+	var hidden_tile := _sample_ground_tile(game, 12, 3)
+	territory.destroy_tile(hidden_tile)
+
+	game.select_miner_for_mining(1)
+	_press_job_button(game, "DigButton")
+	for extra_depth in range(0, 3):
+		game.toggle_draft_tile(_sample_ground_tile(game, 12, extra_depth))
+	game.toggle_draft_tile(hidden_tile)
+	assert_bool(game.get_draft_mining_tiles().has(hidden_tile)).is_true()
+
+	# The other team's discovery must not touch this team's selection.
+	territory.reveal_fog_tiles_for_team(GameState.Team.RIGHT, [hidden_tile])
+	assert_bool(game.get_draft_mining_tiles().has(hidden_tile)).is_true()
+
+	# The owning team's discovery drops the tile and clears its overlay while
+	# the rest of the selection survives.
+	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
+	assert_bool(game.get_draft_mining_tiles().has(hidden_tile)).is_false()
+	assert_int(territory.tile_map.get_cell_source_id(
+		territory.MINING_DRAFT_LAYER, hidden_tile
+	)).is_equal(-1)
+	for extra_depth in range(0, 3):
+		assert_bool(game.get_draft_mining_tiles().has(_sample_ground_tile(game, 12, extra_depth))).is_true()
+
+	game.confirm_mining_selection()
+	var committed: Dictionary = game.get_all_committed_mining_tiles().get(1, {})
+	assert_bool(committed.has(hidden_tile)).is_false()
+	assert_bool(committed.has(_sample_ground_tile(game, 12))).is_true()
+
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_committed_dig_job_keeps_hidden_air_until_owning_team_explores_it() -> void:
+	var game := _start_host_game()
+	GameState.local_team = GameState.Team.LEFT
+	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var territory: TerritoryManager = game.territory_manager
+	miner.position = territory.stand_tile_to_world_position(_sample_ground_tile(game, 10) + Vector2i.UP)
+	var solid_tile := _sample_ground_tile(game, 12, 2)
+	var hidden_tile := _sample_ground_tile(game, 12, 3)
+	territory.destroy_tile(hidden_tile)
+	var dig_order: Array[Vector2i] = [solid_tile, hidden_tile]
+	miner.set_miner_job(game._build_dig_job(1, dig_order, false))
+
+	miner._physics_process(0.01)
+	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_true()
+
+	territory.reveal_fog_tiles_for_team(GameState.Team.RIGHT, [hidden_tile])
+	miner._physics_process(0.01)
+	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_true()
+
+	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
+	miner._physics_process(0.01)
+	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_false()
+	assert_bool(_job_dig_tiles(miner).has(solid_tile)).is_true()
+	assert_int(int(miner.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(MinerJobType.DIG)
+
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_host_validates_hidden_air_dig_tiles_per_requesting_team() -> void:
+	var game := _start_host_game()
+	var territory: TerritoryManager = game.territory_manager
+	var hidden_tile := _sample_ground_tile(game, 12, 3)
+	territory.destroy_tile(hidden_tile)
+	var dig_order: Array[Vector2i] = [hidden_tile]
+	var payload: Dictionary = game._build_dig_job(1, dig_order, false)
+
+	assert_bool(game._validate_requested_miner_job(payload, GameState.Team.LEFT)).is_true()
+	assert_bool(game._validate_requested_miner_job(payload, GameState.Team.RIGHT)).is_true()
+
+	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
+
+	assert_bool(game._validate_requested_miner_job(payload, GameState.Team.LEFT)).is_false()
+	assert_bool(game._validate_requested_miner_job(payload, GameState.Team.RIGHT)).is_true()
+
+	_clear_node(game)
+	_reset_runtime_state()
+
+func _job_dig_tiles(miner: Node2D) -> Array:
+	return miner.get_miner_job().get("dig_tiles", [])
 
 func test_miner_assignment_mines_tile_into_underground_air() -> void:
 	var game := _start_host_game()

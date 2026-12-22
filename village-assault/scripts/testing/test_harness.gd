@@ -35,6 +35,7 @@ var _session_config: Dictionary = {}
 var _session_configurator: TestSessionConfigurator = null
 var _custom_session_applied: bool = false
 var _custom_session_ready: bool = false
+var _screenshot_enabled: bool = false
 var _custom_automation_command_sent: bool = false
 var _custom_automation_assignment_observed: bool = false
 var _custom_automation_progress_observed: bool = false
@@ -75,6 +76,7 @@ func _ready() -> void:
 	_port = int(args.get("test-port", NetworkManager.DEFAULT_PORT))
 	_artifacts_dir = String(args.get("test-artifacts-dir", "user://test_harness"))
 	_run_id = String(args.get("test-run-id", "manual"))
+	_screenshot_enabled = args.has("test-screenshot")
 	if _role != ROLE_HOST and _role != ROLE_CLIENT:
 		push_error("TestHarness: invalid test role '%s'" % _role)
 		_active = false
@@ -234,6 +236,24 @@ func _apply_custom_session(game: Node) -> void:
 		"spawned_unit_ids": spawned_ids,
 		"snapshot": game.call("get_test_snapshot"),
 	})
+	_capture_session_screenshot("ready")
+
+## Saves a rendered frame of the current game viewport into the artifacts
+## directory and emits its path, so automated runs can be inspected visually.
+func _capture_session_screenshot(stage: String) -> void:
+	if not _screenshot_enabled or DisplayServer.get_name() == "headless":
+		return
+	if _current_game == null or not is_instance_valid(_current_game):
+		return
+	await RenderingServer.frame_post_draw
+	if _current_game == null or not is_instance_valid(_current_game):
+		return
+	var path := _artifacts_dir.path_join("%s_%s_%s.png" % [_run_id, _role, stage])
+	var image := _current_game.get_viewport().get_texture().get_image()
+	if image.save_png(path) != OK:
+		_emit_event("failure", {"message": "Failed to save screenshot", "path": path})
+		return
+	_emit_event("screenshot_saved", {"stage": stage, "path": path})
 
 ## Local test-mode control channel. Never enabled in normal gameplay.
 func _poll_control_commands() -> void:
@@ -361,6 +381,7 @@ func _drive_custom_session_automation() -> void:
 		_emit_event("custom_session_complete", {
 			"state": _capture_grouped_mining_state(_current_game, unit_ids, tiles),
 		})
+		_capture_session_screenshot("complete")
 		return
 	if _custom_automation_deadline_msec > 0 \
 		and Time.get_ticks_msec() >= _custom_automation_deadline_msec:
@@ -400,6 +421,7 @@ func _drive_hall_assault(game: Node) -> void:
 	_emit_event("custom_session_complete", {
 		"state": {"hall_health": [left.current_health, right.current_health]},
 	})
+	_capture_session_screenshot("complete")
 
 func _issue_grouped_mining_command(
 	game: Node,
