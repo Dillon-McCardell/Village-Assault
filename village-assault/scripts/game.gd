@@ -1659,7 +1659,7 @@ func confirm_mining_selection() -> void:
 func toggle_draft_tile(tile: Vector2i) -> bool:
 	if _mining_selection_state != MiningSelectionState.SELECTING_DIG:
 		return false
-	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_hall_foundation(tile):
+	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_protected_terrain_tile(tile):
 		return false
 	if _draft_mining_tiles.has(tile):
 		_draft_mining_tiles.erase(tile)
@@ -1913,7 +1913,7 @@ func _apply_drag_tile_from_screen_position(screen_pos: Vector2) -> void:
 	if _mining_selection_state == MiningSelectionState.SELECTING_HARVEST:
 		toggle_draft_ore_tile(tile)
 		return
-	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_hall_foundation(tile):
+	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_protected_terrain_tile(tile):
 		return
 	if _stroke_select_mode == null:
 		_stroke_select_mode = toggle_draft_tile(tile)
