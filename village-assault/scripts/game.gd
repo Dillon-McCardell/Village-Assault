@@ -1,5 +1,6 @@
 extends Node2D
 
+signal village_hall_destroyed(team: int)
 signal test_unit_spawned(unit_id: int)
 signal mining_selection_confirmed(payload: Dictionary)
 
@@ -25,6 +26,8 @@ enum TacticalOrder {
 	RETREAT,
 }
 
+const Hall = preload("res://scripts/structures/village_hall.gd")
+@onready var halls: Array[Hall] = [$LeftHall, $RightHall]
 @onready var units_root: Node2D = $Units
 @onready var troop_spawner: MultiplayerSpawner = $TroopSpawner
 @onready var spawn_button: Button = $CanvasLayer/UI/SpawnButton
@@ -141,6 +144,11 @@ func _ready() -> void:
 	GameState.set_current_scene("game")
 	units_root.z_as_relative = false
 	units_root.z_index = 30
+	territory_manager.terrain_rebuilt.connect(_place_halls)
+	_place_halls()
+	for hall in halls:
+		hall.destroyed.connect(village_hall_destroyed.emit)
+		$CanvasLayer/UI/HallStatus.track(hall)
 	_configure_troop_spawner()
 	units_root.child_entered_tree.connect(_invalidate_combat_cache)
 	units_root.child_exiting_tree.connect(_invalidate_combat_cache)
@@ -201,6 +209,17 @@ func _ready() -> void:
 		call_deferred("_request_world_ready")
 	if TestHarness.is_active():
 		TestHarness.on_game_ready(self)
+
+func _place_halls() -> void:
+	for hall in halls:
+		hall.place(territory_manager.get_hall_foundation(hall.team), territory_manager.tile_size)
+
+func get_opposing_hall(team: int) -> Hall:
+	if team == GameState.Team.LEFT:
+		return $RightHall
+	if team == GameState.Team.RIGHT:
+		return $LeftHall
+	return null
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
@@ -763,6 +782,8 @@ func _on_fog_revealed_for_team(team: int, tiles: Array, circles: Array = []) -> 
 func _sync_world_state_to_peer(peer_id: int) -> void:
 	if not _is_multiplayer_server() or territory_manager == null or peer_id <= 0:
 		return
+	for hall in halls:
+		hall.send_state_to(peer_id)
 	var destroyed_tiles := territory_manager.get_destroyed_terrain_tiles()
 	var depleted_ore_tiles := territory_manager.get_depleted_ore_tiles()
 	var revealed_snapshot := territory_manager.get_revealed_ore_snapshot()
@@ -1454,6 +1475,7 @@ func get_test_snapshot() -> Dictionary:
 		"disconnect_overlay_message": _disconnect_overlay.get_message_text(),
 		"visible_unit_ids": unit_ids,
 		"unit_states": unit_states,
+		"hall_health": [halls[0].current_health, halls[1].current_health],
 		"destroyed_terrain_tiles": territory_manager.get_destroyed_terrain_tiles() if territory_manager != null else [],
 		"depleted_ore_tiles": territory_manager.get_depleted_ore_tiles() if territory_manager != null else [],
 		"revealed_ore_snapshot": territory_manager.get_revealed_ore_snapshot() if territory_manager != null else {},
@@ -1649,7 +1671,7 @@ func confirm_mining_selection() -> void:
 func toggle_draft_tile(tile: Vector2i) -> bool:
 	if _mining_selection_state != MiningSelectionState.SELECTING_DIG:
 		return false
-	if not territory_manager.is_mineable_terrain_tile(tile):
+	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_hall_foundation(tile):
 		return false
 	if _draft_mining_tiles.has(tile):
 		_draft_mining_tiles.erase(tile)
@@ -1906,7 +1928,7 @@ func _apply_drag_tile_from_screen_position(screen_pos: Vector2) -> void:
 	if _mining_selection_state == MiningSelectionState.SELECTING_HARVEST:
 		toggle_draft_ore_tile(tile)
 		return
-	if not territory_manager.is_mineable_terrain_tile(tile):
+	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_hall_foundation(tile):
 		return
 	if _stroke_select_mode == null:
 		_stroke_select_mode = toggle_draft_tile(tile)

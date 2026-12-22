@@ -1,0 +1,10 @@
+{
+  "name": "Both teams assault the opposing Village Hall",
+  "map": {"width": 40, "height": 20, "seed": 33, "surface_y": 8},
+  "troops": [
+    {"team": "right", "type": "troop_grunt", "tile": [10, 7], "unit_id": 101},
+    {"team": "left", "type": "troop_brute", "tile": [28, 7], "unit_id": 102}
+  ],
+  "camera": {"default": {"tile": [20, 10], "zoom": 1.7}},
+  "automation": {"type": "hall_assault", "expected_health": [999, 994], "timeout_sec": 15}
+}

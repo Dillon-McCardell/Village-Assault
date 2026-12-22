@@ -1,5 +1,6 @@
 extends Node2D
 
+const Structure = preload("res://scripts/structures/structure.gd")
 const TROOP_INVALID_TILE := Vector2i(-1, -1)
 const TROOP_FALL_ACCELERATION: float = 900.0
 const TROOP_MAX_FALL_SPEED: float = 400.0
@@ -195,6 +196,14 @@ func _get_enemy_target() -> Node2D:
 			continue
 		if position.distance_to(node.position) <= attack_range:
 			return node as Node2D
+	if current_order == TacticalOrder.ADVANCE and item_id != "troop_miner" \
+			and _territory_manager != null and scene != null and scene.has_method("get_opposing_hall"):
+		var hall: Structure = scene.get_opposing_hall(team)
+		if hall != null and hall.is_alive() and _territory_manager.can_attack_structure(
+			position, _troop_occupancy_width_tiles, _troop_occupancy_height_tiles,
+			hall.attack_rect, attack_range
+		):
+			return hall
 	return null
 
 func _is_within_defense_pursuit_radius(world_pos: Vector2) -> bool:
@@ -209,11 +218,16 @@ func _is_within_defense_pursuit_radius(world_pos: Vector2) -> bool:
 func _attack_target() -> void:
 	if not _has_combat_authority():
 		return
-	if _target == null or not _target.has_method("take_damage") or not _target.is_alive():
+	if _target == null or not _target.is_alive():
 		return
 	if _attack_cooldown > 0.0:
 		return
-	_target.take_damage(damage)
+	if _target is Structure:
+		_target.take_damage_from(team, damage)
+	elif _target.has_method("take_damage"):
+		_target.take_damage(damage)
+	else:
+		return
 	_attack_cooldown = attack_interval
 
 func _check_despawn() -> void:

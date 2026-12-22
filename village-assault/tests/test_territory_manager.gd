@@ -1341,3 +1341,28 @@ func test_circle_fog_delta_matches_authoritative_feathered_pixels() -> void:
 	assert_that(actual["data"]).is_equal(expected["data"])
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
+
+func test_hall_foundations_protect_only_the_support_and_cannot_bridge_a_dig() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(64, 20, 33)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	for team in [GameState.Team.LEFT, GameState.Team.RIGHT]:
+		var pad := manager.get_hall_foundation(team)
+		assert_vector(pad.size).is_equal(Vector2i(3, 1))
+		for x in range(pad.position.x, pad.end.x):
+			var tile := Vector2i(x, pad.position.y)
+			assert_bool(manager.is_world_pos_in_team_territory(manager.tile_to_world_center(tile), team)).is_true()
+			assert_bool(manager.is_mineable_terrain_tile(tile)).is_false()
+			assert_bool(manager.apply_tile_damage(tile, 999)).is_false()
+			manager.destroy_tile(tile)
+			assert_bool(manager.has_ground_at_tile(tile)).is_true()
+			assert_int(manager.get_tile_health(tile)).is_equal(manager.TILE_HEALTH_DEFAULT)
+		var center := pad.get_center()
+		var below := center + Vector2i.DOWN
+		assert_bool(manager.is_mineable_terrain_tile(below)).is_true()
+		var invalid := manager.get_invalid_mining_selection_tiles({center: true, below: true})
+		assert_bool(invalid.has(center) and invalid.has(below)).is_true()
+		assert_bool(manager.apply_tile_damage(pad.end + Vector2i.UP, 999)).is_true()
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()

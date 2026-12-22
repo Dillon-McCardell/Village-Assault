@@ -190,9 +190,16 @@ def terminate_processes(processes: list[subprocess.Popen[Any]]) -> None:
             process.kill()
 
 
-def verify_automation_states(events: dict[str, dict[str, Any]]) -> None:
+def verify_automation_states(
+    events: dict[str, dict[str, Any]], automation: dict[str, Any]
+) -> None:
     states = {role: event.get("state", {}) for role, event in events.items()}
-    if not all(state.get("target_tiles_destroyed") is True for state in states.values()):
+    if automation.get("type") == "hall_assault":
+        if set(states) != {"host", "client"} or not all(
+            state.get("hall_health") == automation["expected_health"] for state in states.values()
+        ):
+            raise SessionError(f"Unexpected Hall health after both attacks: {states}")
+    elif not all(state.get("target_tiles_destroyed") is True for state in states.values()):
         raise SessionError(f"Automation did not destroy every target tile: {states}")
     reference_role = next(iter(states))
     reference_state = states[reference_role]
@@ -284,7 +291,7 @@ def main() -> int:
                 )
                 for role, process, event_path in roles
             }
-            verify_automation_states(completion_events)
+            verify_automation_states(completion_events, scenario["automation"])
             errors = unexpected_runtime_errors(artifacts_dir, run_id)
             if errors:
                 raise SessionError("Unexpected runtime errors:\n" + "\n".join(errors))

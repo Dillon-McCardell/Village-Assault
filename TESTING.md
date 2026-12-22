@@ -19,7 +19,7 @@ It runs every automated suite sequentially:
 - full `GdUnit4` coverage under `village-assault/tests/`
 - reconnect harness `game_reconnect`
 - reconnect harness `lobby_reconnect`
-- grouped mining acceptance scenario
+- grouped mining and Village Hall assault acceptance scenarios
 - admission and repeated reconnect stability harness (two cycles)
 
 Prefer this command for future Codex verification unless you are intentionally
@@ -82,6 +82,7 @@ Or pass the binary path inline:
 | File | Covers |
 |---|---|
 | `test_territory_manager.gd` | Heightmap generation, spawn bounds, base anchors, world sizing, deterministic gold ore generation, ore depth constraints, ore density-window limits, and terrain/resource layer rendering |
+| `test_village_halls.gd` | Hall placement, protected digging, combat priority, range, blocked attacks and one-time destruction |
 | `test_unit_spawning.gd` | Spawn queue FIFO, troop scene mapping, invalid request rejection |
 | `test_disconnect_handling.gd` | State preservation, team reservation, restore round-trip, state erasure, pause/unpause |
 | `test_passive_income.gd` | Host-authoritative passive income timing, accumulation, scene gating, and inactive-peer exclusion |

@@ -1,6 +1,7 @@
 extends Node2D
 class_name TerritoryManager
 
+signal terrain_rebuilt
 signal tile_destroyed(tile_pos: Vector2i)
 signal ore_revealed_for_team(team: int, tiles: Array)
 signal ore_depleted(tile_pos: Vector2i)
@@ -40,6 +41,7 @@ var _spawn_offsets: Dictionary = {
 	GameState.Team.RIGHT: 0,
 }
 
+var _hall_foundations: Array[Rect2i] = []
 var _heightmap: Array[int] = []
 var _gold_tiles: Dictionary = {}
 var _natural_air_tiles: Dictionary = {}
@@ -180,7 +182,61 @@ func is_ore_tile(tile_pos: Vector2i) -> bool:
 	return _gold_tiles.has(tile_pos)
 
 func is_mineable_terrain_tile(tile_pos: Vector2i) -> bool:
-	return has_ground_at_tile(tile_pos) and not is_ore_tile(tile_pos)
+	return has_ground_at_tile(tile_pos) and not is_ore_tile(tile_pos) and not is_hall_foundation(tile_pos)
+
+func is_hall_foundation(tile: Vector2i) -> bool:
+	for foundation in _hall_foundations:
+		if foundation.has_point(tile):
+			return true
+	return false
+
+func get_hall_foundation(team: int) -> Rect2i:
+	if team not in [GameState.Team.LEFT, GameState.Team.RIGHT]:
+		return Rect2i()
+	return _hall_foundations[team]
+
+func _rebuild_hall_foundations() -> void:
+	_hall_foundations.clear()
+	var width := mini(3, _get_flat_width())
+	for team in [GameState.Team.LEFT, GameState.Team.RIGHT]:
+		var center_x := world_to_tile(get_base_anchor_world(team)).x
+		var x := clampi(center_x - width / 2, 0, grid_width - width)
+		_hall_foundations.append(Rect2i(x, _get_surface_height(center_x), width, 1))
+
+func can_attack_structure(
+	feet: Vector2, width: int, height: int, target: Rect2, reach: float
+) -> bool:
+	# Measure from the nearest occupied column so a two-tile Brute can fight
+	# from the adjacent stand tile. Reject mid-step, falling and unsupported units.
+	var offset := (width - 1) * tile_size * 0.5
+	if feet.x + offset + reach < target.position.x or feet.x - offset - reach > target.end.x:
+		return false
+	var stand := world_to_tile(feet - Vector2(offset, tile_size * 0.5))
+	if not is_troop_standable_tile(stand, width, height) \
+			or feet.distance_to(troop_stand_tile_to_world_position(stand, width)) > 0.01:
+		return false
+	var origin := Vector2(
+		clampf(target.get_center().x, feet.x - offset, feet.x + offset),
+		feet.y - tile_size * 0.5
+	)
+	var hit := origin.clamp(target.position, target.end)
+	if origin.distance_to(hit) > reach:
+		return false
+	# The tile rectangle below already overlaps the segment on X and Y.
+	# The only remaining separating axis is perpendicular to the shot.
+	var normal := (hit - origin).orthogonal()
+	var half_extent := (absf(normal.x) + absf(normal.y)) * tile_size * 0.5
+	# Include the near side of a grid boundary when a shot grazes a corner.
+	var first := world_to_tile(origin.min(hit) - Vector2.ONE * 0.01)
+	var last := world_to_tile(origin.max(hit))
+	for x in range(first.x, last.x + 1):
+		for y in range(first.y, last.y + 1):
+			var tile := Vector2i(x, y)
+			if has_ground_at_tile(tile):
+				var separation := normal.dot(tile_to_world_center(tile) - origin)
+				if absf(separation) <= half_extent:
+					return false
+	return true
 
 func has_ground_at_tile(tile_pos: Vector2i) -> bool:
 	if not is_tile_in_bounds(tile_pos):
@@ -956,11 +1012,7 @@ func find_nearest_reachable_troop_tile(
 	return path[path.size() - 1] if not path.is_empty() else Vector2i(-1, -1)
 
 func apply_tile_damage(tile_pos: Vector2i, amount: int) -> bool:
-	if amount <= 0:
-		return false
-	if is_ore_tile(tile_pos):
-		return false
-	if not has_ground_at_tile(tile_pos):
+	if amount <= 0 or not is_mineable_terrain_tile(tile_pos):
 		return false
 	var remaining_health: int = max(0, get_tile_health(tile_pos) - amount)
 	if remaining_health <= 0:
@@ -970,7 +1022,7 @@ func apply_tile_damage(tile_pos: Vector2i, amount: int) -> bool:
 	return false
 
 func destroy_tile(tile_pos: Vector2i) -> void:
-	if not has_ground_at_tile(tile_pos):
+	if not has_ground_at_tile(tile_pos) or is_hall_foundation(tile_pos):
 		return
 	tile_map.erase_cell(TERRAIN_LAYER, tile_pos)
 	tile_map.erase_cell(RESOURCE_LAYER, tile_pos)
@@ -1040,6 +1092,7 @@ func apply_test_terrain_layout(
 	clear_harvest_queue_overlay()
 	_rebuild_current_fog_vision_target()
 	_rebuild_fog_mask()
+	terrain_rebuilt.emit()
 	return true
 
 func apply_ore_damage(tile_pos: Vector2i, amount: int) -> bool:
@@ -1150,8 +1203,10 @@ func _build_terrain() -> void:
 	clear_mining_selection_visuals()
 	clear_harvest_queue_overlay()
 	_rebuild_fog_mask()
+	terrain_rebuilt.emit()
 
 func _reset_terrain_runtime_state() -> void:
+	_rebuild_hall_foundations()
 	_fog_transition_pixels.clear()
 	_tile_health.clear()
 	_ore_health.clear()
@@ -1691,7 +1746,7 @@ func _get_air_connected_selected_tiles(selected_tiles: Dictionary) -> Dictionary
 	var frontier: Array[Vector2i] = []
 	for raw_tile in selected_tiles.keys():
 		var tile: Vector2i = raw_tile
-		if not has_ground_at_tile(tile):
+		if not is_mineable_terrain_tile(tile):
 			continue
 		for neighbor in get_orthogonal_neighbors(tile):
 			if is_walkable_air_tile(neighbor):
@@ -1703,7 +1758,7 @@ func _get_air_connected_selected_tiles(selected_tiles: Dictionary) -> Dictionary
 		var current: Vector2i = frontier[frontier_index]
 		frontier_index += 1
 		for neighbor in get_orthogonal_neighbors(current):
-			if not selected_tiles.has(neighbor):
+			if not selected_tiles.has(neighbor) or not is_mineable_terrain_tile(neighbor):
 				continue
 			if connected.has(neighbor):
 				continue

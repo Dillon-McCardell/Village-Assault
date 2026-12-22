@@ -278,6 +278,8 @@ func _poll_control_commands() -> void:
 
 func _prepare_stability_state(game: Node) -> void:
 	GameState._passive_income_timer.stop()
+	game.halls[GameState.Team.LEFT].take_damage_from(GameState.Team.RIGHT, 12)
+	game.halls[GameState.Team.RIGHT].take_damage_from(GameState.Team.LEFT, 27)
 	var territory: TerritoryManager = game.territory_manager
 	var ore_tiles: Array = territory.get_gold_tiles().keys()
 	ore_tiles.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
@@ -316,6 +318,9 @@ func _drive_custom_session_automation() -> void:
 		return
 	var automation: Dictionary = _session_config.get("automation", {})
 	if automation.is_empty():
+		return
+	if automation.get("type") == "hall_assault":
+		_drive_hall_assault(_current_game)
 		return
 	var unit_ids := _session_configurator.get_automation_unit_ids(_session_config)
 	var tiles := _session_configurator.get_automation_tiles(_session_config)
@@ -360,6 +365,41 @@ func _drive_custom_session_automation() -> void:
 	if _custom_automation_deadline_msec > 0 \
 		and Time.get_ticks_msec() >= _custom_automation_deadline_msec:
 		_fail_custom_automation("Timed out waiting for grouped mining completion")
+
+func _drive_hall_assault(game: Node) -> void:
+	var left: Node = game.halls[GameState.Team.LEFT]
+	var right: Node = game.halls[GameState.Team.RIGHT]
+	if _session_player_count != 2 or Time.get_ticks_msec() >= _custom_automation_deadline_msec:
+		_custom_automation_complete_sent = true
+		_emit_event("failure", {"message": "Expected two Hall attacks", "snapshot": game.get_test_snapshot()})
+		return
+	# The client attacks first, so no hit can precede client scene readiness.
+	if _role == ROLE_HOST and left.current_health == left.max_health:
+		return
+	var ids: Array = []
+	for troop in game.get_local_troops():
+		ids.append(troop.unit_id)
+	if not _custom_automation_command_sent:
+		_custom_automation_command_sent = true
+		game.issue_troop_order_for_units(ids, game.TacticalOrder.ADVANCE)
+		return
+	var target: Node = game.get_opposing_hall(GameState.local_team)
+	if not _custom_automation_progress_observed and target.current_health < target.max_health:
+		_custom_automation_progress_observed = true
+		game.issue_troop_order_for_units(ids, game.TacticalOrder.DEFEND)
+	if left.current_health == left.max_health or right.current_health == right.max_health:
+		return
+	for troop in game.units_root.get_children():
+		if troop.current_order != TACTICAL_ORDER_DEFEND:
+			return
+	_custom_automation_complete_sent = true
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		var path := _artifacts_dir.path_join("%s_%s.png" % [_run_id, _role])
+		game.get_viewport().get_texture().get_image().save_png(path)
+	_emit_event("custom_session_complete", {
+		"state": {"hall_health": [left.current_health, right.current_health]},
+	})
 
 func _issue_grouped_mining_command(
 	game: Node,
