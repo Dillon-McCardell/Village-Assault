@@ -314,8 +314,14 @@ func _validate_automation(
 		validation_errors.append("automation must be an object")
 		return
 	var automation: Dictionary = raw_automation
+	if float(automation.get("timeout_sec", 15.0)) <= 0.0:
+		validation_errors.append("automation.timeout_sec must be positive")
+	if automation.get("type") == "hall_assault":
+		if not _is_number_pair(automation.get("expected_health")):
+			validation_errors.append("automation.expected_health must contain both Hall HP values")
+		return
 	if String(automation.get("type", "")) != "grouped_mining":
-		validation_errors.append("automation.type must be grouped_mining")
+		validation_errors.append("automation.type must be grouped_mining or hall_assault")
 	var command_role := String(automation.get("command_role", ""))
 	if command_role not in ["host", "client"]:
 		validation_errors.append("automation.command_role must be host or client")
@@ -351,8 +357,6 @@ func _validate_automation(
 		validation_errors.append("automation.tiles must be a non-empty array")
 	else:
 		_validate_point_list(raw_tiles, "automation.tiles", width, height, validation_errors)
-	if float(automation.get("timeout_sec", 15.0)) <= 0.0:
-		validation_errors.append("automation.timeout_sec must be positive")
 
 func _validate_point_list(
 	raw_points: Variant,

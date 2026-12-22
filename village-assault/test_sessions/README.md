@@ -40,6 +40,17 @@ The grouped mining flow issues the role action from the configured peer, waits f
 peers to observe the partitioned jobs, releases the frozen workers, and verifies matching
 terrain, task, order, status, and defense-anchor state after completion.
 
+To see both Halls take damage, run the two-player assault scenario.
+
+```sh
+./tools/run_test_session.py village-assault/test_sessions/hall_assault.json --players 2 --run-automation
+```
+
+The client sends a Grunt to attack the left Hall, then the host sends a Brute
+to attack the right Hall. Each orders Defend after the first hit. Both peers
+must observe 999 HP on the left and 994 on the right. Visible runs save both
+screens to the printed artifact directory. Add `--headless` to skip rendering.
+
 ## Scenario Schema
 
 The `map` object requires positive `width` and `height` values and accepts a deterministic
@@ -77,11 +88,15 @@ types are `troop_grunt`, `troop_ranger`, `troop_brute`, `troop_scout`, and `troo
 Camera settings may define a `default` preset and override it with `host` or `client`.
 Each preset accepts a center `tile` and scalar `zoom`.
 
-An optional `automation` object currently supports `type: "grouped_mining"`, a
+An optional `automation` object with `type: "grouped_mining"` takes a
 `command_role` of `host` or `client`, `job: "dig"`, selected miner `unit_ids`, target
 `tiles`, and an optional positive `timeout_sec`. Automated workers should be marked
 `frozen` so both peers can observe their initial assignments before the harness releases
 the host-authoritative simulation.
+
+With `type: "hall_assault"`, provide one combat troop for each side near its
+target, an `expected_health` pair in left/right order and an optional positive
+`timeout_sec`. Both troops start in Defend with physics enabled.
 
 ## Reconnect stability session
 

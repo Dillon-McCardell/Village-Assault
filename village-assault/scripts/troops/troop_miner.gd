@@ -322,7 +322,7 @@ func _follow_or_prepare_path(
 			_path_index += 1
 			continue
 		_set_runtime_state(runtime_state)
-		position = position.move_toward(path_world, speed * delta)
+		_move_to_mining_waypoint(path_world, speed * delta)
 		return true
 	var goal_world := _territory_manager.stand_tile_to_world_position(_current_target_path_goal)
 	if not _territory_manager.is_standable_tile(_current_target_path_goal) or position.distance_to(goal_world) > 0.01:
@@ -330,30 +330,38 @@ func _follow_or_prepare_path(
 		return true
 	return false
 
+func _move_to_mining_waypoint(goal: Vector2, distance: float) -> void:
+	# Clear a ledge before crossing it, even if the path is cancelled mid-step.
+	var corner := Vector2(position.x, goal.y) if goal.y < position.y else Vector2(goal.x, position.y)
+	var to_corner := position.distance_to(corner)
+	if distance < to_corner:
+		position = position.move_toward(corner, distance)
+	else:
+		position = corner.move_toward(goal, distance - to_corner)
+
 func _get_exact_stand_tile_from_position() -> Vector2i:
 	if _territory_manager == null:
 		return INVALID_TILE
-	var probe_position := position + Vector2(0.0, -1.0)
-	var exact_tile := _territory_manager.world_to_tile(probe_position)
-	if _territory_manager.is_standable_tile(exact_tile):
-		return exact_tile
+	var tile := _territory_manager.world_to_tile(position) + Vector2i.UP
+	if _territory_manager.is_standable_tile(tile) and is_equal_approx(
+		position.y, _territory_manager.stand_tile_to_world_position(tile).y
+	):
+		return tile
 	return INVALID_TILE
 
 func _apply_fall_if_unsupported(delta: float, current_stand_tile: Vector2i) -> bool:
-	if _territory_manager == null:
-		return false
 	if current_stand_tile != INVALID_TILE:
-		if _fall_velocity > 0.0:
-			position = _territory_manager.stand_tile_to_world_position(current_stand_tile)
-			_fall_velocity = 0.0
+		_fall_velocity = 0.0
 		return false
 	if _fall_velocity == 0.0:
 		_clear_movement_path()
 	_debug_fall_started_if_needed()
 	_fall_velocity = minf(_fall_velocity + FALL_ACCELERATION * delta, MAX_FALL_SPEED)
-	position.y += _fall_velocity * delta
-	var landed_tile := _get_exact_stand_tile_from_position()
-	if landed_tile != INVALID_TILE:
+	var distance := _fall_velocity * delta
+	var landed_tile := _territory_manager.get_miner_landing_tile(position, distance)
+	if landed_tile == INVALID_TILE:
+		position.y += distance
+	else:
 		position = _territory_manager.stand_tile_to_world_position(landed_tile)
 		_fall_velocity = 0.0
 	return true

@@ -15,7 +15,7 @@ Runs all automated test suites for Village Assault:
 - Full GdUnit suite
 - Reconnect acceptance harness (`game_reconnect`)
 - Reconnect acceptance harness (`lobby_reconnect`)
-- Grouped mining host/client acceptance scenario
+- Grouped mining and Village Hall host/client acceptance scenarios
 - Admission and repeated reconnect stability scenario
 
 Options:
@@ -94,17 +94,16 @@ printf '\n==> Running reconnect harness: lobby_reconnect\n'
     "${HARNESS_ARGS[@]}"
 )
 
-printf '\n==> Running multiplayer scenario: grouped mining\n'
-(
-  cd "$ROOT_DIR"
-  python3 tools/run_test_session.py \
-    village-assault/test_sessions/grouped_mining_multiplayer.json \
+for scenario in grouped_mining_multiplayer hall_assault; do
+  printf '\n==> Running multiplayer scenario: %s\n' "$scenario"
+  python3 "$ROOT_DIR/tools/run_test_session.py" \
+    "$PROJECT_DIR/test_sessions/$scenario.json" \
     --players 2 \
     --godot-bin "$GODOT_BIN" \
     --timeout-sec 30 \
     --run-automation \
     "${HARNESS_ARGS[@]}"
-)
+done
 
 printf '\n==> Running admission and repeated reconnect stability harness\n'
 python3 "$ROOT_DIR/tools/run_stability_harness.py" \

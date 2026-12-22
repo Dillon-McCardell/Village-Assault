@@ -1,5 +1,6 @@
 extends Node2D
 
+signal village_hall_destroyed(team: int)
 signal test_unit_spawned(unit_id: int)
 signal mining_selection_confirmed(payload: Dictionary)
 
@@ -25,11 +26,14 @@ enum TacticalOrder {
 	RETREAT,
 }
 
+const Hall = preload("res://scripts/structures/village_hall.gd")
+@onready var halls: Array[Hall] = [$LeftHall, $RightHall]
 @onready var units_root: Node2D = $Units
 @onready var troop_spawner: MultiplayerSpawner = $TroopSpawner
 @onready var spawn_button: Button = $CanvasLayer/UI/SpawnButton
 @onready var status_label: Label = $CanvasLayer/UI/StatusLabel
 @onready var territory_manager: TerritoryManager = $TerritoryManager
+@onready var move_feedback: Node2D = $MoveFeedback
 @onready var camera: Camera2D = $Camera2D
 @onready var debug_overlay: TextEdit = $DebugLayer/DebugOverlay
 @onready var mining_menu: Control = $CanvasLayer/UI/MiningMenu
@@ -141,6 +145,11 @@ func _ready() -> void:
 	GameState.set_current_scene("game")
 	units_root.z_as_relative = false
 	units_root.z_index = 30
+	territory_manager.terrain_rebuilt.connect(_place_halls)
+	_place_halls()
+	for hall in halls:
+		hall.destroyed.connect(village_hall_destroyed.emit)
+		$CanvasLayer/UI/HallStatus.track(hall)
 	_configure_troop_spawner()
 	units_root.child_entered_tree.connect(_invalidate_combat_cache)
 	units_root.child_exiting_tree.connect(_invalidate_combat_cache)
@@ -201,6 +210,17 @@ func _ready() -> void:
 		call_deferred("_request_world_ready")
 	if TestHarness.is_active():
 		TestHarness.on_game_ready(self)
+
+func _place_halls() -> void:
+	for hall in halls:
+		hall.place(territory_manager.get_hall_foundation(hall.team), territory_manager.tile_size)
+
+func get_opposing_hall(team: int) -> Hall:
+	if team == GameState.Team.LEFT:
+		return $RightHall
+	if team == GameState.Team.RIGHT:
+		return $LeftHall
+	return null
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
@@ -579,9 +599,7 @@ func _get_troop_portrait_color(troop: Node) -> Color:
 func issue_troop_order_for_units(unit_ids: Array, order: int, target_world: Variant = null) -> bool:
 	var target_tile := Vector2i(-1, -1)
 	if target_world is Vector2 and territory_manager != null:
-		target_tile = territory_manager.get_troop_standable_tile_for_world_position(target_world, 1, 1)
-		if target_tile == Vector2i(-1, -1):
-			target_tile = territory_manager.world_to_tile(target_world)
+		target_tile = territory_manager.world_to_tile(target_world)
 	if not _has_active_multiplayer_peer() or _is_multiplayer_server():
 		return _apply_troop_order_request(unit_ids, order, target_tile, GameState.local_team)
 	_request_issue_troop_order.rpc_id(1, unit_ids, order, target_tile)
@@ -763,6 +781,8 @@ func _on_fog_revealed_for_team(team: int, tiles: Array, circles: Array = []) -> 
 func _sync_world_state_to_peer(peer_id: int) -> void:
 	if not _is_multiplayer_server() or territory_manager == null or peer_id <= 0:
 		return
+	for hall in halls:
+		hall.send_state_to(peer_id)
 	var destroyed_tiles := territory_manager.get_destroyed_terrain_tiles()
 	var depleted_ore_tiles := territory_manager.get_depleted_ore_tiles()
 	var revealed_snapshot := territory_manager.get_revealed_ore_snapshot()
@@ -970,69 +990,58 @@ func _request_issue_troop_order(unit_ids: Array, order: int, target_tile: Vector
 	if requester_id == 0:
 		requester_id = 1
 	var requester_team := GameState.get_team_for_peer(requester_id)
-	_apply_troop_order_request(unit_ids, order, target_tile, requester_team)
+	_apply_troop_order_request(unit_ids, order, target_tile, requester_team, requester_id)
 
-func _apply_troop_order_request(unit_ids: Array, order: int, target_tile: Vector2i, requester_team: int) -> bool:
-	if requester_team == GameState.Team.NONE:
-		return false
-	var typed_unit_ids: Array[int] = []
-	for raw_id in unit_ids:
-		var unit_id := int(raw_id)
-		var troop := get_unit_by_id(unit_id)
-		if troop == null or not is_instance_valid(troop):
-			return false
-		if not troop.has_method("issue_tactical_order"):
-			return false
-		if int(troop.get("team")) != requester_team:
-			return false
-		typed_unit_ids.append(unit_id)
-	if typed_unit_ids.is_empty():
-		return false
-	if order == TacticalOrder.MOVE and not _validate_move_target_for_units(typed_unit_ids, target_tile, requester_team):
-		DebugConsole.log_msg("TroopCommand: reject move team=%d tile=%s units=%s" % [
-			requester_team,
-			str(target_tile),
-			str(typed_unit_ids),
-		])
-		return false
-	for unit_id in typed_unit_ids:
-		var troop := get_unit_by_id(unit_id)
-		troop.issue_tactical_order(order, target_tile)
-	DebugConsole.log_msg("TroopCommand: accept order=%d team=%d tile=%s units=%s" % [
-		order,
-		requester_team,
-		str(target_tile),
-		str(typed_unit_ids),
+func _apply_troop_order_request(
+	unit_ids: Array, order: int, clicked: Vector2i, requester_team: int, requester_id: int = 0
+) -> bool:
+	var target := territory_manager.get_move_target_tile(clicked) if order == TacticalOrder.MOVE else clicked
+	var rejection := _troop_order_rejection(unit_ids, order, target, requester_team)
+	if rejection.is_empty():
+		for unit_id in unit_ids:
+			get_unit_by_id(int(unit_id)).issue_tactical_order(order, target)
+	DebugConsole.log_msg("TroopCommand: %s order=%d team=%d click=%s target=%s units=%s" % [
+		"accepted" if rejection.is_empty() else rejection, order, requester_team, clicked, target, unit_ids,
 	])
-	return true
+	if order == TacticalOrder.MOVE:
+		if requester_id > 1:
+			_show_move_result.rpc_id(requester_id, clicked, rejection)
+		else:
+			_show_move_result(clicked, rejection)
+	return rejection.is_empty()
 
-func _validate_move_target_for_units(unit_ids: Array[int], target_tile: Vector2i, requester_team: int) -> bool:
-	if territory_manager == null or target_tile == Vector2i(-1, -1):
-		return false
-	if not territory_manager.is_tile_in_bounds(target_tile):
-		return false
-	if not _is_move_target_visible_or_explored(target_tile, requester_team):
-		return false
-	for unit_id in unit_ids:
-		var troop := get_unit_by_id(unit_id)
-		if troop == null:
-			return false
-		var width_tiles := maxi(1, int(troop.get("_troop_occupancy_width_tiles")))
-		var height_tiles := maxi(1, int(troop.get("_troop_occupancy_height_tiles")))
+@rpc("authority", "reliable")
+func _show_move_result(clicked: Vector2i, rejection: String) -> void:
+	move_feedback.play(territory_manager.tile_to_world_center(clicked), rejection.is_empty())
+	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
+		DebugConsole.log_msg("TroopCommand: Move click=%s %s" % [
+			clicked, "accepted" if rejection.is_empty() else rejection,
+		])
+
+func _troop_order_rejection(unit_ids: Array, order: int, target: Vector2i, requester_team: int) -> String:
+	if requester_team == GameState.Team.NONE or unit_ids.is_empty():
+		return "no active troops"
+	if order == TacticalOrder.MOVE:
+		if not territory_manager.is_tile_in_bounds(target):
+			return "blocked or outside map"
+		if territory_manager.move_target_requires_exploration(target) \
+			and not territory_manager.is_fog_revealed_to_team(target, requester_team):
+			return "unexplored tunnel"
+	for raw_id in unit_ids:
+		var troop := get_unit_by_id(int(raw_id))
+		if not is_instance_valid(troop) or not troop.has_method("issue_tactical_order") \
+			or int(troop.get("team")) != requester_team:
+			return "invalid troop selection"
+		if order != TacticalOrder.MOVE:
+			continue
 		var start_tile := territory_manager.get_troop_standable_tile_for_world_position(
 			troop.position,
-			width_tiles,
-			height_tiles
+			maxi(1, int(troop.get("_troop_occupancy_width_tiles"))),
+			maxi(1, int(troop.get("_troop_occupancy_height_tiles")))
 		)
 		if start_tile == Vector2i(-1, -1):
-			return false
-	return true
-
-func _is_move_target_visible_or_explored(target_tile: Vector2i, requester_team: int) -> bool:
-	if not territory_manager.is_underground_tile(target_tile):
-		return true
-	return not territory_manager.has_ground_at_tile(target_tile) \
-		and territory_manager.is_fog_revealed_to_team(target_tile, requester_team)
+			return "troop has no footing"
+	return ""
 
 func _validate_requested_miner_job(job_payload: Dictionary, requester_team: int) -> bool:
 	var job_type := int(job_payload.get("job_type", MinerJobType.IDLE))
@@ -1454,6 +1463,7 @@ func get_test_snapshot() -> Dictionary:
 		"disconnect_overlay_message": _disconnect_overlay.get_message_text(),
 		"visible_unit_ids": unit_ids,
 		"unit_states": unit_states,
+		"hall_health": [halls[0].current_health, halls[1].current_health],
 		"destroyed_terrain_tiles": territory_manager.get_destroyed_terrain_tiles() if territory_manager != null else [],
 		"depleted_ore_tiles": territory_manager.get_depleted_ore_tiles() if territory_manager != null else [],
 		"revealed_ore_snapshot": territory_manager.get_revealed_ore_snapshot() if territory_manager != null else {},
@@ -1649,7 +1659,7 @@ func confirm_mining_selection() -> void:
 func toggle_draft_tile(tile: Vector2i) -> bool:
 	if _mining_selection_state != MiningSelectionState.SELECTING_DIG:
 		return false
-	if not territory_manager.is_mineable_terrain_tile(tile):
+	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_hall_foundation(tile):
 		return false
 	if _draft_mining_tiles.has(tile):
 		_draft_mining_tiles.erase(tile)
@@ -1827,10 +1837,7 @@ func _issue_active_move_to_screen_position(screen_position: Vector2) -> bool:
 	if active_ids.is_empty():
 		return false
 	var target_world := _screen_to_world_position(screen_position)
-	var accepted := issue_troop_order_for_units(active_ids, TacticalOrder.MOVE, target_world)
-	if not accepted:
-		DebugConsole.log_msg("TroopCommand: rejected Move target=%s" % str(target_world))
-	return accepted
+	return issue_troop_order_for_units(active_ids, TacticalOrder.MOVE, target_world)
 
 func _on_role_action_requested(action_id: String, unit_ids: Array) -> void:
 	var eligible_unit_ids: Array[int] = []
@@ -1906,7 +1913,7 @@ func _apply_drag_tile_from_screen_position(screen_pos: Vector2) -> void:
 	if _mining_selection_state == MiningSelectionState.SELECTING_HARVEST:
 		toggle_draft_ore_tile(tile)
 		return
-	if not territory_manager.is_mineable_terrain_tile(tile):
+	if not territory_manager.is_mineable_terrain_tile(tile) and not territory_manager.is_hall_foundation(tile):
 		return
 	if _stroke_select_mode == null:
 		_stroke_select_mode = toggle_draft_tile(tile)

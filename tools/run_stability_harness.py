@@ -70,7 +70,7 @@ def main() -> int:
         while time.monotonic() < deadline:
             host_state = command("host", "snapshot")
             client_state = command("client", "snapshot")
-            fields = ["unit_states", "destroyed_terrain_tiles", "depleted_ore_tiles", "revealed_ore_snapshot"]
+            fields = ["hall_health", "unit_states", "destroyed_terrain_tiles", "depleted_ore_tiles", "revealed_ore_snapshot"]
             mismatch = [field for field in fields if host_state[field] != client_state[field]]
             team = str(client_state["local_team"])
             if host_state["revealed_fog_snapshot"].get(team) != client_state["revealed_fog_snapshot"].get(team):
@@ -113,6 +113,7 @@ def main() -> int:
             before_host, before_client = converged()
             network_samples.append({"cycle": cycle + 1, "host": command("host", "network_stats")["network_stats"], "client": command("client", "network_stats")["network_stats"]})
             if cycle == 0:
+                require(before_host["hall_health"] == [988, 973], "Hall damage never applied")
                 require(any(unit["health"] < 100 for unit in before_host["unit_states"] if unit["id"] in [101, 102]), "Combat never progressed")
                 require(before_host["destroyed_terrain_tiles"], "Terrain mutation was not exercised")
                 require(before_host["depleted_ore_tiles"], "Ore depletion was not exercised")
@@ -134,6 +135,7 @@ def main() -> int:
             after_host, after_client = converged()
             require(after_client["local_team"] == before_client["local_team"], "Team changed")
             require(after_client["local_money"] == before_client["local_money"], "Money changed while suspended")
+            require(after_host["hall_health"] == before_host["hall_health"], "Hall HP changed on reconnect")
             require(after_host["unit_states"] == before_host["unit_states"], "Troop/job/cargo state changed while suspended")
             require(after_host["paused"] == manual_pause, "Manual pause was not preserved")
             if manual_pause:
