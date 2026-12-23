@@ -1,0 +1,12 @@
+{
+  "name": "Match result, reconnect restore and rematch",
+  "map": {"width": 40, "height": 20, "seed": 34, "surface_y": 8},
+  "troops": [],
+  "camera": {"default": {"tile": [20, 6], "zoom": 1.2}},
+  "automation": {
+    "type": "match_lifecycle",
+    "pre_disconnect_damage": 400,
+    "disconnected_damage": 150,
+    "timeout_sec": 40
+  }
+}

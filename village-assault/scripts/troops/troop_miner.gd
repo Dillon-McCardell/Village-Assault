@@ -92,6 +92,9 @@ func _configure_synchronizer() -> void:
 func _physics_process(delta: float) -> void:
 	if not _has_mining_authority():
 		return
+	# Worker jobs pause with the rest of the simulation outside active play.
+	if not GameState.is_match_active():
+		return
 	_path_retry_remaining = maxf(0.0, _path_retry_remaining - delta)
 	if int(_job_payload.get("job_type", MinerJobType.IDLE)) == MinerJobType.IDLE:
 		super._physics_process(delta)

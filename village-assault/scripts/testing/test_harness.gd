@@ -43,6 +43,11 @@ var _custom_automation_workers_released: bool = false
 var _custom_automation_release_msec: int = -1
 var _custom_automation_deadline_msec: int = -1
 var _custom_automation_complete_sent: bool = false
+var _lifecycle_game_id: int = 0
+var _lifecycle_match: int = 0
+var _lifecycle_stage: String = ""
+var _lifecycle_state: Dictionary = {}
+var _lifecycle_finish_at_msec: int = 0
 
 var _host_started: bool = false
 var _join_started: bool = false
@@ -339,6 +344,12 @@ func _drive_custom_session_automation() -> void:
 	var automation: Dictionary = _session_config.get("automation", {})
 	if automation.is_empty():
 		return
+	if automation.get("type") == "match_lifecycle":
+		_drive_match_lifecycle(_current_game, automation)
+		return
+	# Gameplay automation can only act once the host has started the match.
+	if not GameState.is_match_active() and not _custom_automation_command_sent:
+		return
 	if automation.get("type") == "hall_assault":
 		_drive_hall_assault(_current_game)
 		return
@@ -386,6 +397,116 @@ func _drive_custom_session_automation() -> void:
 	if _custom_automation_deadline_msec > 0 \
 		and Time.get_ticks_msec() >= _custom_automation_deadline_msec:
 		_fail_custom_automation("Timed out waiting for grouped mining completion")
+
+## Two matches with opposite winners. Match one damages the right Hall,
+## disconnects the client, damages it again while the client is away, and
+## verifies the restored health before finishing. Both peers then agree to a
+## rematch, verify a fresh match, and play match two to the opposite result.
+## Direct Hall damage keeps this lifecycle test independent of combat tuning.
+func _drive_match_lifecycle(game: Node, automation: Dictionary) -> void:
+	if _custom_automation_deadline_msec > 0 and Time.get_ticks_msec() >= _custom_automation_deadline_msec:
+		_lifecycle_fail("Timed out in stage '%s' of match %d" % [_lifecycle_stage, _lifecycle_match])
+		return
+	if _lifecycle_game_id != game.get_instance_id():
+		# A fresh scene after an agreed rematch starts the second match. Compare
+		# instance ids: the previous scene is already freed at this point.
+		if _lifecycle_game_id != 0 and _lifecycle_stage == "await_reload":
+			_lifecycle_match = 1
+			_lifecycle_stage = "await_active"
+		_lifecycle_game_id = game.get_instance_id()
+	if _lifecycle_stage.is_empty():
+		_lifecycle_stage = "await_active"
+	var max_health: int = game.halls[0].max_health
+	var first_damage := int(automation.get("pre_disconnect_damage", 400))
+	var away_damage := int(automation.get("disconnected_damage", 150))
+	var loser: int = GameState.Team.RIGHT if _lifecycle_match == 0 else GameState.Team.LEFT
+	match _lifecycle_stage:
+		"await_active":
+			if not GameState.is_match_active() or (_role == ROLE_HOST and multiplayer.get_peers().is_empty()):
+				return
+			if _lifecycle_match == 1:
+				var fresh := _lifecycle_fresh_state(game)
+				_lifecycle_state["fresh_rematch"] = fresh
+				_emit_event("match_lifecycle_fresh", {"state": fresh})
+			if _role == ROLE_HOST:
+				if _lifecycle_match == 0:
+					game.halls[loser].take_damage_from(1 - loser, first_damage)
+					_lifecycle_stage = "await_client_disconnect"
+				else:
+					# Give the client time to record the fresh match before the
+					# host ends it; otherwise both arrive in one client frame.
+					_lifecycle_finish_at_msec = Time.get_ticks_msec() + 1000
+					_lifecycle_stage = "finish"
+			else:
+				_lifecycle_stage = "await_damage" if _lifecycle_match == 0 else "await_result"
+		"await_damage":
+			if int(game.halls[loser].current_health) != max_health - first_damage:
+				return
+			_lifecycle_stage = "await_reconnect"
+			NetworkManager.simulate_disconnect()
+			NetworkManager.call_deferred("attempt_reconnect")
+		"await_reconnect":
+			if not _client_reconnect_succeeded or bool(game.get("_disconnect_suspended")) or get_tree().paused:
+				return
+			var restored: Array = [game.halls[0].current_health, game.halls[1].current_health]
+			_lifecycle_state["restored_hall_health"] = restored
+			_emit_event("match_lifecycle_restored", {"hall_health": restored})
+			_lifecycle_stage = "await_result"
+		"await_client_disconnect":
+			if not bool(game.get("_disconnect_suspended")):
+				return
+			game.halls[loser].take_damage_from(1 - loser, away_damage)
+			_lifecycle_stage = "await_restore"
+		"await_restore":
+			if bool(game.get("_disconnect_suspended")) or multiplayer.get_peers().is_empty() \
+				or int(game.get("_pending_restore_peer")) != 0:
+				return
+			_lifecycle_state["restored_hall_health"] = [game.halls[0].current_health, game.halls[1].current_health]
+			_lifecycle_finish_at_msec = Time.get_ticks_msec() + 500
+			_lifecycle_stage = "finish"
+		"finish":
+			if Time.get_ticks_msec() < _lifecycle_finish_at_msec:
+				return
+			game.halls[loser].take_damage_from(1 - loser, max_health * 10)
+			_lifecycle_stage = "await_result"
+		"await_result":
+			if not GameState.is_match_finished():
+				return
+			var results: Array = _lifecycle_state.get("results", [])
+			var result := {
+				"winner": GameState.match_winner_team,
+				"outcome": game.get_local_match_outcome(),
+				"title": game._result_panel.get_title_text(),
+				"hall_health": [game.halls[0].current_health, game.halls[1].current_health],
+			}
+			results.append(result)
+			_lifecycle_state["results"] = results
+			_emit_event("match_lifecycle_result", {"match": _lifecycle_match, "result": result})
+			_capture_session_screenshot("match_%d_result" % (_lifecycle_match + 1))
+			if _lifecycle_match == 0:
+				_lifecycle_stage = "await_reload"
+				game._on_rematch_pressed()
+			else:
+				_lifecycle_stage = "done"
+				_custom_automation_complete_sent = true
+				_emit_event("custom_session_complete", {"state": _lifecycle_state})
+
+func _lifecycle_fresh_state(game: Node) -> Dictionary:
+	return {
+		"hall_health": [game.halls[0].current_health, game.halls[1].current_health],
+		"money": GameState.local_money,
+		"unit_count": game.units_root.get_child_count(),
+		"result_visible": game._result_panel.is_result_visible(),
+		"rematch_votes": GameState.get_rematch_vote_teams(),
+	}
+
+func _lifecycle_fail(message: String) -> void:
+	_custom_automation_complete_sent = true
+	_emit_event("failure", {
+		"message": message,
+		"state": _lifecycle_state,
+		"snapshot": _capture_scene_snapshot(),
+	})
 
 func _drive_hall_assault(game: Node) -> void:
 	var left: Node = game.halls[GameState.Team.LEFT]

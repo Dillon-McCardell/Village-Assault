@@ -1,6 +1,8 @@
 extends Node2D
 
 signal village_hall_destroyed(team: int)
+## Emitted once per match on every peer. `winner_team` is Team.NONE for a draw.
+signal match_finished(winner_team: int)
 signal test_unit_spawned(unit_id: int)
 signal mining_selection_confirmed(payload: Dictionary)
 
@@ -57,6 +59,22 @@ var _camera_anchor_initialized: bool = false
 var _anchored_team: int = GameState.Team.NONE
 ## Set to true when the remote peer sent a "leaving" RPC before disconnecting
 var _peer_left_intentionally: bool = false
+
+## Explicit opt-in for free test spawns outside a TestHarness session (GdUnit).
+var test_spawns_enabled: bool = false
+## Test seam: record scene transitions instead of performing them.
+var suppress_scene_changes_for_test: bool = false
+var last_requested_scene_change: String = ""
+const GAME_SCENE_PATH: String = "res://scenes/game.tscn"
+const LOBBY_SCENE_PATH: String = "res://scenes/lobby.tscn"
+const MATCH_RESULT_PANEL_SCRIPT: GDScript = preload("res://scripts/ui/match_result_panel.gd")
+var _result_panel: CanvasLayer
+var _match_ready_peers: Dictionary = {}
+var _hall_resolution_pending: bool = false
+var _match_finished_emitted: bool = false
+var _awaiting_match_start: bool = false
+var _match_ready_retry_remaining: float = 0.0
+const MATCH_READY_RETRY_INTERVAL_SEC: float = 0.5
 
 const TROOP_CATEGORY: String = "Troops"
 var _troop_scenes: Dictionary = {
@@ -133,6 +151,10 @@ func _get_local_peer_id_or_default(default_value: int = 0) -> int:
 	return multiplayer.get_unique_id()
 
 func _physics_process(delta: float) -> void:
+	# The game root runs before its troops, so Hall deaths from the previous tick
+	# resolve together here, before anyone acts in the new tick.
+	_resolve_pending_hall_destruction()
+	_retry_match_ready_report(delta)
 	_process_spawn_queue()
 	_prune_dead_miner_state()
 	_prune_troop_selection()
@@ -149,6 +171,7 @@ func _ready() -> void:
 	_place_halls()
 	for hall in halls:
 		hall.destroyed.connect(village_hall_destroyed.emit)
+		hall.destroyed.connect(_on_hall_destroyed)
 		$CanvasLayer/UI/HallStatus.track(hall)
 	_configure_troop_spawner()
 	units_root.child_entered_tree.connect(_invalidate_combat_cache)
@@ -161,6 +184,15 @@ func _ready() -> void:
 	add_child(_pause_menu)
 	_pause_menu.back_pressed.connect(_on_pause_back)
 	_pause_menu.main_menu_pressed.connect(_on_pause_main_menu)
+
+	_result_panel = MATCH_RESULT_PANEL_SCRIPT.new()
+	add_child(_result_panel)
+	_result_panel.rematch_pressed.connect(_on_rematch_pressed)
+	_result_panel.lobby_pressed.connect(_on_return_to_lobby_pressed)
+	_result_panel.main_menu_pressed.connect(_on_pause_main_menu)
+	GameState.match_state_updated.connect(_on_match_state_updated)
+	GameState.rematch_votes_updated.connect(_on_rematch_votes_updated)
+	GameState.player_removed.connect(_on_match_player_removed)
 
 	GameState.peer_disconnected_graceful.connect(_on_peer_disconnected_graceful)
 	GameState.peer_reconnected.connect(_on_peer_reconnected)
@@ -206,14 +238,200 @@ func _ready() -> void:
 	_refresh_mining_selection_visuals()
 	DebugConsole.set_label(debug_overlay)
 	DebugConsole.log_msg("Game ready. is_server=%s" % str(_is_multiplayer_server()))
+	spawn_button.visible = are_test_spawns_allowed()
 	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
+		GameState.reset_local_match_state()
+		_awaiting_match_start = true
+		_match_ready_retry_remaining = MATCH_READY_RETRY_INTERVAL_SEC
 		call_deferred("_request_world_ready")
+	else:
+		# Every host scene load is a fresh match. The host's own seat is ready
+		# once its scene and Halls exist; clients report in via world-ready.
+		GameState.begin_match_preparation()
+		GameState.flush_pending_client_scene_reload()
+		_mark_peer_match_ready(_get_local_peer_id_or_default(1))
+	_on_match_state_updated(GameState.match_phase, GameState.match_winner_team)
 	if TestHarness.is_active():
 		TestHarness.on_game_ready(self)
 
 func _place_halls() -> void:
 	for hall in halls:
 		hall.place(territory_manager.get_hall_foundation(hall.team), territory_manager.tile_size)
+
+# --- Match lifecycle (host-owned) ---
+
+## Host-only. Play starts once every assigned seat has a ready scene and no
+## seat is waiting on a reconnect. Offline scenes have no seats to wait for.
+func _mark_peer_match_ready(peer_id: int) -> void:
+	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
+		return
+	if GameState.match_phase != GameState.MatchPhase.PREPARING:
+		return
+	_match_ready_peers[peer_id] = true
+	_try_start_match()
+
+func _try_start_match() -> void:
+	if GameState.match_phase != GameState.MatchPhase.PREPARING:
+		return
+	if _has_active_multiplayer_peer():
+		if not GameState._inactive_peers.is_empty():
+			return
+		for raw_peer_id in GameState._peer_team.keys():
+			if not _match_ready_peers.has(int(raw_peer_id)):
+				return
+	for hall in halls:
+		if hall.attack_rect.size == Vector2.ZERO:
+			return
+	DebugConsole.log_msg("Match: active ready=%s" % str(_match_ready_peers.keys()))
+	GameState.set_match_state(GameState.MatchPhase.ACTIVE)
+
+func _on_hall_destroyed(_team: int) -> void:
+	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
+		return
+	_hall_resolution_pending = true
+
+## Deterministic rule: a lone fallen Hall loses; both Halls falling within one
+## simulation tick is a draw. Duplicate destruction events resolve only once.
+func _resolve_pending_hall_destruction() -> void:
+	if not _hall_resolution_pending:
+		return
+	_hall_resolution_pending = false
+	if not GameState.is_match_active():
+		return
+	var left_alive: bool = halls[GameState.Team.LEFT].is_alive()
+	var right_alive: bool = halls[GameState.Team.RIGHT].is_alive()
+	if left_alive and right_alive:
+		return
+	var winner := GameState.Team.NONE
+	if left_alive:
+		winner = GameState.Team.LEFT
+	elif right_alive:
+		winner = GameState.Team.RIGHT
+	DebugConsole.log_msg("Match: finished winner=%d" % winner)
+	GameState.set_match_state(GameState.MatchPhase.FINISHED, winner)
+
+func _on_match_state_updated(phase: int, winner_team: int) -> void:
+	if phase != GameState.MatchPhase.PREPARING:
+		_awaiting_match_start = false
+	if phase != GameState.MatchPhase.FINISHED:
+		_match_finished_emitted = false
+		_result_panel.hide_result()
+		return
+	if _mining_selection_state != MiningSelectionState.INACTIVE:
+		cancel_mining_selection()
+	clear_troop_selection()
+	_troop_selection_drag_active = false
+	_troop_command_right_pressed = false
+	_result_panel.show_result(get_local_match_outcome(), GameState.get_rematch_vote_teams())
+	_refresh_result_controls()
+	if not _match_finished_emitted:
+		_match_finished_emitted = true
+		match_finished.emit(winner_team)
+
+## "victory", "defeat" or "draw" from the local seat's perspective.
+func get_local_match_outcome() -> String:
+	if not GameState.is_match_finished():
+		return ""
+	if GameState.match_winner_team == GameState.Team.NONE:
+		return "draw"
+	return "victory" if GameState.match_winner_team == GameState.local_team else "defeat"
+
+func _on_rematch_votes_updated(teams: Array) -> void:
+	if GameState.is_match_finished():
+		_result_panel.set_rematch_votes(teams, GameState.local_team)
+		_refresh_result_controls()
+
+func _on_match_player_removed(_peer_id: int) -> void:
+	_refresh_result_controls()
+
+## Rematch needs the opponent present. The host can always take the session
+## back to the lobby; a client needs the host connected to ask for it.
+func _refresh_result_controls() -> void:
+	if _result_panel == null or not GameState.is_match_finished():
+		return
+	var connected := _has_active_multiplayer_peer()
+	var opponent_present := connected and not multiplayer.get_peers().is_empty()
+	if connected and _is_multiplayer_server():
+		opponent_present = opponent_present and GameState._inactive_peers.is_empty()
+	_result_panel.set_controls_enabled(opponent_present, connected and (_is_multiplayer_server() or opponent_present))
+
+func _on_rematch_pressed() -> void:
+	if not GameState.is_match_finished():
+		return
+	if _is_multiplayer_server() or not _has_active_multiplayer_peer():
+		_apply_rematch_request(_get_local_peer_id_or_default(1))
+	else:
+		_request_rematch.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func _request_rematch() -> void:
+	if not _is_multiplayer_server():
+		return
+	_apply_rematch_request(multiplayer.get_remote_sender_id())
+
+func _apply_rematch_request(peer_id: int) -> bool:
+	if not GameState.record_rematch_vote(peer_id):
+		return false
+	DebugConsole.log_msg("Match: rematch agreed")
+	# Host reloads first; its fresh scene then tells clients to follow.
+	GameState.queue_client_scene_reload(GAME_SCENE_PATH)
+	_change_local_scene(GAME_SCENE_PATH)
+	return true
+
+func _on_return_to_lobby_pressed() -> void:
+	if not GameState.is_match_finished():
+		return
+	if _is_multiplayer_server():
+		_apply_return_to_lobby_request(1)
+	elif _has_active_multiplayer_peer():
+		_request_return_to_lobby.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func _request_return_to_lobby() -> void:
+	if not _is_multiplayer_server():
+		return
+	_apply_return_to_lobby_request(multiplayer.get_remote_sender_id())
+
+## Either seat may decline a rematch; the host then moves the session to the
+## lobby, where it can start a fresh match once both players are present.
+func _apply_return_to_lobby_request(peer_id: int) -> bool:
+	if not _is_multiplayer_server() or not GameState.is_match_finished():
+		return false
+	if GameState.get_team_for_peer(peer_id) == GameState.Team.NONE:
+		return false
+	DebugConsole.log_msg("Match: return to lobby requested by peer=%d" % peer_id)
+	GameState.set_match_state(GameState.MatchPhase.PREPARING)
+	_load_scene_for_session.rpc(LOBBY_SCENE_PATH)
+	return true
+
+@rpc("authority", "reliable", "call_local")
+func _load_scene_for_session(scene_path: String) -> void:
+	if scene_path not in [GAME_SCENE_PATH, LOBBY_SCENE_PATH]:
+		return
+	_change_local_scene(scene_path)
+
+func _change_local_scene(scene_path: String) -> void:
+	last_requested_scene_change = scene_path
+	if suppress_scene_changes_for_test:
+		return
+	get_tree().paused = false
+	get_tree().change_scene_to_file(scene_path)
+
+## Client-only. A report sent while the host is still swapping scenes is
+## dropped, so a fresh scene keeps reporting until the host starts the match.
+func _retry_match_ready_report(delta: float) -> void:
+	if not _awaiting_match_start:
+		return
+	if not _has_active_multiplayer_peer() or _is_multiplayer_server() or _disconnect_suspended:
+		return
+	if GameState.match_phase != GameState.MatchPhase.PREPARING:
+		_awaiting_match_start = false
+		return
+	_match_ready_retry_remaining -= delta
+	if _match_ready_retry_remaining > 0.0:
+		return
+	_match_ready_retry_remaining = MATCH_READY_RETRY_INTERVAL_SEC
+	_request_world_ready()
 
 func get_opposing_hall(team: int) -> Hall:
 	if team == GameState.Team.LEFT:
@@ -223,6 +441,9 @@ func get_opposing_hall(team: int) -> Hall:
 	return null
 
 func _input(event: InputEvent) -> void:
+	# After a result only the result controls accept input.
+	if GameState.is_match_finished():
+		return
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
 		_handle_mining_selection_input(event)
 		if _is_mining_interaction_active():
@@ -235,6 +456,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if _local_paused:
 			# Unpause is handled by pause_menu's own ESC handler
+			return
+		if GameState.is_match_finished():
 			return
 		_request_pause()
 
@@ -315,6 +538,10 @@ func _update_camera_limits() -> void:
 
 func _process_spawn_queue() -> void:
 	if not _is_multiplayer_server():
+		return
+	# Purchases only enqueue during active play and FINISHED clears the queue.
+	# The gate keeps a stale request from spawning outside a live match.
+	if not GameState.is_match_active():
 		return
 	var request := GameState.dequeue_spawn()
 	if request.is_empty():
@@ -784,6 +1011,9 @@ func _sync_world_state_to_peer(peer_id: int) -> void:
 		return
 	for hall in halls:
 		hall.send_state_to(peer_id)
+	# Hall health first, then the phase, so a restored result never shows
+	# alongside stale full-health Halls.
+	GameState.send_match_state_to(peer_id)
 	var destroyed_tiles := territory_manager.get_destroyed_terrain_tiles()
 	var depleted_ore_tiles := territory_manager.get_depleted_ore_tiles()
 	var revealed_snapshot := territory_manager.get_revealed_ore_snapshot()
@@ -852,6 +1082,9 @@ func _request_assign_miner_job(unit_id: int, job_payload: Dictionary) -> void:
 	if requester_id == 0:
 		requester_id = 1
 	var requester_team := GameState.get_team_for_peer(requester_id)
+	if not GameState.is_match_active():
+		DebugConsole.log_msg("MiningRPC: reject miner=%d reason=match_not_active" % unit_id)
+		return
 	var miner := get_unit_by_id(unit_id)
 	if miner == null or not is_instance_valid(miner):
 		return
@@ -893,6 +1126,9 @@ func _apply_miner_group_job_request(
 	requester_team: int
 ) -> Dictionary:
 	if requester_team == GameState.Team.NONE:
+		return {}
+	if not GameState.is_match_active():
+		DebugConsole.log_msg("MiningRPC: reject group job reason=match_not_active")
 		return {}
 	var action_id := "miner_dig" if job_type == MinerJobType.DIG else "miner_harvest"
 	var typed_unit_ids: Array[int] = []
@@ -1021,6 +1257,8 @@ func _show_move_result(clicked: Vector2i, rejection: String) -> void:
 		])
 
 func _troop_order_rejection(unit_ids: Array, order: int, target: Vector2i, requester_team: int) -> String:
+	if not GameState.is_match_active():
+		return "match not active"
 	if requester_team == GameState.Team.NONE or unit_ids.is_empty():
 		return "no active troops"
 	if order == TacticalOrder.MOVE:
@@ -1183,6 +1421,11 @@ func _refresh_troop_fog_visibility(delta: float) -> void:
 		if child_modulate.a <= 0.001 and target_alpha <= 0.0:
 			child.visible = false
 
+## Free spawns exist only for explicit test sessions. Ordinary matches must
+## recruit through the shop, so the host rejects this request otherwise.
+func are_test_spawns_allowed() -> bool:
+	return test_spawns_enabled or TestHarness.is_active()
+
 @rpc("any_peer", "reliable")
 func request_spawn_test_unit() -> void:
 	if not _is_multiplayer_server():
@@ -1190,6 +1433,12 @@ func request_spawn_test_unit() -> void:
 	var requester_id := multiplayer.get_remote_sender_id()
 	if requester_id == 0:
 		requester_id = 1
+	if not are_test_spawns_allowed():
+		DebugConsole.log_msg("TestSpawn: rejected peer=%d reason=not_test_session" % requester_id)
+		return
+	if GameState.is_match_finished():
+		DebugConsole.log_msg("TestSpawn: rejected peer=%d reason=match_finished" % requester_id)
+		return
 	var team := GameState.get_team_for_peer(requester_id)
 	if team == GameState.Team.NONE:
 		return
@@ -1275,6 +1524,7 @@ func _on_peer_reconnected(peer_id: int) -> void:
 		_pending_restore_peer = peer_id
 		if _manual_pauser_team == GameState.get_team_for_peer(peer_id):
 			_manual_pauser_id = peer_id
+	_refresh_result_controls()
 
 func _request_world_ready() -> void:
 	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
@@ -1287,8 +1537,13 @@ func _request_world_ready_from_client() -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if GameState.get_team_for_peer(sender) == GameState.Team.NONE:
 		return
+	# Readiness retries during preparation need no second world snapshot.
+	if GameState.match_phase == GameState.MatchPhase.PREPARING \
+		and _match_ready_peers.has(sender) and sender != _pending_restore_peer:
+		return
 	_sync_world_state_to_peer(sender)
 	_world_snapshot_delivered.rpc_id(sender)
+	_mark_peer_match_ready(sender)
 
 @rpc("authority", "reliable")
 func _world_snapshot_delivered() -> void:
@@ -1323,10 +1578,12 @@ func _on_server_disconnected_game() -> void:
 	else:
 		_disconnect_overlay.show_host_disconnected()
 		NetworkManager.start_auto_reconnect()
+	_refresh_result_controls()
 
 func _on_reconnect_succeeded_game() -> void:
 	# Transport recovery precedes scene/world readiness. Stay suspended until ACK.
 	_request_world_ready()
+	_refresh_result_controls()
 
 func _on_local_disconnected_game() -> void:
 	DebugConsole.log_msg("local_disconnected: pausing and showing self-disconnect overlay")
@@ -1373,6 +1630,10 @@ func _request_unpause_from_client() -> void:
 
 func _apply_pause_request(requester: int, paused: bool) -> bool:
 	if not _is_multiplayer_server() or _disconnect_suspended:
+		return false
+	# A finished match has nothing to pause, and the pause overlay would cover
+	# the result controls. Unpausing stays allowed so no one gets stuck.
+	if paused and GameState.is_match_finished():
 		return false
 	if GameState.get_team_for_peer(requester) == GameState.Team.NONE:
 		return false
@@ -1466,6 +1727,12 @@ func get_test_snapshot() -> Dictionary:
 		"visible_unit_ids": unit_ids,
 		"unit_states": unit_states,
 		"hall_health": [halls[0].current_health, halls[1].current_health],
+		"match_phase": GameState.match_phase,
+		"match_winner_team": GameState.match_winner_team,
+		"match_outcome": get_local_match_outcome(),
+		"rematch_votes": GameState.get_rematch_vote_teams(),
+		"result_visible": _result_panel.is_result_visible(),
+		"result_title": _result_panel.get_title_text() if _result_panel.is_result_visible() else "",
 		"destroyed_terrain_tiles": territory_manager.get_destroyed_terrain_tiles() if territory_manager != null else [],
 		"depleted_ore_tiles": territory_manager.get_depleted_ore_tiles() if territory_manager != null else [],
 		"revealed_ore_snapshot": territory_manager.get_revealed_ore_snapshot() if territory_manager != null else {},

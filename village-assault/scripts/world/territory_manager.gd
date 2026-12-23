@@ -1062,9 +1062,23 @@ func destroy_tile(tile_pos: Vector2i) -> void:
 	_rebuild_fog_mask()
 
 func _set_excavation_background(tile: Vector2i) -> void:
-	# Keep the excavation in snapshots, but don't leave floating cave walls in the sky.
-	var alternative := OPEN_SKY_ALTERNATIVE if tile.y <= _get_surface_height(tile.x) else 0
+	# Keep the excavation in snapshots, but don't leave floating cave walls in the
+	# sky. A surface tile only opens to the sky when the tile above it already
+	# shows sky; under an overhang or its background it stays an excavation.
+	var open_sky := tile.y <= _get_surface_height(tile.x) and _shows_open_sky(tile + Vector2i.UP)
+	var alternative := OPEN_SKY_ALTERNATIVE if open_sky else 0
 	tile_map.set_cell(UNDERGROUND_LAYER, tile, 0, TILE_UNDERGROUND, alternative)
+
+## True when the sky backdrop is visible at this tile: no ground and no opaque
+## background. Above the top of the map counts as open sky.
+func _shows_open_sky(tile: Vector2i) -> bool:
+	if not is_tile_in_bounds(tile):
+		return tile.y < 0
+	if has_ground_at_tile(tile):
+		return false
+	if tile_map.get_cell_source_id(UNDERGROUND_LAYER, tile) == -1:
+		return true
+	return tile_map.get_cell_alternative_tile(UNDERGROUND_LAYER, tile) == OPEN_SKY_ALTERNATIVE
 
 func apply_test_terrain_layout(
 	surface_heights: Array[int],

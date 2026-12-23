@@ -46,6 +46,12 @@ To see both Halls take damage, run the two-player assault scenario.
 ./tools/run_test_session.py village-assault/test_sessions/hall_assault.json --players 2 --run-automation
 ```
 
+To verify match results, reconnect restoration and a rematch on both peers, run:
+
+```sh
+./tools/run_test_session.py village-assault/test_sessions/match_lifecycle.json --players 2 --run-automation
+```
+
 The client sends a Grunt to attack the left Hall, then the host sends a Brute
 to attack the right Hall. Each orders Defend after the first hit. Both peers
 must observe 999 HP on the left and 994 on the right. Visible runs save both
@@ -113,6 +119,16 @@ the host-authoritative simulation.
 With `type: "hall_assault"`, provide one combat troop for each side near its
 target, an `expected_health` pair in left/right order and an optional positive
 `timeout_sec`. Both troops start in Defend with physics enabled.
+
+With `type: "match_lifecycle"`, the harness plays two matches with opposite
+winners. Match one damages the right Hall by `pre_disconnect_damage`, disconnects
+the client, damages it by `disconnected_damage` while the client is away, verifies
+both peers restore the same Hall health, then destroys it. Both peers agree to a
+rematch, verify a fresh match (full Halls, starting money, no troops, no votes) and
+match two ends with the left Hall destroyed. The runner checks each peer saw
+Victory or Defeat from its own seat. Hall damage is applied directly so the test
+stays independent of combat tuning. Gameplay automations (`grouped_mining`,
+`hall_assault`) wait until the host has started the match.
 
 ## Reconnect stability session
 

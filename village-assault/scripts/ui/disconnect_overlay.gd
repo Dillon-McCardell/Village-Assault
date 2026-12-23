@@ -9,6 +9,8 @@ signal return_to_menu_pressed
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# Connection notices sit above the match result panel (layer 10).
+	layer = 20
 	_return_button.pressed.connect(func() -> void: return_to_menu_pressed.emit())
 	hide_overlay()
 

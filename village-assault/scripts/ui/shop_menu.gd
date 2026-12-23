@@ -226,6 +226,9 @@ func _request_purchase(category_index: int, item_index: int) -> void:
 func _process_purchase_request(peer_id: int, item: ShopItem) -> void:
 	if not _is_multiplayer_server() or item == null or item.category != "Troops":
 		return
+	if not GameState.is_match_active():
+		DebugConsole.log_msg("Purchase rejected: peer=%d item=%s match not active" % [peer_id, item.id])
+		return
 	if GameState.get_team_for_peer(peer_id) == GameState.Team.NONE:
 		return
 	var price: int = item.price
