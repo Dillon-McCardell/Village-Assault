@@ -358,8 +358,15 @@ func _validate_automation(
 		if not _is_number_pair(automation.get("expected_health")):
 			validation_errors.append("automation.expected_health must contain both Hall HP values")
 		return
+	if automation.get("type") == "match_lifecycle":
+		for key in ["pre_disconnect_damage", "disconnected_damage"]:
+			if automation.has(key) and int(automation[key]) <= 0:
+				validation_errors.append("automation.%s must be positive" % key)
+		return
 	if String(automation.get("type", "")) != "grouped_mining":
-		validation_errors.append("automation.type must be grouped_mining or hall_assault")
+		validation_errors.append(
+			"automation.type must be grouped_mining, hall_assault or match_lifecycle"
+		)
 	var command_role := String(automation.get("command_role", ""))
 	if command_role not in ["host", "client"]:
 		validation_errors.append("automation.command_role must be host or client")

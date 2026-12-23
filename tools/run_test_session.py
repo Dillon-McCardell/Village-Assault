@@ -206,6 +206,9 @@ def verify_automation_states(
     events: dict[str, dict[str, Any]], automation: dict[str, Any]
 ) -> None:
     states = {role: event.get("state", {}) for role, event in events.items()}
+    if automation.get("type") == "match_lifecycle":
+        verify_match_lifecycle_states(states, automation)
+        return
     if automation.get("type") == "hall_assault":
         if set(states) != {"host", "client"} or not all(
             state.get("hall_health") == automation["expected_health"] for state in states.values()
@@ -222,6 +225,61 @@ def verify_automation_states(
                 f"{reference_role} and {role}: "
                 f"{json.dumps(states, sort_keys=True)}"
             )
+
+
+MATCH_HALL_HP = 1000
+MATCH_STARTING_MONEY = 100
+LEFT_TEAM, RIGHT_TEAM = 0, 1
+EXPECTED_OUTCOMES = {"host": ["victory", "defeat"], "client": ["defeat", "victory"]}
+EXPECTED_TITLES = {"victory": "Victory", "defeat": "Defeat"}
+
+
+def verify_match_lifecycle_states(
+    states: dict[str, dict[str, Any]], automation: dict[str, Any]
+) -> None:
+    """Both peers must agree on each winner and see it from their own seat.
+
+    The host plays Left and the client plays Right, so outcomes are mirrored
+    while winners, Hall health and the fresh rematch state must be identical.
+    """
+    if set(states) != {"host", "client"}:
+        raise SessionError(f"Match lifecycle needs both peers: {sorted(states)}")
+    damaged = (
+        MATCH_HALL_HP
+        - int(automation.get("pre_disconnect_damage", 400))
+        - int(automation.get("disconnected_damage", 150))
+    )
+    expected_restored = [MATCH_HALL_HP, damaged]
+    expected_winners = [LEFT_TEAM, RIGHT_TEAM]
+    expected_final_health = [[MATCH_HALL_HP, 0], [0, MATCH_HALL_HP]]
+    expected_fresh = {
+        "hall_health": [MATCH_HALL_HP, MATCH_HALL_HP],
+        "money": MATCH_STARTING_MONEY,
+        "unit_count": 0,
+        "result_visible": False,
+        "rematch_votes": [],
+    }
+    problems = []
+    for role, state in states.items():
+        results = state.get("results", [])
+        if [result.get("winner") for result in results] != expected_winners:
+            problems.append(f"{role} winners {[r.get('winner') for r in results]}")
+        if [result.get("outcome") for result in results] != EXPECTED_OUTCOMES[role]:
+            problems.append(f"{role} outcomes {[r.get('outcome') for r in results]}")
+        titles = [EXPECTED_TITLES[outcome] for outcome in EXPECTED_OUTCOMES[role]]
+        if [result.get("title") for result in results] != titles:
+            problems.append(f"{role} titles {[r.get('title') for r in results]}")
+        if [result.get("hall_health") for result in results] != expected_final_health:
+            problems.append(f"{role} final Hall health {[r.get('hall_health') for r in results]}")
+        if state.get("restored_hall_health") != expected_restored:
+            problems.append(f"{role} restored Hall health {state.get('restored_hall_health')}")
+        if state.get("fresh_rematch") != expected_fresh:
+            problems.append(f"{role} fresh rematch state {state.get('fresh_rematch')}")
+    if problems:
+        raise SessionError(
+            "Match lifecycle mismatch: " + "; ".join(problems)
+            + f" | states={json.dumps(states, sort_keys=True)}"
+        )
 
 
 def print_saved_screenshots(roles, timeout_sec: float, stages: tuple[str, ...]) -> None:

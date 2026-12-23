@@ -127,6 +127,9 @@ func _process(_delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not _has_simulation_authority():
 		return
+	# Troops hold position before play starts and freeze once a result is in.
+	if not GameState.is_match_active():
+		return
 	if not is_alive():
 		return
 	_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)

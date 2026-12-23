@@ -22,6 +22,10 @@ func take_damage_from(attacker_team: int, amount: int) -> void:
 		return
 	if not is_alive() or amount <= 0:
 		return
+	# Damage counts only while a match is being played. A finished match keeps
+	# its final Hall health even if a late hit arrives.
+	if not GameState.is_match_active():
+		return
 	current_health = maxi(0, current_health - amount)
 	if not multiplayer.get_peers().is_empty():
 		_receive_health.rpc(current_health, max_health)

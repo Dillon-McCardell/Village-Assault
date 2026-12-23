@@ -56,6 +56,16 @@ func test_grouped_mining_scenario_exposes_typed_automation_values() -> void:
 		Vector2i(42, 19),
 	])
 
+func test_match_lifecycle_scenario_loads_and_rejects_non_positive_damage() -> void:
+	var configurator := TestSessionConfigurator.new()
+	var scenario := configurator.load_scenario("res://test_sessions/match_lifecycle.json")
+	assert_array(configurator.errors).is_empty()
+	assert_str(String(scenario["automation"]["type"])).is_equal("match_lifecycle")
+
+	scenario["automation"]["disconnected_damage"] = 0
+	var message := "; ".join(configurator.validate_scenario(scenario))
+	assert_bool(message.contains("automation.disconnected_damage must be positive")).is_true()
+
 func test_grouped_mining_automation_rejects_enemy_and_non_miner_units() -> void:
 	var configurator := TestSessionConfigurator.new()
 	var scenario := {

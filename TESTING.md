@@ -19,7 +19,7 @@ It runs every automated suite sequentially:
 - full `GdUnit4` coverage under `village-assault/tests/`
 - reconnect harness `game_reconnect`
 - reconnect harness `lobby_reconnect`
-- grouped mining and Village Hall assault acceptance scenarios
+- grouped mining, Village Hall assault and match lifecycle acceptance scenarios
 - admission and repeated reconnect stability harness (two cycles)
 
 Prefer this command for future Codex verification unless you are intentionally

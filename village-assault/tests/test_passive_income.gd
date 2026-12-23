@@ -15,6 +15,7 @@ func _start_host_session() -> void:
 	NetworkManager.host(_next_test_port)
 	_next_test_port += 1
 	GameState.set_current_scene("game")
+	GameState.set_match_state(GameState.MatchPhase.ACTIVE)
 
 
 func test_passive_income_increases_host_money_by_one_per_tick() -> void:
@@ -78,6 +79,23 @@ func test_passive_income_does_not_run_outside_game_scene() -> void:
 
 	assert_int(GameState.get_money_for_peer(1)).is_equal(GameState.STARTING_MONEY)
 	assert_int(GameState.local_money).is_equal(GameState.STARTING_MONEY)
+
+	_reset_runtime_state()
+
+
+func test_passive_income_only_runs_during_an_active_match() -> void:
+	_start_host_session()
+	GameState.set_match_state(GameState.MatchPhase.PREPARING)
+	assert_bool(GameState._passive_income_timer.is_stopped()).is_true()
+	GameState._on_passive_income_timer_timeout()
+	assert_int(GameState.get_money_for_peer(1)).is_equal(GameState.STARTING_MONEY)
+
+	GameState.set_match_state(GameState.MatchPhase.ACTIVE)
+	assert_bool(GameState._passive_income_timer.is_stopped()).is_false()
+	GameState.set_match_state(GameState.MatchPhase.FINISHED, GameState.Team.LEFT)
+	assert_bool(GameState._passive_income_timer.is_stopped()).is_true()
+	GameState._on_passive_income_timer_timeout()
+	assert_int(GameState.get_money_for_peer(1)).is_equal(GameState.STARTING_MONEY)
 
 	_reset_runtime_state()
 

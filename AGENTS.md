@@ -48,6 +48,15 @@
 - `GameState.local_state_updated` also fires for money and state refreshes. Gate camera
   anchoring and similar one-time setup on initial team assignment or an actual team
   change.
+- `GameState.match_phase` is host-owned: PREPARING until every seated peer's game
+  scene reports ready, then ACTIVE, then FINISHED once a Hall falls. Troop and
+  worker simulation, Hall damage, income, purchases, spawns and order/job requests
+  all require `GameState.is_match_active()`. A host-only test scene starts ACTIVE;
+  a test that seats a fake peer must call `game._mark_peer_match_ready(peer_id)`.
+- Hall deaths resolve at the start of the next game physics tick, so both Halls
+  falling in one tick is a draw. Rematches reload the host scene first, which then
+  tells clients to reload; never have clients report readiness to the old scene.
+- Free test spawns require `TestHarness.is_active()` or `game.test_spawns_enabled`.
 - Code that can run in offline tests must check
   `multiplayer.multiplayer_peer != null` before calling `multiplayer.is_server()`,
   `multiplayer.get_unique_id()`, or `multiplayer.get_peers()`.
