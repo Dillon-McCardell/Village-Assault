@@ -679,6 +679,33 @@ func test_bedrock_floor_is_lit_like_the_tile_above_it() -> void:
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
+func test_dug_surface_tile_opens_to_sky_only_when_the_tile_above_shows_sky() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(32, 16, 4242)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var heights: Array[int] = []
+	heights.resize(32)
+	heights.fill(8)
+	var no_tiles: Array[Vector2i] = []
+	manager.apply_test_terrain_layout(heights, no_tiles, no_tiles)
+	var open_tile := Vector2i(14, 8)
+	var covered_tile := Vector2i(17, 8)
+	# An overhang background connector sits directly above the covered tile.
+	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, covered_tile + Vector2i.UP, 0, manager.TILE_DIRT_DARK)
+
+	manager.destroy_tile(open_tile)
+	manager.destroy_tile(covered_tile)
+
+	assert_int(manager.tile_map.get_cell_alternative_tile(manager.UNDERGROUND_LAYER, open_tile)) \
+		.is_equal(manager.OPEN_SKY_ALTERNATIVE)
+	assert_int(manager.tile_map.get_cell_alternative_tile(manager.UNDERGROUND_LAYER, covered_tile)) \
+		.is_equal(0)
+	assert_bool(manager.is_underground_tile(covered_tile)).is_true()
+
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
 func test_destroyed_tiles_become_underground_air() -> void:
 	_terrain_harness.reset_runtime_state()
 	GameState.set_world_settings(64, 20, 9997)
