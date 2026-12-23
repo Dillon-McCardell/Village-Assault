@@ -12,7 +12,7 @@ material, arranged as four columns by ten rows:
 7. Tan silt
 8. Stone mixed with soil
 9. Mossy grass over deep soil
-10. Transparent gold-fleck overlay
+10. Transparent gold-nugget overlay (outlined nuggets, readable on every soil)
 
 `terrain_tiles_source.png` is the high-resolution 5 x 2 source sheet used for the
 runtime atlas's palette and material direction. The runtime tiles were then curated at

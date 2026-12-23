@@ -452,6 +452,102 @@ func test_overhangs_create_solid_islands_and_noncollision_background_connectors(
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
+func _troop_reaches_enemy_base(manager: TerritoryManager, size: Vector2i) -> bool:
+	var start := manager.get_base_troop_stand_tile(GameState.Team.LEFT, size.x, size.y)
+	var goal := manager.get_base_troop_stand_tile(GameState.Team.RIGHT, size.x, size.y)
+	var path := manager.find_troop_path_to_nearest_reachable(start, goal, size.x, size.y)
+	return not path.is_empty() and path[path.size() - 1] == goal
+
+func test_every_troop_footprint_can_walk_between_bases_on_generated_maps() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(64, 20, 1, false)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var overhang_maps: int = 0
+
+	for dims in [Vector2i(64, 20), Vector2i(96, 32)]:
+		for map_seed in range(1, 101):
+			manager.overhang_density = 0.55
+			GameState.set_world_settings(dims.x, dims.y, map_seed, false)
+			if not manager._overhang_tiles.is_empty():
+				overhang_maps += 1
+			for raw_tile in manager._overhang_tiles.keys():
+				var tile: Vector2i = raw_tile
+				assert_int(tile.y).override_failure_message(
+					"seed %d %s: overhang tile %s is below the clearance floor" % [map_seed, dims, tile]
+				).is_less_equal(manager.get_overhang_clearance_floor_y(tile.x))
+			# The surface step limit follows the climb rules, so no seed may
+			# strand any footprint, with or without overhangs.
+			for size in TerritoryManager.TROOP_FOOTPRINTS:
+				assert_bool(_troop_reaches_enemy_base(manager, size)).override_failure_message(
+					"seed %d %s: a %s troop cannot reach the enemy base" % [map_seed, dims, size]
+				).is_true()
+
+	assert_int(overhang_maps).is_greater(150)
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_overhang_clearance_floor_covers_climbs_and_drops_beside_a_column() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(40, 20, 1, false)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+	var heights: Array[int] = []
+	heights.resize(40)
+	heights.fill(12)
+	heights[22] = 10
+	manager.apply_test_terrain_layout(heights, [], [])
+	var tallest: int = 0
+	var widest: int = 0
+	for footprint in TerritoryManager.TROOP_FOOTPRINTS:
+		tallest = maxi(tallest, footprint.y)
+		widest = maxi(widest, footprint.x)
+
+	assert_int(manager.get_overhang_clearance_floor_y(10)).is_equal(12 - tallest - 1)
+	# A raised column lowers the floor everywhere a body could stand on it or
+	# step off it: width tiles on either side.
+	assert_int(manager.get_overhang_clearance_floor_y(22 - widest)).is_equal(10 - tallest - 1)
+	assert_int(manager.get_overhang_clearance_floor_y(22 + widest)).is_equal(10 - tallest - 1)
+	assert_int(manager.get_overhang_clearance_floor_y(22 + widest + 1)).is_equal(12 - tallest - 1)
+
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
+func test_overhangs_are_deterministic_and_backed_by_a_rock_wall() -> void:
+	_terrain_harness.reset_runtime_state()
+	GameState.set_world_settings(96, 32, 1, false)
+	var manager: TerritoryManager = _terrain_harness.create_manager()
+	_terrain_harness.mount_manager(manager)
+
+	for map_seed in range(1, 41):
+		GameState.set_world_settings(96, 32, map_seed, false)
+		var solid: Dictionary = manager._overhang_tiles.duplicate()
+		var background: Dictionary = manager._overhang_background_tiles.duplicate()
+		GameState.set_world_settings(64, 20, 9999, false)
+		GameState.set_world_settings(96, 32, map_seed, false)
+		assert_dict(manager._overhang_tiles).is_equal(solid)
+		assert_dict(manager._overhang_background_tiles).is_equal(background)
+		for raw_tile in background.keys():
+			var tile: Vector2i = raw_tile
+			assert_bool(manager.has_ground_at_tile(tile)).is_false()
+		# No sky shows between a cap and the ground: the back wall fills it.
+		for raw_tile in solid.keys():
+			var tile: Vector2i = raw_tile
+			# Solid caps never borrow the back-wall material.
+			assert_bool(manager._is_material_atlas_coords(
+				manager.tile_map.get_cell_atlas_coords(manager.TERRAIN_LAYER, tile),
+				manager.TILE_DIRT_DARK
+			)).is_false()
+			if solid.has(tile + Vector2i.DOWN):
+				continue
+			for y in range(tile.y + 1, manager._get_surface_height(tile.x)):
+				assert_bool(background.has(Vector2i(tile.x, y))).override_failure_message(
+					"seed %d: sky gap at %s under the overhang" % [map_seed, Vector2i(tile.x, y)]
+				).is_true()
+
+	_terrain_harness.clear_manager(manager)
+	_terrain_harness.reset_runtime_state()
+
 func test_gold_tiles_regenerate_validly_after_world_settings_change() -> void:
 	_terrain_harness.reset_runtime_state()
 	GameState.set_world_settings(64, 20, 9993)
@@ -1000,6 +1096,14 @@ func test_harvest_queue_overlay_only_tracks_current_selection_order() -> void:
 	manager.set_harvest_queue_overlay(ore_tiles)
 	assert_bool(manager._harvest_queue_overlay_visible).is_true()
 	assert_array(manager._harvest_queue_overlay_tiles).is_equal(ore_tiles)
+	# Markers drawn by the manager itself sat under its TileMap child, so queued
+	# ore looked unselected. They must render above ore, fog and mining layers.
+	var overlay := manager.get_node("HarvestQueueOverlay") as Node2D
+	assert_bool(overlay.z_as_relative).is_false()
+	assert_int(overlay.z_index).is_greater(manager.FOG_OVERLAY_Z_INDEX)
+	assert_int(overlay.z_index).is_greater(manager.tile_map.get_layer_z_index(manager.RESOURCE_LAYER))
+	for layer in range(manager.MINING_DRAFT_LAYER, manager.MINING_COMMITTED_LAYER_END + 1):
+		assert_int(overlay.z_index).is_greater(manager.tile_map.get_layer_z_index(layer))
 
 	manager.clear_harvest_queue_overlay()
 	assert_bool(manager._harvest_queue_overlay_visible).is_false()
@@ -1171,6 +1275,9 @@ func test_fog_circle_reveal_does_not_cross_ground_into_disconnected_air() -> voi
 	_terrain_harness.reset_runtime_state()
 	GameState.set_world_settings(32, 20, 10018)
 	var manager: TerritoryManager = _terrain_harness.create_manager()
+	# Natural caves could connect the two carved tiles; this test needs solid rock.
+	manager.cave_density = 0.0
+	manager.overhang_density = 0.0
 	_terrain_harness.mount_manager(manager)
 	var center := Vector2i(12, manager._get_surface_height(12) + 5)
 	var disconnected_air := center + Vector2i(2, 0)

@@ -15,11 +15,11 @@ signal fog_revealed_for_team(team: int, tiles: Array, circles: Array)
 
 @export var base_flat_width: int = 10
 @export var base_surface_height: int = 8
-@export var min_surface_height: int = 6
+@export var min_surface_height: int = 3
 @export var max_surface_height: int = 12
 @export_range(0.0, 1.0, 0.05) var roughness: float = 0.6
 @export var max_step: int = 2
-@export var smooth_passes: int = 2
+@export var smooth_passes: int = 1
 @export var terrain_seed: int = 0
 @export_range(0.0, 1.0, 0.05) var cave_density: float = 0.6
 @export_range(0.0, 1.0, 0.05) var overhang_density: float = 0.55
@@ -35,6 +35,9 @@ signal fog_revealed_for_team(team: int, tiles: Array, circles: Array)
 
 const FOG_OVERLAY_SCRIPT: GDScript = preload("res://scripts/world/fog_of_war_overlay.gd")
 const TERRAIN_TILESET_TEXTURE: Texture2D = preload("res://assets/terrain/terrain_tiles.png")
+## Every troop occupancy footprint (width, height) in tiles. Terrain generation
+## guarantees clearance for these; a test fails if a troop scene adds a new one.
+const TROOP_FOOTPRINTS: Array[Vector2i] = [Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
 
 var _spawn_offsets: Dictionary = {
 	GameState.Team.LEFT: 0,
@@ -110,8 +113,14 @@ const OPEN_SKY_ALTERNATIVE: int = 1
 const BEDROCK_ALTERNATIVE: int = 1
 const UNDERGROUND_LAYER_MODULATE: Color = Color(0.62, 0.62, 0.62, 1.0)
 const ORE_HEALTH_DEFAULT: int = 100
-const HARVEST_QUEUE_TEXT_COLOR: Color = Color(0, 0, 0, 1)
-const HARVEST_QUEUE_FONT_SIZE: int = 16
+const HARVEST_QUEUE_TEXT_COLOR: Color = Color(1, 1, 1, 1)
+const HARVEST_QUEUE_OUTLINE_COLOR: Color = Color(0, 0, 0, 1)
+const HARVEST_QUEUE_HIGHLIGHT_COLOR: Color = Color(1.0, 0.86, 0.3, 1.0)
+const HARVEST_QUEUE_FONT_SIZE: int = 12
+## Queued ore markers draw above the ore, fog and every mining overlay layer.
+const HARVEST_QUEUE_Z_INDEX: int = MINING_OVERLAY_Z_INDEX + 2 + MAX_MINER_OVERLAY_LAYERS
+
+var _harvest_queue_overlay: Node2D = null
 
 func _ready() -> void:
 	GameState.world_settings_updated.connect(_on_world_settings_updated)
@@ -119,6 +128,7 @@ func _ready() -> void:
 	_ensure_tilemap_layers()
 	_ensure_tileset()
 	_ensure_fog_overlay()
+	_ensure_harvest_queue_overlay()
 	_build_terrain()
 
 func _process(delta: float) -> void:
@@ -129,23 +139,39 @@ func _process(delta: float) -> void:
 	_fog_transition_accumulator = 0.0
 	_update_fog_vision_transition(transition_delta)
 
-func _draw() -> void:
+func _ensure_harvest_queue_overlay() -> void:
+	if _harvest_queue_overlay != null and is_instance_valid(_harvest_queue_overlay):
+		return
+	_harvest_queue_overlay = Node2D.new()
+	_harvest_queue_overlay.name = "HarvestQueueOverlay"
+	_harvest_queue_overlay.z_as_relative = false
+	_harvest_queue_overlay.z_index = HARVEST_QUEUE_Z_INDEX
+	_harvest_queue_overlay.draw.connect(_draw_harvest_queue)
+	add_child(_harvest_queue_overlay)
+
+func _redraw_harvest_queue() -> void:
+	_ensure_harvest_queue_overlay()
+	_harvest_queue_overlay.queue_redraw()
+
+func _draw_harvest_queue() -> void:
 	if not _harvest_queue_overlay_visible:
 		return
 	var font: Font = ThemeDB.fallback_font
-	if font == null:
-		return
 	for i in range(_harvest_queue_overlay_tiles.size()):
 		var tile := _harvest_queue_overlay_tiles[i]
-		var center := tile_to_world_center(tile) + Vector2(0, 5)
-		draw_string(
-			font,
-			center,
-			str(i + 1),
-			HORIZONTAL_ALIGNMENT_CENTER,
-			-1.0,
-			HARVEST_QUEUE_FONT_SIZE,
-			HARVEST_QUEUE_TEXT_COLOR
+		var rect := Rect2(Vector2(tile * tile_size), Vector2(tile_size, tile_size))
+		_harvest_queue_overlay.draw_rect(rect.grow(-0.5), HARVEST_QUEUE_HIGHLIGHT_COLOR, false, 1.0)
+		if font == null:
+			continue
+		var baseline := tile_to_world_center(tile) + Vector2(-tile_size * 0.5, HARVEST_QUEUE_FONT_SIZE * 0.35)
+		var label := str(i + 1)
+		_harvest_queue_overlay.draw_string_outline(
+			font, baseline, label, HORIZONTAL_ALIGNMENT_CENTER, tile_size,
+			HARVEST_QUEUE_FONT_SIZE, 3, HARVEST_QUEUE_OUTLINE_COLOR
+		)
+		_harvest_queue_overlay.draw_string(
+			font, baseline, label, HORIZONTAL_ALIGNMENT_CENTER, tile_size,
+			HARVEST_QUEUE_FONT_SIZE, HARVEST_QUEUE_TEXT_COLOR
 		)
 
 func is_world_pos_in_team_territory(world_pos: Vector2, team: int) -> bool:
@@ -548,14 +574,14 @@ func set_harvest_queue_overlay(ordered_tiles: Array) -> void:
 		if tile is Vector2i:
 			_harvest_queue_overlay_tiles.append(tile)
 	_harvest_queue_overlay_visible = not _harvest_queue_overlay_tiles.is_empty()
-	queue_redraw()
+	_redraw_harvest_queue()
 
 func clear_harvest_queue_overlay() -> void:
 	if _harvest_queue_overlay_tiles.is_empty() and not _harvest_queue_overlay_visible:
 		return
 	_harvest_queue_overlay_tiles.clear()
 	_harvest_queue_overlay_visible = false
-	queue_redraw()
+	_redraw_harvest_queue()
 
 func set_mining_draft_tiles(tiles: Dictionary, color: Color = Color(1, 1, 1, MINING_DRAFT_ALPHA)) -> void:
 	_rebuild_overlay_layer(MINING_DRAFT_LAYER, tiles, color)
@@ -1314,31 +1340,70 @@ func _populate_terrain_tiles() -> void:
 		tile_map.set_cell(RESOURCE_LAYER, tile, 0, _get_tile_variant(TILE_GOLD, tile, 11))
 		_ore_health[tile] = ORE_HEALTH_DEFAULT
 
+## Largest surface step every troop in TROOP_FOOTPRINTS can both climb and
+## drop, so the generated surface never strands a footprint between bases.
+func get_surface_step_limit() -> int:
+	var limit: int = maxi(0, max_step)
+	for footprint in TROOP_FOOTPRINTS:
+		limit = mini(limit, mini(
+			_get_troop_max_climb_tiles(footprint.y),
+			_get_troop_max_drop_tiles(footprint.y)
+		))
+	return limit
+
 func _generate_heightmap(_terrain_seed_value: int) -> Array[int]:
 	var heights: Array[int] = []
 	heights.resize(grid_width)
 	var base_height: int = int(clamp(base_surface_height, min_surface_height, max_surface_height))
 	var flat_width: int = _get_flat_width()
-	var height_range: int = max(0, max_surface_height - min_surface_height)
-	var amplitude: float = max(1.0, float(height_range) * 0.85)
-	var step_limit: int = max(0, max_step)
+	var rise_range: float = float(maxi(0, base_height - min_surface_height))
+	var sink_range: float = float(maxi(0, max_surface_height - base_height))
+	var rough: float = clampf(roughness, 0.0, 1.0)
 	for x in range(grid_width):
 		if _is_in_flat_pad(x, flat_width):
 			heights[x] = base_height
 			continue
-		var broad_shape: float = _smooth_noise_1d(x, 401, 22)
-		var local_shape: float = _smooth_noise_1d(x, 409, 7) * clampf(roughness, 0.0, 1.0)
-		var target: int = int(round(base_height + (broad_shape * 0.85 + local_shape * 0.35) * amplitude))
-		target = int(clamp(target, min_surface_height, max_surface_height))
-		if x > 0:
-			target = int(clamp(target, heights[x - 1] - step_limit, heights[x - 1] + step_limit))
-		heights[x] = target
+		# Elevation above the base pads: rolling hills plus occasional ridged
+		# mountains where a slow mask allows them.
+		var broad: float = _smooth_noise_1d(x, 401, 22)
+		var rolling: float = _smooth_noise_1d(x, 409, 9) * 0.55 + _smooth_noise_1d(x, 419, 4) * 0.3 * rough
+		var ridge: float = 1.0 - absf(_smooth_noise_1d(x, 431, 13))
+		var mountain_mask: float = clampf((_smooth_noise_1d(x, 433, 27) + 0.2) * 1.5, 0.0, 1.0)
+		var elevation: float = ridge * ridge * mountain_mask * 1.1 + broad * 0.4 + rolling * 0.5
+		var offset: float = elevation * (rise_range if elevation > 0.0 else sink_range)
+		heights[x] = int(clamp(int(round(base_height - offset)), min_surface_height, max_surface_height))
 	var passes: int = int(max(0, smooth_passes))
 	for pass_index in range(passes):
 		heights = _smooth_heights(heights)
 	_apply_flat_pads(heights, base_height, flat_width)
-	_blend_flat_pad_edges(heights, base_height, flat_width)
+	_limit_surface_slope(heights, base_height, flat_width, get_surface_step_limit())
 	return heights
+
+## Clamp every column to within `step` of its neighbors, ramping out of the flat
+## pads. The pad-distance cap keeps the constraint satisfiable, so the forward
+## and backward passes settle quickly.
+func _limit_surface_slope(heights: Array[int], base_height: int, flat_width: int, step: int) -> void:
+	for x in range(grid_width):
+		if _is_in_flat_pad(x, flat_width):
+			continue
+		var pad_distance: int = mini(x - (flat_width - 1), (grid_width - flat_width) - x)
+		heights[x] = clampi(heights[x], base_height - step * pad_distance, base_height + step * pad_distance)
+	for _pass in range(8):
+		var changed := false
+		for x in range(1, grid_width):
+			if _is_in_flat_pad(x, flat_width):
+				continue
+			var limited: int = clampi(heights[x], heights[x - 1] - step, heights[x - 1] + step)
+			changed = changed or limited != heights[x]
+			heights[x] = limited
+		for x in range(grid_width - 2, -1, -1):
+			if _is_in_flat_pad(x, flat_width):
+				continue
+			var limited: int = clampi(heights[x], heights[x + 1] - step, heights[x + 1] + step)
+			changed = changed or limited != heights[x]
+			heights[x] = limited
+		if not changed:
+			break
 
 func _smooth_heights(source: Array[int]) -> Array[int]:
 	var smoothed: Array[int] = []
@@ -1432,42 +1497,142 @@ func _carve_cave_chamber(
 			_natural_air_tiles[tile] = true
 			_natural_background_tiles[tile] = true
 
-func _generate_overhangs(rng: RandomNumberGenerator, min_x: int, max_x: int) -> void:
-	var overhang_count: int = int(round(float(grid_width) / 42.0 * overhang_density))
-	overhang_count = int(clamp(overhang_count, 0, 4))
-	for _i in range(overhang_count):
-		var width: int = rng.randi_range(8, 13)
-		var start_x: int = rng.randi_range(min_x, max(min_x, max_x - width + 1))
-		var end_x: int = min(max_x, start_x + width - 1)
-		var center_x: int = int(round((start_x + end_x) * 0.5))
+## Lowest row a solid overhang tile may occupy in column x while every troop in
+## TROOP_FOOTPRINTS can still walk, climb and drop beneath it. A body overlapping
+## column x stands on a column within width - 1 tiles of it. A drop in
+## get_troop_walk_target() first tests the body one column ahead at the height
+## it is leaving, so the window widens by one more column on each side. The
+## highest surface in that window bounds how high a troop's head can reach.
+func get_overhang_clearance_floor_y(x: int) -> int:
+	var floor_y: int = grid_height
+	for footprint in TROOP_FOOTPRINTS:
 		var highest_surface_y: int = grid_height
-		for x in range(start_x, end_x + 1):
-			highest_surface_y = min(highest_surface_y, _get_surface_height(x))
-		var bottom_y: int = highest_surface_y - rng.randi_range(3, 4)
-		if bottom_y < 2:
+		var reach: int = footprint.x
+		for neighbor_x in range(x - reach, x + reach + 1):
+			if neighbor_x < 0 or neighbor_x >= grid_width:
+				continue
+			highest_surface_y = mini(highest_surface_y, _get_surface_height(neighbor_x))
+		floor_y = mini(floor_y, highest_surface_y - footprint.y - 1)
+	return floor_y
+
+## Overhangs read as the roof of a rock shelter: an organic solid cap whose
+## underside hugs the troop clearance floor, with a background rock wall filling
+## everything beneath it and sloping out past both ends to the ground. Nothing
+## solid touches the walkway, so the passage stays open for every footprint.
+func _generate_overhangs(rng: RandomNumberGenerator, min_x: int, max_x: int) -> void:
+	# Roughly one overhang per 24 columns at full density, never overlapping.
+	var max_count: int = maxi(0, floori(float(max_x - min_x + 1) / 12.0))
+	var overhang_count: int = int(round(float(grid_width) / 24.0 * overhang_density * rng.randf_range(0.75, 1.35)))
+	overhang_count = clampi(overhang_count, 0, mini(6, max_count))
+	var claimed: Array[Vector2i] = []
+	for _i in range(overhang_count):
+		var width: int = rng.randi_range(7, 14)
+		var params := {
+			"peak_t": 0.5 + rng.randf_range(-0.3, 0.3),
+			"thickness": float(rng.randi_range(2, 4)),
+			"arch_rise": rng.randf_range(0.0, 1.5),
+			"salt": rng.randi_range(0, 99999),
+			"left_slope": rng.randf_range(0.7, 1.5),
+			"right_slope": rng.randf_range(0.7, 1.5),
+		}
+		# Retry spans that overlap another overhang or sit too high for headroom.
+		var start_x: int = -1
+		var end_x: int = -1
+		var profile: Dictionary = {}
+		for _attempt in range(10):
+			var candidate: int = rng.randi_range(min_x, max(min_x, max_x - width + 1))
+			if _overhang_span_overlaps(claimed, candidate - 3, candidate + width + 2):
+				continue
+			var candidate_end: int = min(max_x, candidate + width - 1)
+			profile = _build_overhang_profile(params, candidate, candidate_end)
+			if not profile.is_empty():
+				start_x = candidate
+				end_x = candidate_end
+				break
+		if start_x < 0:
 			continue
-		var max_height: int = rng.randi_range(2, 3)
-		var half_width: float = max(1.0, width * 0.5)
+		claimed.append(Vector2i(start_x, end_x))
+		var bottoms: Dictionary = profile["bottoms"]
+		var tops: Dictionary = profile["tops"]
 		for x in range(start_x, end_x + 1):
-			var center_weight: float = 1.0 - abs(float(x - center_x)) / half_width
-			var column_height: int = 1 + int(round(center_weight * float(max_height - 1)))
-			if _hash_tile(Vector2i(x, bottom_y), 43) % 5 == 0:
-				column_height = max(1, column_height - 1)
-			for y in range(bottom_y - column_height + 1, bottom_y + 1):
+			for y in range(maxi(1, int(tops[x])), int(bottoms[x]) + 1):
 				if y < _get_surface_height(x) - 1:
 					_overhang_tiles[Vector2i(x, y)] = true
-		var deepest_surface_y: int = highest_surface_y
-		for x in range(start_x, end_x + 1):
-			deepest_surface_y = max(deepest_surface_y, _get_surface_height(x))
-		for y in range(bottom_y + 1, deepest_surface_y):
-			var progress: float = float(y - bottom_y) / float(max(1, deepest_surface_y - bottom_y))
-			var connector_half_width: int = max(1, int(round(half_width * (0.28 + progress * 0.72))))
-			for x in range(center_x - connector_half_width, center_x + connector_half_width + 1):
-				if x < start_x or x > end_x or y >= _get_surface_height(x):
-					continue
-				var tile := Vector2i(x, y)
-				if not _overhang_tiles.has(tile):
-					_overhang_background_tiles[tile] = true
+		_add_overhang_back_wall(params, bottoms, start_x, end_x)
+
+func _overhang_span_overlaps(claimed: Array[Vector2i], from_x: int, to_x: int) -> bool:
+	for span in claimed:
+		if from_x <= span.y and to_x >= span.x:
+			return true
+	return false
+
+## Asymmetric rounded envelope: 0 at both ends, 1 at peak_t.
+func _overhang_envelope(t: float, peak_t: float) -> float:
+	var e: float = t / peak_t if t < peak_t else (1.0 - t) / (1.0 - peak_t)
+	e = clampf(e, 0.0, 1.0)
+	return e * e * (3.0 - 2.0 * e)
+
+## Per-column solid spans. Bottoms never drop below the troop clearance floor.
+func _build_overhang_profile(params: Dictionary, start_x: int, end_x: int) -> Dictionary:
+	var span: float = float(maxi(1, end_x - start_x))
+	var salt: int = params["salt"]
+	var bottoms: Dictionary = {}
+	var tops: Dictionary = {}
+	for x in range(start_x, end_x + 1):
+		# Follow the ground loosely: the lowest floor within a column of x.
+		var floor_y: int = get_overhang_clearance_floor_y(x)
+		for neighbor_x in [x - 1, x + 1]:
+			if neighbor_x >= start_x and neighbor_x <= end_x:
+				floor_y = mini(floor_y, get_overhang_clearance_floor_y(neighbor_x) + 1)
+		if floor_y < 2:
+			return {}
+		var t: float = float(x - start_x) / span
+		var envelope: float = _overhang_envelope(t, params["peak_t"])
+		var underside_noise: float = _smooth_noise_1d(x, salt, 3) * 0.6
+		var bottom_y: int = floor_y - int(round(maxf(0.0, envelope * float(params["arch_rise"]) + underside_noise)))
+		bottom_y = clampi(bottom_y, mini(2, floor_y), floor_y)
+		var top_noise: float = _smooth_noise_1d(x, salt + 1, 4) * 1.1
+		var thickness: float = 1.0 + sqrt(envelope) * float(params["thickness"]) + top_noise
+		bottoms[x] = bottom_y
+		tops[x] = bottom_y - maxi(1, int(round(thickness))) + 1
+	# Flatten one-column spikes and notches so the top reads as weathered rock.
+	for x in range(start_x + 1, end_x):
+		tops[x] = maxi(tops[x], mini(tops[x - 1], tops[x + 1]))
+		tops[x] = mini(tops[x], maxi(tops[x - 1], tops[x + 1]))
+	for x in range(start_x, end_x + 1):
+		tops[x] = mini(tops[x], bottoms[x])
+	# Neighboring columns must share an edge so the overhang stays one piece.
+	for x in range(start_x + 1, end_x + 1):
+		tops[x] = mini(tops[x], bottoms[x - 1])
+		tops[x - 1] = mini(tops[x - 1], bottoms[x])
+	return {"bottoms": bottoms, "tops": tops}
+
+## Background rock behind the shelter: fills under the cap, then slopes from
+## each end of the cap down to the ground like a talus mound.
+func _add_overhang_back_wall(params: Dictionary, bottoms: Dictionary, start_x: int, end_x: int) -> void:
+	var salt: int = params["salt"]
+	for x in range(start_x, end_x + 1):
+		for y in range(int(bottoms[x]) + 1, _get_surface_height(x)):
+			_add_overhang_background(Vector2i(x, y))
+	for side in [-1, 1]:
+		var edge_x: int = start_x if side < 0 else end_x
+		var slope: float = params["left_slope"] if side < 0 else params["right_slope"]
+		var start_row: float = float(bottoms[edge_x])
+		for distance in range(1, grid_width):
+			var x: int = edge_x + side * distance
+			if x < 0 or x >= grid_width:
+				break
+			# Weathered, uneven talus rather than an even staircase.
+			var jitter: float = _smooth_noise_1d(x, salt + 7, 2) * 1.2
+			var top_y: int = int(round(start_row + float(distance) * slope + jitter))
+			if top_y >= _get_surface_height(x):
+				break
+			for y in range(top_y, _get_surface_height(x)):
+				_add_overhang_background(Vector2i(x, y))
+
+func _add_overhang_background(tile: Vector2i) -> void:
+	if not _overhang_tiles.has(tile):
+		_overhang_background_tiles[tile] = true
 
 func _get_surface_height(x: int) -> int:
 	if _heightmap.is_empty():
@@ -1489,18 +1654,6 @@ func _apply_flat_pads(heights: Array[int], base_height: int, flat_width: int) ->
 		var right_index: int = grid_width - 1 - i
 		heights[left_index] = base_height
 		heights[right_index] = base_height
-
-func _blend_flat_pad_edges(heights: Array[int], base_height: int, flat_width: int) -> void:
-	var transition_width: int = min(
-		4,
-		max(0, floori(float(grid_width - flat_width * 2) / 2.0))
-	)
-	for offset in range(transition_width):
-		var blend: float = float(offset + 1) / float(transition_width + 1)
-		var left_index: int = flat_width + offset
-		var right_index: int = grid_width - flat_width - 1 - offset
-		heights[left_index] = int(round(lerp(float(base_height), float(heights[left_index]), blend)))
-		heights[right_index] = int(round(lerp(float(base_height), float(heights[right_index]), blend)))
 
 func _get_dirt_atlas_coords(tile: Vector2i, surface_y: int) -> Vector2i:
 	var depth: int = max(1, tile.y - surface_y)
@@ -1529,12 +1682,12 @@ func _get_dirt_atlas_coords(tile: Vector2i, surface_y: int) -> Vector2i:
 	return _get_tile_variant(material_tile, tile, 7)
 
 func _get_overhang_atlas_coords(tile: Vector2i) -> Vector2i:
-	var material_tile := (
-		TILE_GRASS_DARK
-		if not _overhang_tiles.has(tile + Vector2i.UP)
-		else TILE_DIRT_DARK
-	)
-	return _get_tile_variant(material_tile, tile, 13)
+	# Match the surface topsoil so a cap reads as part of the same hillside.
+	# Never use TILE_DIRT_DARK: that is the back-wall material, and solid tiles
+	# drawn with it look like part of the hollow behind the cap.
+	if not _overhang_tiles.has(tile + Vector2i.UP):
+		return _get_tile_variant(TILE_GRASS, tile, 3)
+	return _get_tile_variant(TILE_DIRT, tile, 7)
 
 func _is_dirt_atlas_coords(atlas_coords: Vector2i) -> bool:
 	for material_tile in [
