@@ -64,6 +64,19 @@ func test_halls_follow_the_flat_pads_without_blocking_spawns_and_retreat() -> vo
 	GameState.set_world_settings(128, 60, 7)
 	assert_float(game.halls[RIGHT].position.x).is_equal(territory.get_base_anchor_world(RIGHT).x)
 
+func test_every_troop_footprint_is_covered_by_terrain_clearance() -> void:
+	var id := 1
+	for kind in game._troop_scenes.keys():
+		game.spawn_unit(
+			territory.get_next_spawn_position_for_team(LEFT), LEFT, kind, id, game.get_troop_spawn_payload(kind)
+		)
+		var troop: Node2D = game.get_unit_by_id(id)
+		var footprint := Vector2i(troop._troop_occupancy_width_tiles, troop._troop_occupancy_height_tiles)
+		assert_bool(TerritoryManager.TROOP_FOOTPRINTS.has(footprint)).override_failure_message(
+			"%s footprint %s is missing from TerritoryManager.TROOP_FOOTPRINTS" % [kind, footprint]
+		).is_true()
+		id += 1
+
 func test_protected_dig_shows_invalid_preview_and_only_neighbor_is_assigned() -> void:
 	var miner := _troop("troop_miner", LEFT, 8)
 	var protected_tile := territory.get_hall_foundation(LEFT).position
