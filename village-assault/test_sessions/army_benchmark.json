@@ -1,0 +1,27 @@
+{
+  "name": "Army benchmark: 100 troops per side advance into battle",
+  "map": {
+    "width": 96,
+    "height": 32,
+    "seed": 7
+  },
+  "troops": [],
+  "camera": {
+    "default": {
+      "tile": [
+        48,
+        14
+      ],
+      "zoom": 0.75
+    }
+  },
+  "automation": {
+    "type": "army_benchmark",
+    "per_side": 100,
+    "warmup_sec": 3,
+    "duration_sec": 10,
+    "timeout_sec": 90,
+    "max_p99_ms": 33,
+    "max_avg_ms": 16
+  }
+}

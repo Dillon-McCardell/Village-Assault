@@ -1,5 +1,8 @@
 extends Control
 
+const HUD_LAYOUT: GDScript = preload("res://scripts/ui/hud_layout.gd")
+
+
 signal item_purchased(item_id: String, price: int)
 
 @export var button_size: Vector2 = Vector2(140, 44)
@@ -46,6 +49,7 @@ func _ready() -> void:
 	_build_buttons()
 	_layout_buttons()
 	_collapse_all()
+	HUD_LAYOUT.watch(self, _layout_buttons)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
@@ -110,10 +114,7 @@ func _build_buttons() -> void:
 		_item_buttons.append(item_row)
 
 func _layout_buttons() -> void:
-	var viewport_size := Vector2(
-		ProjectSettings.get_setting("display/window/size/viewport_width", 1152),
-		ProjectSettings.get_setting("display/window/size/viewport_height", 648)
-	)
+	var viewport_size: Vector2 = HUD_LAYOUT.get_play_area_size(self)
 	var origin_pos := Vector2(margin.x, viewport_size.y - margin.y - button_size.y)
 	_origin_button.position = origin_pos
 	_origin_button.size = button_size

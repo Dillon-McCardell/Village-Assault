@@ -358,6 +358,17 @@ func _validate_automation(
 		if not _is_number_pair(automation.get("expected_health")):
 			validation_errors.append("automation.expected_health must contain both Hall HP values")
 		return
+	if automation.get("type") == "army_benchmark":
+		if int(automation.get("per_side", 100)) <= 0:
+			validation_errors.append("automation.per_side must be positive")
+		if float(automation.get("duration_sec", 15.0)) <= 0.0:
+			validation_errors.append("automation.duration_sec must be positive")
+		if float(automation.get("warmup_sec", 3.0)) < 0.0:
+			validation_errors.append("automation.warmup_sec must not be negative")
+		for key in ["max_p99_ms", "max_avg_ms"]:
+			if automation.has(key) and float(automation[key]) <= 0.0:
+				validation_errors.append("automation.%s must be positive" % key)
+		return
 	if automation.get("type") == "match_lifecycle":
 		for key in ["pre_disconnect_damage", "disconnected_damage"]:
 			if automation.has(key) and int(automation[key]) <= 0:
@@ -365,7 +376,7 @@ func _validate_automation(
 		return
 	if String(automation.get("type", "")) != "grouped_mining":
 		validation_errors.append(
-			"automation.type must be grouped_mining, hall_assault or match_lifecycle"
+			"automation.type must be grouped_mining, hall_assault, match_lifecycle or army_benchmark"
 		)
 	var command_role := String(automation.get("command_role", ""))
 	if command_role not in ["host", "client"]:

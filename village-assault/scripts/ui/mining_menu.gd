@@ -1,5 +1,8 @@
 extends Control
 
+const HUD_LAYOUT: GDScript = preload("res://scripts/ui/hud_layout.gd")
+
+
 signal confirm_pressed
 signal cancel_pressed
 signal miner_selected(unit_id: int)
@@ -33,6 +36,7 @@ func _ready() -> void:
 	_build_job_prompt()
 	_layout_buttons()
 	show_pickaxe_state()
+	HUD_LAYOUT.watch(self, _layout_buttons)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
@@ -195,10 +199,7 @@ func _build_job_prompt() -> void:
 func _layout_buttons() -> void:
 	if _origin_button == null or _cancel_button == null:
 		return
-	var viewport_size := Vector2(
-		ProjectSettings.get_setting("display/window/size/viewport_width", 1152),
-		ProjectSettings.get_setting("display/window/size/viewport_height", 648)
-	)
+	var viewport_size: Vector2 = HUD_LAYOUT.get_play_area_size(self)
 	var origin_pos := Vector2(
 		viewport_size.x - margin.x - button_size.x,
 		viewport_size.y - margin.y - button_size.y

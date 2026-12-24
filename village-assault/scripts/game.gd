@@ -38,6 +38,10 @@ const Hall = preload("res://scripts/structures/village_hall.gd")
 @onready var move_feedback: Node2D = $MoveFeedback
 @onready var camera: Camera2D = $Camera2D
 @onready var debug_overlay: TextEdit = $DebugLayer/DebugOverlay
+@onready var debug_panel: ColorRect = $DebugLayer/DebugPanel
+@onready var debug_info_label: Label = $DebugLayer/DebugInfoLabel
+const DEBUG_INFO_REFRESH_INTERVAL_SEC: float = 0.25
+var _debug_info_refresh_remaining: float = 0.0
 @onready var mining_menu: Control = $CanvasLayer/UI/MiningMenu
 @onready var troop_command_ui: TroopCommandUI = $CanvasLayer/UI/TroopCommandUI
 const MINER_SCRIPT: GDScript = preload("res://scripts/troops/troop_miner.gd")
@@ -52,8 +56,18 @@ var _manual_pauser_team: int = GameState.Team.NONE
 var _disconnect_suspended: bool = false
 var _pending_restore_peer: int = 0
 var _combat_cache_frame: int = -1
+var _mining_visuals_signature: int = 0
+var _mining_visuals_revision: int = -1
 var _combat_nodes: Array[Node] = []
 var _combat_candidates_by_team: Dictionary = {}
+## Per-frame spatial index of enemies: team -> {column bucket -> Array[Node]}.
+var _combat_buckets_by_team: Dictionary = {}
+var _combat_order_by_team: Dictionary = {}
+## team -> {node -> bucket it is filed under}
+var _combat_node_bucket_by_team: Dictionary = {}
+const COMBAT_BUCKET_WIDTH: float = 64.0
+## Troops move a few pixels per tick, so pad queries past a bucket edge.
+const COMBAT_BUCKET_MARGIN: float = 16.0
 var _local_paused: bool = false
 var _camera_anchor_initialized: bool = false
 var _anchored_team: int = GameState.Team.NONE
@@ -237,6 +251,8 @@ func _ready() -> void:
 	territory_manager.set_fog_local_team(GameState.local_team)
 	_refresh_mining_selection_visuals()
 	DebugConsole.set_label(debug_overlay)
+	UserSettings.debug_overlay_changed.connect(_apply_debug_overlay_setting)
+	_apply_debug_overlay_setting(UserSettings.debug_overlay_enabled)
 	DebugConsole.log_msg("Game ready. is_server=%s" % str(_is_multiplayer_server()))
 	spawn_button.visible = are_test_spawns_allowed()
 	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
@@ -470,15 +486,48 @@ func _on_spawn_pressed() -> void:
 	else:
 		request_spawn_test_unit.rpc_id(1)
 
+## The normal HUD shows only money. Connection and team details live in the
+## debug overlay.
 func _update_status() -> void:
+	status_label.text = "$%d" % GameState.local_money if GameState.local_team != GameState.Team.NONE else ""
+	_refresh_debug_info()
+
+func get_connection_status_text() -> String:
 	if multiplayer.multiplayer_peer == null:
-		status_label.text = "Status: Offline"
-	elif _is_multiplayer_server():
-		status_label.text = "Status: Hosting"
-	else:
-		status_label.text = "Status: Connected"
+		return "Status: Offline"
+	if _is_multiplayer_server():
+		return "Status: Hosting"
+	return "Status: Connected"
+
+func _apply_debug_overlay_setting(enabled: bool) -> void:
+	debug_panel.visible = enabled
+	debug_overlay.visible = enabled
+	debug_info_label.visible = enabled
+	if enabled:
+		DebugConsole.refresh_console()
+		_refresh_debug_info()
+
+func _process(delta: float) -> void:
+	if not UserSettings.debug_overlay_enabled:
+		return
+	_debug_info_refresh_remaining -= delta
+	if _debug_info_refresh_remaining > 0.0:
+		return
+	_debug_info_refresh_remaining = DEBUG_INFO_REFRESH_INTERVAL_SEC
+	_refresh_debug_info()
+
+func _refresh_debug_info() -> void:
+	if debug_info_label == null or not UserSettings.debug_overlay_enabled:
+		return
+	var parts: PackedStringArray = [
+		"FPS: %d" % Engine.get_frames_per_second(),
+		get_connection_status_text(),
+	]
 	if GameState.local_team != GameState.Team.NONE:
-		status_label.text += " | Team: %s | $%d" % [GameState.get_team_name(GameState.local_team), GameState.local_money]
+		parts.append("Team: %s" % GameState.get_team_name(GameState.local_team))
+	if units_root != null:
+		parts.append("Troops: %d" % units_root.get_child_count())
+	debug_info_label.text = " | ".join(parts)
 
 func _on_local_state_updated(_team: int, _money: int) -> void:
 	_update_status()
@@ -610,6 +659,9 @@ func get_enemy_candidates_for_team(team: int) -> Array[Node]:
 		_combat_cache_frame = frame
 		_combat_nodes = get_tree().get_nodes_in_group("troops")
 		_combat_candidates_by_team.clear()
+		_combat_buckets_by_team.clear()
+		_combat_order_by_team.clear()
+		_combat_node_bucket_by_team.clear()
 	if not _combat_candidates_by_team.has(team):
 		var enemies: Array[Node] = []
 		for node in _combat_nodes:
@@ -617,6 +669,81 @@ func get_enemy_candidates_for_team(team: int) -> Array[Node]:
 				enemies.append(node)
 		_combat_candidates_by_team[team] = enemies
 	return _combat_candidates_by_team[team]
+
+func _get_combat_buckets(team: int) -> Dictionary:
+	var enemies := get_enemy_candidates_for_team(team)
+	if not _combat_buckets_by_team.has(team):
+		# Buckets hold enemy indices in ascending order, so a scan can stop at
+		# the first match and still honor the stable group-order tie-break.
+		var buckets: Dictionary = {}
+		var node_buckets: Dictionary = {}
+		var order: Dictionary = {}
+		for index in range(enemies.size()):
+			var node := enemies[index] as Node2D
+			if node == null:
+				continue
+			var bucket := floori(node.position.x / COMBAT_BUCKET_WIDTH)
+			order[node] = index
+			node_buckets[node] = bucket
+			if not buckets.has(bucket):
+				buckets[bucket] = PackedInt32Array()
+			buckets[bucket].append(index)
+		_combat_buckets_by_team[team] = buckets
+		_combat_order_by_team[team] = order
+		_combat_node_bucket_by_team[team] = node_buckets
+	return _combat_buckets_by_team[team]
+
+## First live enemy of `team`, in stable group order, within `attack_range` of
+## `world_pos`. When pursuit_radius >= 0 the enemy must also lie within that
+## radius of pursuit_anchor. Uses the spatial index; checks are all live.
+func find_enemy_in_range(
+	team: int,
+	world_pos: Vector2,
+	attack_range: float,
+	pursuit_anchor: Vector2 = Vector2.ZERO,
+	pursuit_radius: float = -1.0
+) -> Node2D:
+	var buckets := _get_combat_buckets(team)
+	var enemies: Array[Node] = _combat_candidates_by_team[team]
+	var reach := attack_range + COMBAT_BUCKET_MARGIN
+	var best_index := -1
+	for bucket in range(floori((world_pos.x - reach) / COMBAT_BUCKET_WIDTH), floori((world_pos.x + reach) / COMBAT_BUCKET_WIDTH) + 1):
+		var indices: PackedInt32Array = buckets.get(bucket, PackedInt32Array())
+		for index in indices:
+			if best_index != -1 and index >= best_index:
+				break
+			var node := enemies[index] as Node2D
+			if not is_instance_valid(node):
+				continue
+			if world_pos.distance_to(node.position) > attack_range:
+				continue
+			if pursuit_radius >= 0.0 and pursuit_anchor.distance_to(node.position) > pursuit_radius:
+				continue
+			if not node.has_method("is_alive") or not node.is_alive():
+				continue
+			best_index = index
+			break
+	return enemies[best_index] as Node2D if best_index != -1 else null
+
+## Called by troops whenever their position crosses into another bucket, so
+## the index stays exact even when troops move or teleport mid-frame.
+func on_troop_combat_bucket_changed(node: Node2D, bucket: int) -> void:
+	for team in _combat_node_bucket_by_team.keys():
+		var node_buckets: Dictionary = _combat_node_bucket_by_team[team]
+		if not node_buckets.has(node):
+			continue
+		var old_bucket: int = node_buckets[node]
+		if old_bucket == bucket:
+			continue
+		var index: int = _combat_order_by_team[team][node]
+		var buckets: Dictionary = _combat_buckets_by_team[team]
+		var old_indices: PackedInt32Array = buckets[old_bucket]
+		old_indices.remove_at(old_indices.bsearch(index))
+		buckets[old_bucket] = old_indices
+		var new_indices: PackedInt32Array = buckets.get(bucket, PackedInt32Array())
+		new_indices.insert(new_indices.bsearch(index), index)
+		buckets[bucket] = new_indices
+		node_buckets[node] = bucket
 
 func get_local_miners() -> Array:
 	var miners: Array = []
@@ -879,9 +1006,8 @@ func _register_spawned_miner(unit_id: int, unit: Node2D, spawn_payload: Dictiona
 func _prune_dead_miner_state() -> void:
 	var live_miner_ids: Dictionary = {}
 	for miner in get_local_miners():
-		live_miner_ids[int(miner["unit_id"])] = true
-	for miner in get_local_miners():
 		var unit_id := int(miner["unit_id"])
+		live_miner_ids[unit_id] = true
 		if not _miner_colors.has(unit_id):
 			_miner_colors[unit_id] = miner.get("color", Color(0.9, 0.78, 0.24, 1.0))
 	for unit_id in _selected_miner_unit_ids.duplicate():
@@ -1369,12 +1495,14 @@ func _refresh_local_fog_vision(delta: float) -> void:
 
 func _get_fog_vision_source_nodes() -> Array[Node]:
 	var source_nodes: Array[Node] = []
+	var seen: Dictionary = {}
 	for raw_node in get_tree().get_nodes_in_group(VisionComponent.VISION_SOURCE_GROUP):
 		var source_node := raw_node as Node
 		if source_node != null and is_ancestor_of(source_node):
 			source_nodes.append(source_node)
+			seen[source_node] = true
 	for child in units_root.get_children():
-		if child is Node and not source_nodes.has(child):
+		if child is Node and not seen.has(child):
 			source_nodes.append(child)
 	return source_nodes
 
@@ -2249,6 +2377,15 @@ func _refresh_mining_selection_visuals() -> void:
 		return
 	var passive_assignments := get_all_committed_mining_tiles()
 	var active_color := _get_selected_miner_color()
+	# This runs every physics tick. Rebuilding TileMap overlay layers is costly,
+	# so skip when neither the inputs nor the layers have changed since.
+	var signature := hash([
+		_mining_selection_state, _draft_mining_tiles, _invalid_draft_mining_tiles,
+		passive_assignments, _miner_colors, _draft_harvest_order, active_color,
+	])
+	if signature == _mining_visuals_signature \
+			and territory_manager.mining_overlay_revision == _mining_visuals_revision:
+		return
 	match _mining_selection_state:
 		MiningSelectionState.SELECTING_DIG:
 			territory_manager.clear_mining_selection_visuals()
@@ -2271,3 +2408,5 @@ func _refresh_mining_selection_visuals() -> void:
 		_:
 			territory_manager.clear_mining_selection_visuals()
 			territory_manager.clear_harvest_queue_overlay()
+	_mining_visuals_signature = signature
+	_mining_visuals_revision = territory_manager.mining_overlay_revision

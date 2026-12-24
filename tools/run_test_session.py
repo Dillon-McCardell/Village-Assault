@@ -209,6 +209,9 @@ def verify_automation_states(
     if automation.get("type") == "match_lifecycle":
         verify_match_lifecycle_states(states, automation)
         return
+    if automation.get("type") == "army_benchmark":
+        verify_army_benchmark_states(states, automation)
+        return
     if automation.get("type") == "hall_assault":
         if set(states) != {"host", "client"} or not all(
             state.get("hall_health") == automation["expected_health"] for state in states.values()
@@ -225,6 +228,31 @@ def verify_automation_states(
                 f"{reference_role} and {role}: "
                 f"{json.dumps(states, sort_keys=True)}"
             )
+
+
+def verify_army_benchmark_states(
+    states: dict[str, dict[str, Any]], automation: dict[str, Any]
+) -> None:
+    expected = int(automation.get("per_side", 100)) * 2
+    failures = []
+    for role, state in sorted(states.items()):
+        bench = state.get("benchmark", {})
+        print(
+            f"Army benchmark {role}: troops={bench.get('troops_seen')} "
+            f"frames={bench.get('frames')} avg={bench.get('avg_ms', 0):.2f} ms "
+            f"p95={bench.get('p95_ms', 0):.2f} ms p99={bench.get('p99_ms', 0):.2f} ms "
+            f"max={bench.get('max_ms', 0):.2f} ms"
+            + (" (headless)" if bench.get("headless") else "")
+        )
+        if int(bench.get("troops_seen", 0)) < expected:
+            failures.append(f"{role} saw {bench.get('troops_seen')} of {expected} troops")
+        for key, limit_key in (("p99_ms", "max_p99_ms"), ("avg_ms", "max_avg_ms")):
+            if limit_key in automation and float(bench.get(key, 0)) > float(automation[limit_key]):
+                failures.append(
+                    f"{role} {key} {bench.get(key):.2f} exceeds {automation[limit_key]}"
+                )
+    if failures:
+        raise SessionError("Army benchmark over budget: " + "; ".join(failures))
 
 
 MATCH_HALL_HP = 1000
