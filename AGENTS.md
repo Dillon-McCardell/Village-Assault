@@ -101,6 +101,11 @@
 - Paths across climbs and drops must contain each intermediate stand tile. Advance path
   progress after reaching that tile's exact world position; deriving progress only from
   the current grid tile can cause freezing and visual vibration near transitions.
+- Target acquisition goes through `game.find_enemy_in_range()`, a per-frame spatial
+  index of enemies bucketed by x. Troops keep it current through
+  `NOTIFICATION_LOCAL_TRANSFORM_CHANGED`, so mid-frame moves and teleports in
+  tests stay exact. Avoid per-troop scans over every enemy: they are O(n²) and
+  dominated frame time at 200 troops.
 - Retreat ignores enemy acquisition and routes to
   `TerritoryManager.get_base_troop_stand_tile()` for the troop's actual footprint. Do
   not use the camera-oriented base anchor directly as a movement destination.
@@ -114,11 +119,29 @@
 - Fog transition work runs at a bounded interval and updates the existing mask texture
   in place. Avoid rebuilding the complete fog image/texture every rendered frame;
   troop movement can otherwise cause severe frame-rate drops.
+- Exploration stamps, revealed-fog deltas, digs and ore depletion rewrite only the
+  mask pixels they changed (`_refresh_fog_mask_region`). The texture uploads once
+  per frame. Full `_rebuild_fog_mask()` calls are for terrain rebuilds, team
+  changes, snapshots and toggling fog only. `fog_mask_full_rebuild_count` lets
+  tests assert that, and `test_fog_performance.gd` checks the in-place mask
+  matches a full rebuild pixel for pixel.
+- Fog circles cache the underground air they reach, and exploration skips stamps
+  it already applied. Call `_invalidate_fog_terrain_caches()` from any new path
+  that changes terrain connectivity.
 - Model long-running worker behavior with separate assigned-job and runtime-state
   payloads. Runtime branches such as Dig becoming Harvest must be explicit
   authority-side state transitions.
 - Gameplay choices that may be evaluated on multiple peers need deterministic
   tie-breakers. Prefer shortest path, then stable tile-coordinate ordering.
+
+## Debug Overlay and Settings
+
+- `UserSettings` (autoload) persists player preferences in `user://settings.cfg`.
+  Tests must call `UserSettings.set_debug_overlay_enabled(value, false)` so they
+  never write the player's file, and restore the previous value afterward.
+- The debug overlay (off by default) shows FPS, connection status, team and troop
+  count, plus the console. The normal HUD shows only money. `DebugConsole` keeps
+  a capped buffer and only touches its `TextEdit` while the overlay is on.
 
 ## Testing and Visual QA
 
@@ -132,7 +155,8 @@
   ```
 
   This runs the complete GdUnit suite, game and lobby reconnect harnesses, and the
-  two-peer grouped-mining acceptance scenario in sequence.
+  two-peer scenarios in sequence, including `army_benchmark`: 100 troops per side
+  in battle, failing if either peer's p99 frame time exceeds its budget.
 - Use `./tools/run_test_session.py <scenario.json>` for deterministic map-dependent
   visual or multiplayer QA. Pass `--players 2` for host/client windows or
   `--headless --exit-after-ready` for setup smoke tests. Scenario documentation lives

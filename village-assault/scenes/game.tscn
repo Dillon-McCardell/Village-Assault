@@ -100,17 +100,32 @@ process_mode = 3
 follow_viewport_enabled = false
 
 [node name="DebugPanel" type="ColorRect" parent="DebugLayer"]
-offset_left = 0.0
-offset_top = 648.0
-offset_right = 1152.0
-offset_bottom = 808.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -160.0
+grow_horizontal = 2
+grow_vertical = 0
 color = Color(0.1, 0.1, 0.1, 1.0)
 
 [node name="DebugOverlay" type="TextEdit" parent="DebugLayer"]
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
 offset_left = 4.0
-offset_top = 652.0
-offset_right = 1148.0
-offset_bottom = 804.0
+offset_top = -156.0
+offset_right = -4.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 0
 editable = false
 context_menu_enabled = true
 selecting_enabled = true
+
+[node name="DebugInfoLabel" type="Label" parent="DebugLayer"]
+offset_left = 16.0
+offset_top = 84.0
+offset_right = 700.0
+offset_bottom = 108.0
+mouse_filter = 2
+text = "FPS: --"

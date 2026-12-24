@@ -1,6 +1,8 @@
 class_name ScreenshotProbe
 extends RefCounted
 
+const MAX_RESTORE_FRAMES: int = 120
+
 ## Visual debugging helper for scene tests and probes. Captures a rendered
 ## frame of the given viewport to a PNG so rendering issues (fog, tile
 ## layers, overlays) can be inspected instead of inferred from state.
@@ -11,6 +13,17 @@ extends RefCounted
 static func capture(viewport: Viewport, path: String) -> String:
 	if viewport == null or DisplayServer.get_name() == "headless":
 		return ""
+	# A minimized window never draws, so frame_post_draw would never fire.
+	if not DisplayServer.window_can_draw():
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		var tree := viewport.get_tree()
+		for _i in range(MAX_RESTORE_FRAMES):
+			if DisplayServer.window_can_draw():
+				break
+			await tree.process_frame
+		if not DisplayServer.window_can_draw():
+			push_warning("ScreenshotProbe: window cannot draw (minimized?); skipped %s" % path)
+			return ""
 	await RenderingServer.frame_post_draw
 	var image := viewport.get_texture().get_image()
 	var absolute := ProjectSettings.globalize_path(path)

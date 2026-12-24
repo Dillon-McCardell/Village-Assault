@@ -120,6 +120,18 @@ With `type: "hall_assault"`, provide one combat troop for each side near its
 target, an `expected_health` pair in left/right order and an optional positive
 `timeout_sec`. Both troops start in Defend with physics enabled.
 
+With `type: "army_benchmark"`, the host spawns `per_side` troops for each team (a
+mix of Grunts, Brutes, Rangers and Scouts) on Advance. Each peer waits until it
+sees every troop, then `warmup_sec`, then records real frame times for
+`duration_sec`. The runner prints avg/p95/p99/max per peer and fails if
+`max_p99_ms` or `max_avg_ms` is exceeded. `army_benchmark.json` is the #51 load:
+100 per side on a 96×32 map. Run it rendered (without `--headless`) to measure
+real FPS:
+
+```sh
+./tools/run_test_session.py village-assault/test_sessions/army_benchmark.json --players 2 --run-automation
+```
+
 With `type: "match_lifecycle"`, the harness plays two matches with opposite
 winners. Match one damages the right Hall by `pre_disconnect_damage`, disconnects
 the client, damages it by `disconnected_damage` while the client is away, verifies

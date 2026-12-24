@@ -1,5 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
+[ext_resource type="Script" path="res://scripts/ui/settings_form.gd" id="settings_form"]
 [ext_resource type="Script" path="res://scripts/boot_menu.gd" id="1"]
 
 [node name="BootMenu" type="Control"]
@@ -132,9 +133,8 @@ offset_bottom = 80.0
 text = "Settings"
 horizontal_alignment = 1
 
-[node name="SettingsHint" type="Label" parent="SettingsPanel/SettingsVBox"]
-text = "(Template)"
-horizontal_alignment = 1
+[node name="SettingsForm" type="VBoxContainer" parent="SettingsPanel/SettingsVBox"]
+script = ExtResource("settings_form")
 
 [node name="SettingsBackButton" type="Button" parent="SettingsPanel/SettingsVBox"]
 text = "Back"

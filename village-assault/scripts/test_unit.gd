@@ -111,6 +111,7 @@ func _ready() -> void:
 	if multiplayer.multiplayer_peer != null:
 		set_multiplayer_authority(1, true)
 	add_to_group("troops")
+	set_notify_local_transform(true)
 	var current_scene := get_tree().get_current_scene()
 	if current_scene != null:
 		_territory_manager = current_scene.get_node_or_null("TerritoryManager") as TerritoryManager
@@ -123,6 +124,22 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	_refresh_health_bar_if_needed()
+
+## Keep the game's combat spatial index current. Fires for every position
+## change, including direct teleports, but only reports bucket crossings.
+var _combat_bucket: int = 0x7fffffff
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_LOCAL_TRANSFORM_CHANGED or not is_inside_tree():
+		return
+	var scene := get_tree().current_scene
+	if scene == null or not scene.has_method("on_troop_combat_bucket_changed"):
+		return
+	var bucket := floori(position.x / float(scene.COMBAT_BUCKET_WIDTH))
+	if bucket == _combat_bucket:
+		return
+	_combat_bucket = bucket
+	scene.on_troop_combat_bucket_changed(self, bucket)
 
 func _physics_process(delta: float) -> void:
 	if not _has_simulation_authority():
@@ -181,24 +198,30 @@ func _get_enemy_target() -> Node2D:
 	if current_order == TacticalOrder.RETREAT:
 		return null
 	var scene := get_tree().current_scene
-	var candidates: Array = scene.get_enemy_candidates_for_team(team) if scene != null and scene.has_method("get_enemy_candidates_for_team") else get_tree().get_nodes_in_group("troops")
-	for node in candidates:
-		if not is_instance_valid(node):
-			continue
-		if node == self:
-			continue
-		if not node is Node2D:
-			continue
-		if not node.has_method("is_alive") or not node.is_alive():
-			continue
-		if not node.has_method("get_team"):
-			continue
-		if node.get_team() == team:
-			continue
-		if current_order == TacticalOrder.DEFEND and not _is_within_defense_pursuit_radius(node.position):
-			continue
-		if position.distance_to(node.position) <= attack_range:
-			return node as Node2D
+	if scene != null and scene.has_method("find_enemy_in_range"):
+		var pursuit_anchor := Vector2.ZERO
+		var pursuit_radius := -1.0
+		if current_order == TacticalOrder.DEFEND and _territory_manager != null \
+				and defense_anchor_tile != TROOP_INVALID_TILE:
+			pursuit_anchor = _territory_manager.troop_stand_tile_to_world_position(
+				defense_anchor_tile, _troop_occupancy_width_tiles
+			)
+			pursuit_radius = DEFEND_PURSUIT_RADIUS
+		var enemy: Node2D = scene.find_enemy_in_range(team, position, attack_range, pursuit_anchor, pursuit_radius)
+		if enemy != null:
+			return enemy
+	else:
+		for node in get_tree().get_nodes_in_group("troops"):
+			if not is_instance_valid(node) or node == self or not node is Node2D:
+				continue
+			if not node.has_method("is_alive") or not node.is_alive():
+				continue
+			if not node.has_method("get_team") or node.get_team() == team:
+				continue
+			if current_order == TacticalOrder.DEFEND and not _is_within_defense_pursuit_radius(node.position):
+				continue
+			if position.distance_to(node.position) <= attack_range:
+				return node as Node2D
 	if current_order == TacticalOrder.ADVANCE and item_id != "troop_miner" \
 			and _territory_manager != null and scene != null and scene.has_method("get_opposing_hall"):
 		var hall: Structure = scene.get_opposing_hall(team)

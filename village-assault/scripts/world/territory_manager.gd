@@ -65,6 +65,18 @@ var _fog_overlay: CanvasItem = null
 var _fog_transition_pixels: Array[Vector2i] = []
 var _fog_mask_image: Image = null
 var _fog_mask_texture: ImageTexture = null
+var _fog_mask_texture_dirty: bool = false
+## Bumped by every full mask rebuild. Ordinary movement must never move it.
+var fog_mask_full_rebuild_count: int = 0
+## Mask-pixel rect covered by the current-vision target's stamps.
+var _fog_current_target_bounds: Rect2i = Rect2i()
+## Underground air each vision circle reaches, keyed by snapped center and
+## radius. Terrain changes clear it, since they change air connectivity.
+var _fog_underground_air_cache: Dictionary = {}
+const FOG_AIR_CACHE_LIMIT: int = 8192
+## Exploration stamps already applied per team since the last terrain change.
+## Exploration only ever grows, so re-stamping one of these is a no-op.
+var _fog_stamped_exploration_by_team: Dictionary = {}
 var _fog_local_team: int = GameState.Team.NONE
 var _fog_of_war_enabled: bool = true
 var _fog_current_target_image: Image = null
@@ -121,6 +133,9 @@ const HARVEST_QUEUE_FONT_SIZE: int = 12
 const HARVEST_QUEUE_Z_INDEX: int = MINING_OVERLAY_Z_INDEX + 2 + MAX_MINER_OVERLAY_LAYERS
 
 var _harvest_queue_overlay: Node2D = null
+## Bumped whenever a mining overlay layer or the harvest queue is redrawn or
+## cleared, so callers can tell when their cached overlay state went stale.
+var mining_overlay_revision: int = 0
 
 func _ready() -> void:
 	GameState.world_settings_updated.connect(_on_world_settings_updated)
@@ -132,6 +147,7 @@ func _ready() -> void:
 	_build_terrain()
 
 func _process(delta: float) -> void:
+	_flush_fog_mask_texture()
 	_fog_transition_accumulator += delta
 	if _fog_transition_accumulator < FOG_TRANSITION_UPDATE_INTERVAL_SEC:
 		return
@@ -341,7 +357,7 @@ func get_current_fog_visibility_at_world_position(world_pos: Vector2, team: int)
 		return 1.0
 	if team == _fog_local_team:
 		return _sample_fog_strength_image(_fog_current_target_image, world_pos)
-	var source_image := _build_fog_vision_image(_fog_current_sources_by_team.get(team, []))
+	var source_image: Image = _build_fog_vision_image(_fog_current_sources_by_team.get(team, []))["image"]
 	return _sample_fog_strength_image(source_image, world_pos)
 
 func get_revealed_ore_tiles_for_team(team: int) -> Dictionary:
@@ -452,7 +468,7 @@ func set_current_fog_vision_sources_for_team(team: int, sources: Array) -> void:
 	_fog_current_sources_by_team[team] = normalized_sources
 	if team != _fog_local_team:
 		return
-	var signature := var_to_str(normalized_sources)
+	var signature := str(hash(normalized_sources))
 	if signature == _fog_current_source_signature:
 		return
 	_fog_current_source_signature = signature
@@ -491,13 +507,19 @@ func reveal_fog_from_source_for_team(team: int, raw_source: Dictionary) -> Array
 	var source := _normalize_fog_source(raw_source, true)
 	if source.is_empty():
 		return []
+	var stamped: Dictionary = _fog_stamped_exploration_by_team.get(team, {})
+	var stamp_key := hash(source)
+	if stamped.has(stamp_key):
+		return []
+	stamped[stamp_key] = true
+	_fog_stamped_exploration_by_team[team] = stamped
 	var exploration_image := _get_or_create_fog_exploration_image(team)
 	var connected_air := _get_connected_air_lookup_for_source(source)
-	var changed := _stamp_fog_vision_image(exploration_image, source, connected_air)
-	if not changed:
+	var changed_rect := _stamp_fog_vision_image(exploration_image, source, connected_air)
+	if not changed_rect.has_area():
 		return []
 	if team == _fog_local_team:
-		_rebuild_fog_mask()
+		_refresh_fog_mask_region(changed_rect)
 	var explored_tiles: Array[Vector2i] = []
 	for raw_tile in connected_air.keys():
 		var tile: Vector2i = raw_tile
@@ -528,12 +550,12 @@ func apply_revealed_fog_delta_for_team(team: int, tiles: Array, circles: Array =
 	# accompanying tile list at full strength over-reveals fog on clients.
 	var newly_revealed: Array[Vector2i] = []
 	if circles.is_empty():
-		newly_revealed = _apply_revealed_fog_tiles_for_team(team, tiles, false)
+		newly_revealed = _apply_revealed_fog_tiles_for_team(team, tiles)
 	else:
 		for tile in tiles:
 			if tile is Vector2i and not is_fog_revealed_to_team(tile, team):
 				newly_revealed.append(tile)
-	var changed := circles.is_empty() and not newly_revealed.is_empty()
+	var changed_rect := Rect2i()
 	for raw_source in circles:
 		if not raw_source is Dictionary:
 			continue
@@ -544,13 +566,13 @@ func apply_revealed_fog_delta_for_team(team: int, tiles: Array, circles: Array =
 		var source := _normalize_fog_source(source_dict)
 		if source.is_empty():
 			continue
-		changed = _stamp_fog_vision_image(
+		changed_rect = _merge_fog_rect(changed_rect, _stamp_fog_vision_image(
 			_get_or_create_fog_exploration_image(team),
 			source,
 			_get_connected_air_lookup_for_source(source)
-		) or changed
-	if changed and team == _fog_local_team:
-		_rebuild_fog_mask()
+		))
+	if changed_rect.has_area() and team == _fog_local_team:
+		_refresh_fog_mask_region(changed_rect)
 	return newly_revealed
 
 func apply_revealed_fog_snapshot_for_team(team: int, snapshot: Variant) -> Array[Vector2i]:
@@ -569,6 +591,7 @@ func apply_revealed_fog_snapshot_for_team(team: int, snapshot: Variant) -> Array
 	return []
 
 func set_harvest_queue_overlay(ordered_tiles: Array) -> void:
+	mining_overlay_revision += 1
 	_harvest_queue_overlay_tiles = []
 	for tile in ordered_tiles:
 		if tile is Vector2i:
@@ -579,6 +602,7 @@ func set_harvest_queue_overlay(ordered_tiles: Array) -> void:
 func clear_harvest_queue_overlay() -> void:
 	if _harvest_queue_overlay_tiles.is_empty() and not _harvest_queue_overlay_visible:
 		return
+	mining_overlay_revision += 1
 	_harvest_queue_overlay_tiles.clear()
 	_harvest_queue_overlay_visible = false
 	_redraw_harvest_queue()
@@ -593,6 +617,7 @@ func set_mining_committed_tiles(tiles: Dictionary, color: Color = Color(1, 1, 1,
 	_rebuild_overlay_layer(MINING_COMMITTED_LAYER_START, tiles, color)
 
 func set_passive_mining_assignments(assignments: Dictionary, colors: Dictionary) -> void:
+	mining_overlay_revision += 1
 	for layer in range(MINING_COMMITTED_LAYER_START, MINING_COMMITTED_LAYER_END + 1):
 		_clear_layer_cells(layer)
 	var unit_ids: Array[int] = []
@@ -607,6 +632,7 @@ func set_passive_mining_assignments(assignments: Dictionary, colors: Dictionary)
 		_rebuild_overlay_layer(MINING_COMMITTED_LAYER_START + i, tiles, color)
 
 func clear_mining_selection_visuals() -> void:
+	mining_overlay_revision += 1
 	_clear_layer_cells(MINING_DRAFT_LAYER)
 	_clear_layer_cells(MINING_INVALID_LAYER)
 	for layer in range(MINING_COMMITTED_LAYER_START, MINING_COMMITTED_LAYER_END + 1):
@@ -1083,9 +1109,10 @@ func destroy_tile(tile_pos: Vector2i) -> void:
 		var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
 		team_lookup.erase(tile_pos)
 		_revealed_ore_tiles_by_team[team] = team_lookup
+	_invalidate_fog_terrain_caches()
 	tile_destroyed.emit(tile_pos)
 	_rebuild_current_fog_vision_target()
-	_rebuild_fog_mask()
+	_refresh_fog_mask_region(_fog_tile_region(tile_pos, 1))
 
 func _set_excavation_background(tile: Vector2i) -> void:
 	# Keep the excavation in snapshots, but don't leave floating cave walls in the
@@ -1151,6 +1178,7 @@ func apply_test_terrain_layout(
 			var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
 			team_lookup.erase(tile)
 			_revealed_ore_tiles_by_team[team] = team_lookup
+	_invalidate_fog_terrain_caches()
 	clear_mining_selection_visuals()
 	clear_harvest_queue_overlay()
 	_rebuild_current_fog_vision_target()
@@ -1184,7 +1212,7 @@ func deplete_ore_tile(tile_pos: Vector2i) -> void:
 		_revealed_ore_tiles_by_team[team] = team_lookup
 	ore_depleted.emit(tile_pos)
 	_rebuild_current_fog_vision_target()
-	_rebuild_fog_mask()
+	_refresh_fog_mask_region(_fog_tile_region(tile_pos, 1))
 
 func reveal_ore_from_exposed_tile(tile_pos: Vector2i, team: int) -> Array[Vector2i]:
 	var newly_revealed: Array[Vector2i] = []
@@ -1263,6 +1291,7 @@ func _build_terrain() -> void:
 	_gold_tiles = _generate_gold_tiles(_resolved_terrain_seed)
 	_reset_terrain_runtime_state()
 	_populate_terrain_tiles()
+	_invalidate_fog_terrain_caches()
 	clear_mining_selection_visuals()
 	clear_harvest_queue_overlay()
 	_rebuild_fog_mask()
@@ -1271,6 +1300,7 @@ func _build_terrain() -> void:
 func _reset_terrain_runtime_state() -> void:
 	_rebuild_hall_foundations()
 	_fog_transition_pixels.clear()
+	_fog_current_target_bounds = Rect2i()
 	_tile_health.clear()
 	_ore_health.clear()
 	_depleted_ore_tiles.clear()
@@ -1922,6 +1952,7 @@ func _fill_rect(image: Image, rect: Rect2i, color: Color) -> void:
 			image.set_pixel(x, y, color)
 
 func _rebuild_overlay_layer(layer: int, tiles: Dictionary, color: Color) -> void:
+	mining_overlay_revision += 1
 	_clear_layer_cells(layer)
 	tile_map.set_layer_modulate(layer, color)
 	var mask := MiningMask.COMMITTED
@@ -2052,50 +2083,75 @@ func _apply_fog_exploration_snapshot(team: int, snapshot: Dictionary) -> void:
 		_rebuild_fog_mask()
 
 func _rebuild_current_fog_vision_target() -> void:
+	var previous_pending := _fog_transition_pixels.duplicate()
 	_fog_transition_pixels.clear()
 	if _fog_local_team == GameState.Team.NONE:
 		_fog_current_target_image = _create_fog_strength_image()
+		_fog_current_target_bounds = Rect2i()
 		return
-	_fog_current_target_image = _build_fog_vision_image(
-		_fog_current_sources_by_team.get(_fog_local_team, [])
-	)
+	var previous_bounds := _fog_current_target_bounds
+	var result := _build_fog_vision_image(_fog_current_sources_by_team.get(_fog_local_team, []))
+	_fog_current_target_image = result["image"]
+	_fog_current_target_bounds = result["bounds"]
 	if _fog_current_display_image == null or _fog_current_display_image.get_size() != _fog_current_target_image.get_size():
 		_fog_current_display_image = _create_fog_strength_image()
-	var target_bytes := _fog_current_target_image.get_data()
-	var display_bytes := _fog_current_display_image.get_data()
-	var width := _fog_current_target_image.get_width()
-	for index in range(target_bytes.size()):
-		if target_bytes[index] != display_bytes[index]:
-			_fog_transition_pixels.append(Vector2i(index % width, int(index / width)))
+		previous_bounds = Rect2i(Vector2i.ZERO, _fog_current_target_image.get_size())
+	# The target only differs from the display inside the old and new stamp
+	# bounds, plus pixels still mid-transition from earlier updates.
+	var image_rect := Rect2i(Vector2i.ZERO, _fog_current_target_image.get_size())
+	var pending: Dictionary = {}
+	for pixel in previous_pending:
+		if image_rect.has_point(pixel):
+			pending[pixel] = true
+	var region := _merge_fog_rect(previous_bounds, _fog_current_target_bounds).intersection(
+		Rect2i(Vector2i.ZERO, _fog_current_target_image.get_size())
+	)
+	for x in range(region.position.x, region.end.x):
+		for y in range(region.position.y, region.end.y):
+			var pixel := Vector2i(x, y)
+			if _fog_current_target_image.get_pixelv(pixel).r != _fog_current_display_image.get_pixelv(pixel).r:
+				pending[pixel] = true
+	for raw_pixel in pending.keys():
+		_fog_transition_pixels.append(raw_pixel)
 
-func _build_fog_vision_image(sources: Array) -> Image:
+func _build_fog_vision_image(sources: Array) -> Dictionary:
 	var image := _create_fog_strength_image()
+	var bounds := Rect2i()
 	for raw_source in sources:
 		if not raw_source is Dictionary:
 			continue
 		var source := _normalize_fog_source(raw_source as Dictionary)
 		if source.is_empty():
 			continue
-		_stamp_fog_vision_image(image, source, _get_connected_air_lookup_for_source(source))
-	return image
+		bounds = _merge_fog_rect(bounds, _stamp_fog_vision_image(
+			image, source, _get_connected_air_lookup_for_source(source)
+		))
+	return {"image": image, "bounds": bounds}
 
+## Raises `image` to this source's strength and returns the mask-pixel rect it
+## changed (no area when nothing changed). Tiles are classified once so the
+## per-pixel loop only does distance math.
 func _stamp_fog_vision_image(
 	image: Image,
 	source: Dictionary,
 	connected_air: Dictionary
-) -> bool:
+) -> Rect2i:
 	if image == null or connected_air.is_empty():
-		return false
+		return Rect2i()
 	var underground_air: Dictionary = {}
 	for tile in connected_air:
 		if _is_underground_air_fog_candidate(tile):
 			underground_air[tile] = true
 	if underground_air.is_empty():
-		return false
+		return Rect2i()
 	var center: Vector2 = source["center"]
 	var radius_world := float(source["radius_tiles"]) * float(tile_size)
 	var edge_world := float(source["edge_feather_tiles"]) * float(tile_size)
 	var wall_world := float(source["wall_feather_tiles"]) * float(tile_size)
+	var feather := maxf(1.0, edge_world)
+	var inner := radius_world - feather * 0.5
+	var outer := radius_world + feather * 0.5
+	var wall_width := maxf(1.0, wall_world)
 	var extent := radius_world + edge_world * 0.5 + wall_world
 	var min_pixel := _world_to_fog_mask_pixel(center - Vector2.ONE * extent)
 	var max_pixel := _world_to_fog_mask_pixel(center + Vector2.ONE * extent)
@@ -2103,24 +2159,107 @@ func _stamp_fog_vision_image(
 	min_pixel.y = clampi(min_pixel.y, 0, image.get_height() - 1)
 	max_pixel.x = clampi(max_pixel.x, 0, image.get_width() - 1)
 	max_pixel.y = clampi(max_pixel.y, 0, image.get_height() - 1)
-	var changed := false
+	# 1 = lit air, 2 = wall with nearby lit air (rects in wall_rects).
+	var tile_kind: Dictionary = {}
+	var wall_rects: Dictionary = {}
+	var reach: int = ceili(wall_width / float(tile_size))
+	for tile_x in range(min_pixel.x / FOG_MASK_PIXELS_PER_TILE, max_pixel.x / FOG_MASK_PIXELS_PER_TILE + 1):
+		for tile_y in range(min_pixel.y / FOG_MASK_PIXELS_PER_TILE, max_pixel.y / FOG_MASK_PIXELS_PER_TILE + 1):
+			var tile := Vector2i(tile_x, tile_y)
+			if not _is_underground_fog_candidate(tile):
+				continue
+			if underground_air.has(tile):
+				tile_kind[tile] = 1
+				continue
+			if not has_ground_at_tile(tile):
+				continue
+			var rects: Array[Rect2] = []
+			for dx in range(-reach, reach + 1):
+				for dy in range(-reach, reach + 1):
+					var neighbor := tile + Vector2i(dx, dy)
+					if underground_air.has(neighbor):
+						rects.append(Rect2(Vector2(neighbor * tile_size), Vector2(tile_size, tile_size)))
+			if not rects.is_empty():
+				tile_kind[tile] = 2
+				wall_rects[tile] = rects
+	var changed_min := Vector2i(image.get_width(), image.get_height())
+	var changed_max := Vector2i(-1, -1)
 	for pixel_x in range(min_pixel.x, max_pixel.x + 1):
 		for pixel_y in range(min_pixel.y, max_pixel.y + 1):
 			var pixel := Vector2i(pixel_x, pixel_y)
+			var tile := pixel / FOG_MASK_PIXELS_PER_TILE
+			var kind: int = tile_kind.get(tile, 0)
+			if kind == 0:
+				continue
 			var world_pos := _fog_mask_pixel_to_world(pixel)
-			var tile_pos := world_to_tile(world_pos)
-			if not _is_underground_fog_candidate(tile_pos):
+			var distance := world_pos.distance_to(center)
+			if distance >= outer:
 				continue
-			var strength := 0.0
-			if _is_underground_air_fog_candidate(tile_pos) and underground_air.has(tile_pos):
-				strength = _get_fog_source_circle_strength(world_pos, source)
-			elif has_ground_at_tile(tile_pos):
-				strength = _get_fog_wall_strength(world_pos, source, underground_air)
-			if strength <= image.get_pixelv(pixel).r + 0.001:
+			var existing := image.get_pixelv(pixel).r
+			var strength := 1.0 - smoothstep(inner, outer, distance)
+			if strength <= existing + 0.001:
 				continue
+			if kind == 2:
+				var nearest := INF
+				for rect: Rect2 in wall_rects[tile]:
+					var closest := Vector2(
+						clampf(world_pos.x, rect.position.x, rect.end.x),
+						clampf(world_pos.y, rect.position.y, rect.end.y)
+					)
+					nearest = minf(nearest, world_pos.distance_to(closest))
+				strength *= 1.0 - smoothstep(0.0, wall_width, nearest)
+				if strength <= existing + 0.001:
+					continue
 			image.set_pixelv(pixel, Color(strength, 0, 0, 1))
-			changed = true
-	return changed
+			changed_min = changed_min.min(pixel)
+			changed_max = changed_max.max(pixel)
+	if changed_max.x < 0:
+		return Rect2i()
+	return Rect2i(changed_min, changed_max - changed_min + Vector2i.ONE)
+
+func _merge_fog_rect(a: Rect2i, b: Rect2i) -> Rect2i:
+	if not a.has_area():
+		return b
+	if not b.has_area():
+		return a
+	return a.merge(b)
+
+## Mask-pixel rect of a tile grown by `padding_tiles` on every side.
+func _fog_tile_region(tile: Vector2i, padding_tiles: int = 0) -> Rect2i:
+	var size := FOG_MASK_PIXELS_PER_TILE * (1 + padding_tiles * 2)
+	return Rect2i((tile - Vector2i.ONE * padding_tiles) * FOG_MASK_PIXELS_PER_TILE, Vector2i(size, size))
+
+## Rewrites only the mask pixels inside `region`. Falls back to a full rebuild
+## when the mask doesn't exist yet or no longer matches the map size.
+func _refresh_fog_mask_region(region: Rect2i) -> void:
+	var expected_size := Vector2i(
+		maxi(1, grid_width * FOG_MASK_PIXELS_PER_TILE),
+		maxi(1, grid_height * FOG_MASK_PIXELS_PER_TILE)
+	)
+	if _fog_mask_image == null or _fog_mask_image.get_size() != expected_size \
+			or _fog_current_display_image == null:
+		_rebuild_fog_mask()
+		return
+	if not _fog_of_war_enabled or _fog_local_team == GameState.Team.NONE:
+		return
+	var bounds := region.intersection(Rect2i(Vector2i.ZERO, expected_size))
+	if not bounds.has_area():
+		return
+	var exploration := _get_or_create_fog_exploration_image(_fog_local_team)
+	for pixel_x in range(bounds.position.x, bounds.end.x):
+		for pixel_y in range(bounds.position.y, bounds.end.y):
+			_write_fog_mask_pixel(Vector2i(pixel_x, pixel_y), exploration)
+	_fog_mask_texture_dirty = true
+
+func _flush_fog_mask_texture() -> void:
+	if not _fog_mask_texture_dirty or _fog_mask_image == null:
+		return
+	_fog_mask_texture_dirty = false
+	if _fog_mask_texture == null or _fog_mask_texture.get_size() != Vector2(_fog_mask_image.get_size()):
+		_fog_mask_texture = ImageTexture.create_from_image(_fog_mask_image)
+	else:
+		_fog_mask_texture.update(_fog_mask_image)
+	_update_fog_overlay_visibility()
 
 func _get_fog_source_circle_strength(world_pos: Vector2, source: Dictionary) -> float:
 	var center: Vector2 = source["center"]
@@ -2155,8 +2294,29 @@ func _get_fog_wall_strength(
 	var wall_strength := 1.0 - smoothstep(0.0, wall_width, nearest)
 	return wall_strength * _get_fog_source_circle_strength(world_pos, source)
 
+## Underground air tiles connected to the source's center within its circle.
+## Cached: most troops stand on the surface, where this is empty.
 func _get_connected_air_lookup_for_source(source: Dictionary) -> Dictionary:
-	var center: Vector2 = source["center"]
+	var mask_step := float(tile_size) / float(FOG_MASK_PIXELS_PER_TILE)
+	var snapped_center: Vector2 = (source["center"] as Vector2).snapped(Vector2(mask_step, mask_step))
+	var key := [snapped_center, source["radius_tiles"], source["edge_feather_tiles"]]
+	var cached: Variant = _fog_underground_air_cache.get(key)
+	if cached != null:
+		return cached
+	if _fog_underground_air_cache.size() >= FOG_AIR_CACHE_LIMIT:
+		_fog_underground_air_cache.clear()
+	var underground_air: Dictionary = {}
+	for raw_tile in _find_connected_air_for_circle(snapped_center, source).keys():
+		if _is_underground_air_fog_candidate(raw_tile):
+			underground_air[raw_tile] = true
+	_fog_underground_air_cache[key] = underground_air
+	return underground_air
+
+func _invalidate_fog_terrain_caches() -> void:
+	_fog_underground_air_cache.clear()
+	_fog_stamped_exploration_by_team.clear()
+
+func _find_connected_air_for_circle(center: Vector2, source: Dictionary) -> Dictionary:
 	var radius_world := (
 		float(source["radius_tiles"]) + float(source["edge_feather_tiles"]) * 0.5
 	) * float(tile_size)
@@ -2223,11 +2383,8 @@ func _update_fog_vision_transition(delta: float) -> void:
 		changed = true
 	_fog_transition_pixels = pending
 	if changed:
-		if _fog_mask_texture == null:
-			_fog_mask_texture = ImageTexture.create_from_image(_fog_mask_image)
-		else:
-			_fog_mask_texture.update(_fog_mask_image)
-		_update_fog_overlay_visibility()
+		_fog_mask_texture_dirty = true
+		_flush_fog_mask_texture()
 
 func _compose_fog_alpha(explored: float, current: float) -> float:
 	var inactive_alpha := lerpf(1.0, fog_explored_opacity, clampf(explored, 0.0, 1.0))
@@ -2299,6 +2456,8 @@ func _world_to_fog_mask_pixel(world_pos: Vector2) -> Vector2i:
 	return Vector2i(floor(world_pos.x * mask_scale), floor(world_pos.y * mask_scale))
 
 func _rebuild_fog_mask() -> void:
+	fog_mask_full_rebuild_count += 1
+	_fog_mask_texture_dirty = false
 	_ensure_fog_overlay()
 	var image_width: int = maxi(1, grid_width * FOG_MASK_PIXELS_PER_TILE)
 	var image_height: int = maxi(1, grid_height * FOG_MASK_PIXELS_PER_TILE)
@@ -2335,7 +2494,7 @@ func _get_fog_mask_alpha_at_world(world_pos: Vector2) -> float:
 func _apply_revealed_fog_tiles_for_team(
 	team: int,
 	tiles: Array,
-	rebuild_if_local: bool = true
+	refresh_if_local: bool = true
 ) -> Array[Vector2i]:
 	if team == GameState.Team.NONE:
 		return []
@@ -2355,8 +2514,9 @@ func _apply_revealed_fog_tiles_for_team(
 		)
 		_fill_rect(image, rect, Color(1, 0, 0, 1))
 		newly_revealed.append(tile)
-	if rebuild_if_local and not newly_revealed.is_empty() and team == _fog_local_team:
-		_rebuild_fog_mask()
+	if refresh_if_local and team == _fog_local_team:
+		for tile in newly_revealed:
+			_refresh_fog_mask_region(_fog_tile_region(tile))
 	return newly_revealed
 
 func _does_tile_intersect_fog_circle(

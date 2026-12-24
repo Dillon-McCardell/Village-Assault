@@ -44,6 +44,14 @@ var _custom_automation_release_msec: int = -1
 var _custom_automation_deadline_msec: int = -1
 var _custom_automation_complete_sent: bool = false
 var _lifecycle_game_id: int = 0
+var _bench_stage: String = "spawn"
+var _bench_stage_until_msec: int = 0
+var _bench_last_usec: int = 0
+var _bench_frame_ms: PackedFloat32Array = PackedFloat32Array()
+const ARMY_BENCHMARK_KINDS: Array[String] = [
+	"troop_grunt", "troop_brute", "troop_ranger", "troop_scout", "troop_grunt",
+]
+const ARMY_BENCHMARK_FIRST_UNIT_ID: int = 5000
 var _lifecycle_match: int = 0
 var _lifecycle_stage: String = ""
 var _lifecycle_state: Dictionary = {}
@@ -353,6 +361,9 @@ func _drive_custom_session_automation() -> void:
 	if automation.get("type") == "hall_assault":
 		_drive_hall_assault(_current_game)
 		return
+	if automation.get("type") == "army_benchmark":
+		_drive_army_benchmark(_current_game, automation)
+		return
 	var unit_ids := _session_configurator.get_automation_unit_ids(_session_config)
 	var tiles := _session_configurator.get_automation_tiles(_session_config)
 	if _role == String(automation.get("command_role", "")) \
@@ -507,6 +518,73 @@ func _lifecycle_fail(message: String) -> void:
 		"state": _lifecycle_state,
 		"snapshot": _capture_scene_snapshot(),
 	})
+
+## Host spawns `per_side` troops for each team on Advance. Once each peer sees
+## every troop, it waits `warmup_sec`, then records real frame times for
+## `duration_sec` and reports them. The runner applies any frame budget.
+func _drive_army_benchmark(game: Node, automation: Dictionary) -> void:
+	if Time.get_ticks_msec() >= _custom_automation_deadline_msec:
+		_custom_automation_complete_sent = true
+		_emit_event("failure", {
+			"message": "Army benchmark timed out in stage '%s'" % _bench_stage,
+			"troops_seen": game.units_root.get_child_count(),
+		})
+		return
+	var per_side := int(automation.get("per_side", 100))
+	var expected := per_side * 2
+	match _bench_stage:
+		"spawn":
+			if _role == ROLE_HOST:
+				var territory: TerritoryManager = game.territory_manager
+				var unit_id := ARMY_BENCHMARK_FIRST_UNIT_ID
+				var ids: Array = []
+				for team in [GameState.Team.LEFT, GameState.Team.RIGHT]:
+					for i in range(per_side):
+						var kind: String = ARMY_BENCHMARK_KINDS[i % ARMY_BENCHMARK_KINDS.size()]
+						game.spawn_unit(
+							territory.get_next_spawn_position_for_team(team), team, kind, unit_id,
+							game.get_troop_spawn_payload(kind)
+						)
+						ids.append(unit_id)
+						unit_id += 1
+				game.issue_troop_order_for_units(ids, game.TacticalOrder.ADVANCE)
+			_bench_stage = "wait_seen"
+		"wait_seen":
+			if game.units_root.get_child_count() >= expected:
+				_bench_stage = "warmup"
+				_bench_stage_until_msec = Time.get_ticks_msec() \
+					+ int(float(automation.get("warmup_sec", 3.0)) * 1000.0)
+		"warmup":
+			if Time.get_ticks_msec() >= _bench_stage_until_msec:
+				_bench_stage = "measure"
+				_bench_stage_until_msec = Time.get_ticks_msec() \
+					+ int(float(automation.get("duration_sec", 15.0)) * 1000.0)
+				_bench_last_usec = Time.get_ticks_usec()
+				_bench_frame_ms.clear()
+		"measure":
+			var now := Time.get_ticks_usec()
+			_bench_frame_ms.append(float(now - _bench_last_usec) / 1000.0)
+			_bench_last_usec = now
+			if Time.get_ticks_msec() < _bench_stage_until_msec:
+				return
+			_bench_stage = "done"
+			_custom_automation_complete_sent = true
+			var sorted := _bench_frame_ms.duplicate()
+			sorted.sort()
+			var total := 0.0
+			for frame_ms in sorted:
+				total += frame_ms
+			var count := maxi(1, sorted.size())
+			_capture_session_screenshot("complete")
+			_emit_event("custom_session_complete", {"state": {"benchmark": {
+				"troops_seen": game.units_root.get_child_count(),
+				"frames": sorted.size(),
+				"avg_ms": total / count,
+				"p95_ms": sorted[mini(sorted.size() - 1, int(count * 0.95))],
+				"p99_ms": sorted[mini(sorted.size() - 1, int(count * 0.99))],
+				"max_ms": sorted[sorted.size() - 1],
+				"headless": DisplayServer.get_name() == "headless",
+			}}})
 
 func _drive_hall_assault(game: Node) -> void:
 	var left: Node = game.halls[GameState.Team.LEFT]

@@ -1,5 +1,8 @@
 extends Control
+
 class_name TroopCommandUI
+
+const HUD_LAYOUT: GDScript = preload("res://scripts/ui/hud_layout.gd")
 
 signal order_requested(order: int)
 signal restore_all_requested
@@ -96,12 +99,16 @@ func _ready() -> void:
 	_build_selection_rect()
 	_layout_toolbar()
 	_toolbar.visible = false
+	HUD_LAYOUT.watch(self, _on_play_area_changed)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
-		_layout_toolbar()
-		_position_roster_popover()
-		_position_role_menu()
+		_on_play_area_changed()
+
+func _on_play_area_changed() -> void:
+	_layout_toolbar()
+	_position_roster_popover()
+	_position_role_menu()
 
 func update_selection(cohort: Array[Dictionary], active_ids: Dictionary, active_order: int) -> void:
 	_active_order = active_order
@@ -329,10 +336,7 @@ func _build_selection_rect() -> void:
 func _layout_toolbar() -> void:
 	if _toolbar == null:
 		return
-	var viewport_size := Vector2(
-		ProjectSettings.get_setting("display/window/size/viewport_width", 1152),
-		ProjectSettings.get_setting("display/window/size/viewport_height", 648)
-	)
+	var viewport_size: Vector2 = HUD_LAYOUT.get_play_area_size(self)
 	_toolbar.position = Vector2((viewport_size.x - TOOLBAR_WIDTH) * 0.5, TOOLBAR_TOP_MARGIN)
 	_toolbar.size = Vector2(TOOLBAR_WIDTH, TOOLBAR_HEIGHT)
 	_position_roster_popover()
@@ -563,10 +567,7 @@ func _rebuild_roster() -> void:
 			"status": status,
 		}
 
-	var viewport_height := float(ProjectSettings.get_setting(
-		"display/window/size/viewport_height",
-		648
-	))
+	var viewport_height: float = HUD_LAYOUT.get_play_area_size(self).y
 	var max_panel_height := viewport_height * ROSTER_VIEWPORT_HEIGHT_RATIO
 	var scroll_height := minf(
 		float(entries.size()) * (ROSTER_ROW_HEIGHT + 4.0),
@@ -663,10 +664,7 @@ func _on_roster_all_toggled(active: bool) -> void:
 func _position_roster_popover() -> void:
 	if _roster_panel == null or not _roster_panel.visible or _roster_item_id.is_empty():
 		return
-	var viewport_size := Vector2(
-		ProjectSettings.get_setting("display/window/size/viewport_width", 1152),
-		ProjectSettings.get_setting("display/window/size/viewport_height", 648)
-	)
+	var viewport_size: Vector2 = HUD_LAYOUT.get_play_area_size(self)
 	var anchor_x := _toolbar.position.x + _toolbar.size.x
 	var source := _type_disclosure_buttons.get(_roster_item_id) as Control
 	if source != null and is_instance_valid(source):
