@@ -562,28 +562,15 @@ func _update_camera_anchor() -> void:
 	_camera_anchor_initialized = true
 	_anchored_team = GameState.local_team
 
+## The camera controller clamps its own center to the map plus a margin, so
+## disable Camera2D's built-in edge limits and hand it the world rect.
 func _update_camera_limits() -> void:
-	var world_rect := territory_manager.get_world_pixel_rect()
-	var viewport_size := get_viewport_rect().size
-	var half_view := (viewport_size * 0.5) / camera.zoom
-	var left_limit := world_rect.position.x + half_view.x
-	var right_limit := world_rect.position.x + world_rect.size.x - half_view.x
-	var top_limit := world_rect.position.y + half_view.y
-	var bottom_limit := world_rect.position.y + world_rect.size.y - half_view.y
-	if left_limit > right_limit:
-		var center_x := world_rect.position.x + world_rect.size.x * 0.5
-		left_limit = center_x
-		right_limit = center_x
-	if top_limit > bottom_limit:
-		var center_y := world_rect.position.y + world_rect.size.y * 0.5
-		top_limit = center_y
-		bottom_limit = center_y
 	camera.limit_left = -1000000
 	camera.limit_right = 1000000
 	camera.limit_top = -1000000
 	camera.limit_bottom = 1000000
 	if camera.has_method("set_world_rect"):
-		camera.set_world_rect(world_rect)
+		camera.set_world_rect(territory_manager.get_world_pixel_rect())
 
 func _process_spawn_queue() -> void:
 	if not _is_multiplayer_server():
