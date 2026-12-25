@@ -118,7 +118,10 @@ the host-authoritative simulation.
 
 With `type: "hall_assault"`, provide one combat troop for each side near its
 target, an `expected_health` pair in left/right order and an optional positive
-`timeout_sec`. Both troops start in Defend with physics enabled.
+`timeout_sec`. Both troops start in Defend with physics enabled. Each peer also logs
+the arrows it saw launch and land, and the runner requires identical logs. An optional
+`expected_arrows` sets how many must land. `ranger_volley.json` uses this to check
+Ranger arrows, and with `--screenshot` it also captures the first arrow in flight.
 
 With `type: "army_benchmark"`, the host spawns `per_side` troops for each team (a
 mix of Grunts, Brutes, Rangers and Scouts) on Advance. Each peer waits until it

@@ -39,6 +39,10 @@ func _troop(kind: String, team: int, x: int, id: int = 1) -> Node2D:
 	)
 	return troop
 
+func _land_arrows() -> void:
+	for tick in range(120):
+		game.arrows._physics_process(1.0 / 60.0)
+
 func test_halls_follow_the_flat_pads_without_blocking_spawns_and_retreat() -> void:
 	assert_int(game.halls.size()).is_equal(2)
 	for team in [LEFT, RIGHT]:
@@ -131,11 +135,14 @@ func test_ranged_attack_requires_range_clear_line_and_supported_stand() -> void:
 	ranger.attack_range = 55.0
 	assert_object(ranger._get_enemy_target()).is_null()
 	ranger.attack_range = 56.0
-	var wall := Vector2i(8, 8)
-	territory.apply_test_terrain_layout([], [], [wall])
+	# A Ranger's bow clears a one-tile wall, so block its view with three.
+	var wall: Array[Vector2i] = [Vector2i(8, 8), Vector2i(8, 7), Vector2i(8, 6)]
+	territory.apply_test_terrain_layout([], [], wall)
 	assert_object(ranger._get_enemy_target()).is_null()
-	territory.destroy_tile(wall)
+	for tile in wall:
+		territory.destroy_tile(tile)
 	ranger._physics_process(0.01)
+	_land_arrows()
 	assert_int(hall.current_health).is_equal(997)
 	territory.destroy_tile(Vector2i(10, 9))
 	assert_object(ranger._get_enemy_target()).is_null()
@@ -143,6 +150,7 @@ func test_ranged_attack_requires_range_clear_line_and_supported_stand() -> void:
 	ranger.position = territory.stand_tile_to_world_position(Vector2i(5, 11))
 	assert_bool(territory.is_troop_standable_tile(Vector2i(5, 11), 1, 2)).is_true()
 	ranger._physics_process(1.1)
+	_land_arrows()
 	assert_int(hall.current_health).is_equal(997)
 
 func test_sealed_tunnel_cannot_attack_either_lower_corner_of_the_hall() -> void:

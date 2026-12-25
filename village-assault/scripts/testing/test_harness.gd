@@ -52,6 +52,7 @@ const ARMY_BENCHMARK_KINDS: Array[String] = [
 	"troop_grunt", "troop_brute", "troop_ranger", "troop_scout", "troop_grunt",
 ]
 const ARMY_BENCHMARK_FIRST_UNIT_ID: int = 5000
+var _arrow_log: Array[String] = []
 var _lifecycle_match: int = 0
 var _lifecycle_stage: String = ""
 var _lifecycle_state: Dictionary = {}
@@ -201,6 +202,9 @@ func on_game_ready(game: Node) -> void:
 	var spawned_callable := Callable(self, "_on_game_test_unit_spawned")
 	if not game.is_connected("test_unit_spawned", spawned_callable):
 		game.connect("test_unit_spawned", spawned_callable)
+	_arrow_log.clear()
+	game.arrows.arrow_launched.connect(_on_arrow_launched)
+	game.arrows.arrow_landed.connect(_on_arrow_landed)
 	_emit_event("game_ready", {
 		"scene": SCENE_GAME,
 		"snapshot": game.call("get_test_snapshot"),
@@ -211,6 +215,19 @@ func on_game_ready(game: Node) -> void:
 	if _role == ROLE_HOST and not _spawn_requested:
 		_spawn_requested = true
 		game.call_deferred("spawn_local_test_unit_for_test")
+
+## Each peer logs the arrows it saw. The runner requires both logs to match.
+func _on_arrow_launched(arrow_id: int, team: int, origin: Vector2, velocity: Vector2) -> void:
+	if _arrow_log.is_empty() and _screenshot_enabled:
+		_capture_arrow_in_flight()
+	_arrow_log.append("launch %d team=%d from=%.1v velocity=%.1v" % [arrow_id, team, origin, velocity])
+
+func _on_arrow_landed(arrow_id: int, landing: Vector2, hit_terrain: bool) -> void:
+	_arrow_log.append("land %d at=%.1v terrain=%s" % [arrow_id, landing, hit_terrain])
+
+func _capture_arrow_in_flight() -> void:
+	await get_tree().create_timer(0.25).timeout
+	_capture_session_screenshot("arrow")
 
 func _apply_custom_session(game: Node) -> void:
 	if _custom_session_applied or game == null or not is_instance_valid(game):
@@ -613,12 +630,17 @@ func _drive_hall_assault(game: Node) -> void:
 		if troop.current_order != TACTICAL_ORDER_DEFEND:
 			return
 	_custom_automation_complete_sent = true
+	# Copied before the screenshot wait below, so later arrows can't differ.
+	var arrow_log := _arrow_log.duplicate()
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		var path := _artifacts_dir.path_join("%s_%s.png" % [_run_id, _role])
 		game.get_viewport().get_texture().get_image().save_png(path)
 	_emit_event("custom_session_complete", {
-		"state": {"hall_health": [left.current_health, right.current_health]},
+		"state": {
+			"hall_health": [left.current_health, right.current_health],
+			"arrows": arrow_log,
+		},
 	})
 	_capture_session_screenshot("complete")
 

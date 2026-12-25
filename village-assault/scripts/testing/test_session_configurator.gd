@@ -357,6 +357,8 @@ func _validate_automation(
 	if automation.get("type") == "hall_assault":
 		if not _is_number_pair(automation.get("expected_health")):
 			validation_errors.append("automation.expected_health must contain both Hall HP values")
+		if int(automation.get("expected_arrows", 0)) < 0:
+			validation_errors.append("automation.expected_arrows must not be negative")
 		return
 	if automation.get("type") == "army_benchmark":
 		if int(automation.get("per_side", 100)) <= 0:
