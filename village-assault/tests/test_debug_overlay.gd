@@ -132,3 +132,27 @@ func test_pause_dim_covers_the_whole_window() -> void:
 		game.get_viewport().get_visible_rect().size.y, 0.5
 	)
 	game.free()
+
+func test_fullscreen_setting_persists_and_never_applies_in_test_runs() -> void:
+	var was := UserSettings.fullscreen_enabled
+	# GdUnit runs must keep their window, whatever the player's saved choice.
+	assert_bool(UserSettings.can_change_window_mode()).is_false()
+	UserSettings.set_fullscreen_enabled(true, true, TEST_SETTINGS_PATH)
+	assert_int(DisplayServer.window_get_mode()).is_not_equal(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	UserSettings.set_fullscreen_enabled(false, false)
+	UserSettings.load_settings(TEST_SETTINGS_PATH)
+	assert_bool(UserSettings.fullscreen_enabled).is_true()
+	UserSettings.set_fullscreen_enabled(was, false)
+
+func test_settings_form_has_a_fullscreen_checkbox_that_tracks_the_setting() -> void:
+	var was := UserSettings.fullscreen_enabled
+	UserSettings.set_fullscreen_enabled(false, false)
+	var menu: Control = BOOT_MENU.instantiate()
+	get_tree().root.add_child(menu)
+	var box := menu.find_child("FullscreenCheckBox", true, false) as CheckBox
+	assert_object(box).is_not_null()
+	assert_bool(box.button_pressed).is_false()
+	UserSettings.set_fullscreen_enabled(true, false)
+	assert_bool(box.button_pressed).is_true()
+	UserSettings.set_fullscreen_enabled(was, false)
+	menu.free()

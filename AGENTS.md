@@ -72,6 +72,16 @@
   off-screen.
 - Camera-drag tests must send explicit mouse-button release events so drag state cannot
   leak into later assertions.
+- The window uses `canvas_items` stretch with `expand` aspect. Input positions and
+  `get_viewport().get_visible_rect()` are in base viewport units (the 1152-wide base),
+  so convert with the canvas transform as `game._screen_to_world_position()` does.
+  Never use OS window pixels for game coordinates.
+- Camera zoom follows Godot 4 (above 1 magnifies). `CameraController` clamps the
+  view center to the map plus `bounds_margin`, never the view edges, so every tile
+  can be centered at any zoom. Wheel zoom keeps the world point under the cursor.
+  Pans divide screen deltas by zoom so they track the pointer 1:1.
+- `UserSettings` owns full screen (F11 or Settings). `can_change_window_mode()`
+  blocks window changes in headless, harness and GdUnit runs.
 
 ## Movement and Footprints
 
