@@ -1,0 +1,15 @@
+{
+  "name": "Rangers from both teams shoot the opposing Village Hall from range",
+  "map": {"width": 64, "height": 24, "seed": 33, "surface_y": 9},
+  "troops": [
+    {"team": "right", "type": "troop_ranger", "tile": [20, 8], "unit_id": 101},
+    {"team": "left", "type": "troop_ranger", "tile": [43, 8], "unit_id": 102}
+  ],
+  "camera": {"default": {"tile": [12, 7], "zoom": 4.0}},
+  "automation": {
+    "type": "hall_assault",
+    "expected_health": [997, 997],
+    "expected_arrows": 2,
+    "timeout_sec": 20
+  }
+}

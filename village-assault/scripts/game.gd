@@ -31,6 +31,7 @@ enum TacticalOrder {
 const Hall = preload("res://scripts/structures/village_hall.gd")
 @onready var halls: Array[Hall] = [$LeftHall, $RightHall]
 @onready var units_root: Node2D = $Units
+@onready var arrows: ArrowVolley = $Arrows
 @onready var troop_spawner: MultiplayerSpawner = $TroopSpawner
 @onready var spawn_button: Button = $CanvasLayer/UI/SpawnButton
 @onready var status_label: Label = $CanvasLayer/UI/StatusLabel
@@ -60,6 +61,9 @@ var _combat_cache_frame: int = -1
 var _mining_visuals_signature: int = 0
 var _mining_visuals_revision: int = -1
 var _combat_nodes: Array[Node] = []
+## Per-team fog vision sources, rebuilt at most once per physics frame.
+var _team_vision_frame: int = -1
+var _team_vision_sources: Dictionary = {}
 var _combat_candidates_by_team: Dictionary = {}
 ## Per-frame spatial index of enemies: team -> {column bucket -> Array[Node]}.
 var _combat_buckets_by_team: Dictionary = {}
@@ -137,6 +141,8 @@ const MAX_MINERS_PER_PLAYER: int = 6
 const FOG_REVEAL_SCAN_INTERVAL_SEC: float = 0.15
 const FOG_VISION_REFRESH_INTERVAL_SEC: float = 0.05
 const TROOP_VISIBILITY_FADE_DURATION_SEC: float = 0.2
+## An enemy counts as seen once it is at least half faded in.
+const TROOP_SEEN_ALPHA: float = 0.5
 const TROOP_SELECTION_DRAG_THRESHOLD: float = 6.0
 const TROOP_COMMAND_UI_REFRESH_INTERVAL_SEC: float = 0.1
 const MINER_COLOR_PALETTE: Array[Color] = [
@@ -329,6 +335,8 @@ func _resolve_pending_hall_destruction() -> void:
 	GameState.set_match_state(GameState.MatchPhase.FINISHED, winner)
 
 func _on_match_state_updated(phase: int, winner_team: int) -> void:
+	if phase != GameState.MatchPhase.ACTIVE:
+		arrows.clear()
 	if phase != GameState.MatchPhase.PREPARING:
 		_awaiting_match_start = false
 	if phase != GameState.MatchPhase.FINISHED:
@@ -650,6 +658,7 @@ func get_unit_by_id(unit_id: int) -> Node2D:
 
 func _invalidate_combat_cache(_node: Node = null) -> void:
 	_combat_cache_frame = -1
+	_team_vision_frame = -1
 
 ## Cache membership, never positions or health. Every query still uses live
 ## range/alive checks, so moving and dying targets retain their exact behavior.
@@ -724,6 +733,59 @@ func find_enemy_in_range(
 			best_index = index
 			break
 	return enemies[best_index] as Node2D if best_index != -1 else null
+
+## Every live enemy of `team` within `attack_range`, nearest first. Ties keep the
+## stable group order.
+func get_enemies_in_range(team: int, world_pos: Vector2, attack_range: float) -> Array[Node2D]:
+	var buckets := _get_combat_buckets(team)
+	var enemies: Array[Node] = _combat_candidates_by_team[team]
+	var range_squared := attack_range * attack_range
+	# Vector2i sorts by x then y: squared distance, then group order.
+	var keys: Array[Vector2i] = []
+	for bucket in range(
+		floori((world_pos.x - attack_range) / COMBAT_BUCKET_WIDTH),
+		floori((world_pos.x + attack_range) / COMBAT_BUCKET_WIDTH) + 1
+	):
+		for index in buckets.get(bucket, PackedInt32Array()):
+			var node := enemies[index] as Node2D
+			if not is_instance_valid(node) or not node.is_alive():
+				continue
+			var distance_squared := world_pos.distance_squared_to(node.position)
+			if distance_squared <= range_squared:
+				keys.append(Vector2i(int(distance_squared), index))
+	keys.sort()
+	var result: Array[Node2D] = []
+	for key in keys:
+		result.append(enemies[key.y] as Node2D)
+	return result
+
+## The live enemy of `team` whose body the segment enters first.
+func find_enemy_on_segment(team: int, from: Vector2, to: Vector2) -> Node2D:
+	var buckets := _get_combat_buckets(team)
+	var enemies: Array[Node] = _combat_candidates_by_team[team]
+	var low := from.min(to)
+	var high := from.max(to)
+	var best: Node2D = null
+	var best_entry := INF
+	for bucket in range(
+		floori((low.x - COMBAT_BUCKET_MARGIN) / COMBAT_BUCKET_WIDTH),
+		floori((high.x + COMBAT_BUCKET_MARGIN) / COMBAT_BUCKET_WIDTH) + 1
+	):
+		for index in buckets.get(bucket, PackedInt32Array()):
+			var node := enemies[index] as Node2D
+			if not is_instance_valid(node):
+				continue
+			# Cheap rejection first: most enemies in a bucket are nowhere near.
+			var feet := node.position
+			if feet.y < low.y or feet.x + COMBAT_BUCKET_MARGIN < low.x or feet.x - COMBAT_BUCKET_MARGIN > high.x:
+				continue
+			if not node.is_alive():
+				continue
+			var entry := Ballistics.segment_rect_entry(from, to, node.get_hit_rect())
+			if entry < best_entry:
+				best_entry = entry
+				best = node
+	return best
 
 ## Called by troops whenever their position crosses into another bucket, so
 ## the index stays exact even when troops move or teleport mid-frame.
@@ -1143,6 +1205,7 @@ func _sync_world_state_to_peer(peer_id: int) -> void:
 	# Hall health first, then the phase, so a restored result never shows
 	# alongside stale full-health Halls.
 	GameState.send_match_state_to(peer_id)
+	arrows.send_state_to(peer_id)
 	var destroyed_tiles := territory_manager.get_destroyed_terrain_tiles()
 	var depleted_ore_tiles := territory_manager.get_depleted_ore_tiles()
 	var revealed_snapshot := territory_manager.get_revealed_ore_snapshot()
@@ -1485,19 +1548,47 @@ func _refresh_local_fog_vision(delta: float) -> void:
 		return
 	_fog_vision_refresh_remaining = FOG_VISION_REFRESH_INTERVAL_SEC
 	var local_team := GameState.local_team
+	territory_manager.set_current_fog_vision_sources_for_team(local_team, _collect_vision_sources(local_team))
+
+func _collect_vision_sources(team: int) -> Array:
 	var sources: Array = []
-	if local_team != GameState.Team.NONE:
-		for child in _get_fog_vision_source_nodes():
-			if child == null or not is_instance_valid(child):
-				continue
-			if not child.has_method("get_team") or int(child.get_team()) != local_team:
-				continue
-			if child.has_method("is_alive") and not child.is_alive():
-				continue
-			var source := _get_troop_vision_source(child)
-			if not source.is_empty():
-				sources.append(source)
-	territory_manager.set_current_fog_vision_sources_for_team(local_team, sources)
+	if team == GameState.Team.NONE:
+		return sources
+	for child in _get_fog_vision_source_nodes():
+		if child == null or not is_instance_valid(child):
+			continue
+		if not child.has_method("get_team") or int(child.get_team()) != team:
+			continue
+		if child.has_method("is_alive") and not child.is_alive():
+			continue
+		var source := _get_troop_vision_source(child)
+		if not source.is_empty():
+			sources.append(source)
+	return sources
+
+## Whether `team`'s player can currently see `troop` through the fog. Works for
+## either team on the host, whichever side the host plays.
+func is_troop_visible_to_team(troop: Node2D, team: int) -> bool:
+	if not GameState.fog_of_war_enabled:
+		return true
+	var frame := Engine.get_physics_frames()
+	if _team_vision_frame != frame:
+		_team_vision_frame = frame
+		_team_vision_sources.clear()
+	if not _team_vision_sources.has(team):
+		_team_vision_sources[team] = territory_manager.normalize_fog_sources(_collect_vision_sources(team))
+	return _troop_fog_alpha(territory_manager.get_fog_visibility_from_sources(
+		_troop_fog_sample_position(troop), _team_vision_sources[team]
+	)) >= TROOP_SEEN_ALPHA
+
+func _troop_fog_sample_position(troop: Node2D) -> Vector2:
+	var raw_height: Variant = troop.get("unit_height")
+	var height := maxf(0.0, float(raw_height)) if raw_height != null else 0.0
+	return troop.position - Vector2(0.0, height * 0.5)
+
+## Opacity an enemy troop fades toward at a given fog visibility.
+func _troop_fog_alpha(visibility: float) -> float:
+	return smoothstep(0.15, 0.6, visibility)
 
 func _get_fog_vision_source_nodes() -> Array[Node]:
 	var source_nodes: Array[Node] = []
@@ -1537,13 +1628,8 @@ func _refresh_troop_fog_visibility(delta: float) -> void:
 		var troop_team := int(child.get_team())
 		var target_alpha := 1.0
 		if GameState.fog_of_war_enabled and local_team != GameState.Team.NONE and troop_team != local_team:
-			var sample_position := (child as Node2D).position
-			var raw_height: Variant = child.get("unit_height")
-			var height := float(raw_height) if raw_height != null else 0.0
-			if height > 0.0:
-				sample_position.y -= height * 0.5
-			target_alpha = smoothstep(0.15, 0.6, territory_manager.get_current_fog_visibility_at_world_position(
-				sample_position,
+			target_alpha = _troop_fog_alpha(territory_manager.get_current_fog_visibility_at_world_position(
+				_troop_fog_sample_position(child as Node2D),
 				local_team
 			))
 		if target_alpha > 0.0:

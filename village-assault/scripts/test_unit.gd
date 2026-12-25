@@ -90,6 +90,7 @@ var _world_rect: Rect2
 @onready var _health_bar_fill: ColorRect = $HealthBar/Fill
 var _visual_max_health: int = -1
 var _visual_current_health: int = -1
+var _body_width: float = 16.0
 var _troop_occupancy_width_tiles: int = 1
 var _troop_occupancy_height_tiles: int = 1
 var _troop_fall_velocity: float = 0.0
@@ -150,7 +151,7 @@ func _physics_process(delta: float) -> void:
 	if not is_alive():
 		return
 	_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)
-	_target = _get_enemy_target()
+	_target = _acquire_target(delta)
 	if _target != null:
 		current_status = TroopStatus.ENGAGING_ENEMY
 		_attack_target()
@@ -193,6 +194,9 @@ func initialize_runtime_state(health: int, damage_value: int, defense_value: int
 
 func sync_current_health(value: int) -> void:
 	current_health = value
+
+func _acquire_target(_delta: float) -> Node2D:
+	return _get_enemy_target()
 
 func _get_enemy_target() -> Node2D:
 	if current_order == TacticalOrder.RETREAT:
@@ -276,6 +280,10 @@ func _update_color() -> void:
 			current_body.color = Color(0.85, 0.35, 0.35, 1)
 		_:
 			current_body.color = Color(0.9, 0.75, 0.25, 1)
+
+## World-space box that projectiles collide with. Position is at the feet.
+func get_hit_rect() -> Rect2:
+	return Rect2(position.x - _body_width * 0.5, position.y - unit_height, _body_width, unit_height)
 
 func get_team() -> int:
 	return team
@@ -405,6 +413,7 @@ func set_body_polygon(points: PackedVector2Array) -> void:
 	var polygon_width := 0.0
 	for point in points:
 		polygon_width = maxf(polygon_width, absf(point.x))
+	_body_width = polygon_width * 2.0
 	_troop_occupancy_width_tiles = maxi(1, int(ceil((polygon_width * 2.0) / tile_size_value)))
 	_troop_occupancy_height_tiles = maxi(1, int(ceil(unit_height / float(_territory_manager.tile_size if _territory_manager != null else 16))))
 	current_body.position.y = -bounds.y

@@ -298,6 +298,42 @@ func can_attack_structure(
 					return false
 	return true
 
+## Fraction of the way from `from` to `to` where the segment first meets solid
+## ground, 0 when it starts inside ground, or INF when the way is clear.
+func find_ground_on_segment(from: Vector2, to: Vector2) -> float:
+	var tile := world_to_tile(from)
+	if has_ground_at_tile(tile):
+		return 0.0
+	var last := world_to_tile(to)
+	if tile == last:
+		return INF
+	# Walk the crossed tiles in order, always over the nearer grid line.
+	var delta := to - from
+	var step := Vector2i(signi(last.x - tile.x), signi(last.y - tile.y))
+	var steps_x := absi(last.x - tile.x)
+	var steps_y := absi(last.y - tile.y)
+	var next_x := INF
+	var next_y := INF
+	if steps_x > 0:
+		next_x = ((tile.x + maxi(step.x, 0)) * tile_size - from.x) / delta.x
+	if steps_y > 0:
+		next_y = ((tile.y + maxi(step.y, 0)) * tile_size - from.y) / delta.y
+	while steps_x > 0 or steps_y > 0:
+		var entry := 0.0
+		if steps_y == 0 or (steps_x > 0 and next_x <= next_y):
+			entry = next_x
+			tile.x += step.x
+			next_x += tile_size / absf(delta.x)
+			steps_x -= 1
+		else:
+			entry = next_y
+			tile.y += step.y
+			next_y += tile_size / absf(delta.y)
+			steps_y -= 1
+		if has_ground_at_tile(tile):
+			return clampf(entry, 0.0, 1.0)
+	return INF
+
 func has_ground_at_tile(tile_pos: Vector2i) -> bool:
 	if not is_tile_in_bounds(tile_pos):
 		return false
@@ -359,6 +395,36 @@ func get_current_fog_visibility_at_world_position(world_pos: Vector2, team: int)
 		return _sample_fog_strength_image(_fog_current_target_image, world_pos)
 	var source_image: Image = _build_fog_vision_image(_fog_current_sources_by_team.get(team, []))["image"]
 	return _sample_fog_strength_image(source_image, world_pos)
+
+## Fog visibility at one point from normalized `sources`, without building a
+## vision image. The host uses this for either team; it follows the same
+## circle, connected-air and wall-feather rules as the rendered fog.
+func get_fog_visibility_from_sources(world_pos: Vector2, sources: Array) -> float:
+	if not _fog_of_war_enabled:
+		return 1.0
+	var tile := world_to_tile(world_pos)
+	if not _is_underground_fog_candidate(tile):
+		return 1.0
+	var is_air := _is_underground_air_fog_candidate(tile)
+	var visibility := 0.0
+	for source: Dictionary in sources:
+		if _get_fog_source_circle_strength(world_pos, source) <= visibility:
+			continue
+		var connected_air := _get_connected_air_lookup_for_source(source)
+		if not is_air:
+			visibility = maxf(visibility, _get_fog_wall_strength(world_pos, source, connected_air))
+		elif connected_air.has(tile):
+			visibility = _get_fog_source_circle_strength(world_pos, source)
+	return visibility
+
+func normalize_fog_sources(sources: Array) -> Array:
+	var normalized: Array = []
+	for raw_source in sources:
+		if raw_source is Dictionary:
+			var source := _normalize_fog_source(raw_source as Dictionary)
+			if not source.is_empty():
+				normalized.append(source)
+	return normalized
 
 func get_revealed_ore_tiles_for_team(team: int) -> Dictionary:
 	var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
@@ -458,13 +524,7 @@ func set_fog_of_war_enabled(enabled: bool) -> void:
 func set_current_fog_vision_sources_for_team(team: int, sources: Array) -> void:
 	if team == GameState.Team.NONE:
 		return
-	var normalized_sources: Array = []
-	for raw_source in sources:
-		if not raw_source is Dictionary:
-			continue
-		var source := _normalize_fog_source(raw_source as Dictionary)
-		if not source.is_empty():
-			normalized_sources.append(source)
+	var normalized_sources := normalize_fog_sources(sources)
 	_fog_current_sources_by_team[team] = normalized_sources
 	if team != _fog_local_team:
 		return

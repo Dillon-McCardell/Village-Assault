@@ -217,6 +217,11 @@ def verify_automation_states(
             state.get("hall_health") == automation["expected_health"] for state in states.values()
         ):
             raise SessionError(f"Unexpected Hall health after both attacks: {states}")
+        if "expected_arrows" in automation:
+            for role, state in states.items():
+                landed = [entry for entry in state.get("arrows", []) if entry.startswith("land ")]
+                if len(landed) != automation["expected_arrows"]:
+                    raise SessionError(f"{role} saw {len(landed)} arrows land: {state}")
     elif not all(state.get("target_tiles_destroyed") is True for state in states.values()):
         raise SessionError(f"Automation did not destroy every target tile: {states}")
     reference_role = next(iter(states))

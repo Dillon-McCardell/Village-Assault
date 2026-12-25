@@ -121,6 +121,18 @@
   `NOTIFICATION_LOCAL_TRANSFORM_CHANGED`, so mid-frame moves and teleports in
   tests stay exact. Avoid per-troop scans over every enemy: they are O(n²) and
   dominated frame time at 200 troops.
+- Rangers shoot through `ArrowVolley` (`Arrows` in `game.tscn`), one node that owns,
+  simulates and draws every arrow. The host resolves hits and sends only launch
+  parameters and landings; clients replay the arc with `Ballistics`. Don't add a node
+  or synchronizer per arrow. Range, arrow speed and gravity are set in
+  `troop_ranger.tscn`; level reach is speed² / gravity and must exceed the range.
+- `troop_ranger.gd` repeats its sight and arc searches only every
+  `target_scan_interval`. Use `_get_enemy_target()` in tests for an immediate answer.
+- Rangers only shoot troops their player can see. The host asks
+  `game.is_troop_visible_to_team()`, which works for both teams, unlike
+  `get_current_fog_visibility_at_world_position()`, whose sources the host only
+  refreshes for its own team. Vision is cached per physics frame; tests that move
+  troops within one frame must call `game._invalidate_combat_cache()`.
 - Retreat ignores enemy acquisition and routes to
   `TerritoryManager.get_base_troop_stand_tile()` for the troop's actual footprint. Do
   not use the camera-oriented base anchor directly as a movement destination.
