@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const UI_FRAME: GDScript = preload("res://scripts/ui/ui_frame.gd")
+
 signal return_to_menu_pressed
 
 @onready var _background: ColorRect = $Background
@@ -9,6 +11,7 @@ signal return_to_menu_pressed
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_frame_contents()
 	# Connection notices sit above the match result panel (layer 10).
 	layer = 20
 	_return_button.pressed.connect(func() -> void: return_to_menu_pressed.emit())
@@ -54,3 +57,7 @@ func is_overlay_visible() -> bool:
 
 func get_message_text() -> String:
 	return _message_label.text
+
+func _frame_contents() -> void:
+	UI_FRAME.frame_behind(_message_label.get_parent() as Control)
+	_message_label.add_theme_font_size_override("font_size", 30)

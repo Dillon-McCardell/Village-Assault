@@ -1,6 +1,7 @@
 extends Control
 
 const HUD_LAYOUT: GDScript = preload("res://scripts/ui/hud_layout.gd")
+const UI_ART: GDScript = preload("res://scripts/ui/ui_art.gd")
 
 
 signal confirm_pressed
@@ -13,10 +14,10 @@ signal harvest_job_requested
 @export var spacing: Vector2 = Vector2(8, 8)
 @export var margin: Vector2 = Vector2(16, 16)
 
-const CONFIRM_GLYPH: String = "✓ Confirm"
-const CANCEL_GLYPH: String = "✕"
-const DEFAULT_FONT_COLOR: Color = Color(1, 1, 1, 1)
-const CONFIRM_FONT_COLOR: Color = Color(0.55, 0.9, 0.4, 1)
+const CONFIRM_GLYPH: String = "Confirm"
+const CANCEL_GLYPH: String = ""
+const DEFAULT_FONT_COLOR: Color = Color8(246, 231, 193)
+const CONFIRM_FONT_COLOR: Color = Color8(170, 230, 120)
 const CANCEL_FONT_COLOR: Color = Color(0.95, 0.35, 0.35, 1)
 const PREVIEW_BASE_COLOR: Color = Color(0.54, 0.34, 0.14, 1.0)
 
@@ -108,12 +109,15 @@ func get_job_auto_checkbox() -> CheckBox:
 func _build_buttons() -> void:
 	_origin_button = _make_button(CONFIRM_GLYPH, _on_origin_pressed)
 	_origin_button.name = "ConfirmButton"
+	_origin_button.icon = UI_ART.icon("confirm")
 	add_child(_origin_button)
 	_origin_button.visible = false
 
 	_cancel_button = _make_button(CANCEL_GLYPH, _on_cancel_button_pressed)
 	_cancel_button.name = "CancelButton"
-	_cancel_button.add_theme_color_override("font_color", CANCEL_FONT_COLOR)
+	_cancel_button.icon = UI_ART.icon("cancel")
+	_cancel_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cancel_button.tooltip_text = "Cancel"
 	add_child(_cancel_button)
 
 func _build_picker() -> void:
@@ -186,9 +190,11 @@ func _build_job_prompt() -> void:
 
 	var dig_button := _make_button("Dig", _on_dig_job_pressed)
 	dig_button.name = "DigButton"
+	dig_button.icon = UI_ART.icon("dig")
 	layout.add_child(dig_button)
 
 	var harvest_button := _make_button("Harvest", _on_harvest_job_pressed)
+	harvest_button.icon = UI_ART.icon("harvest")
 	harvest_button.name = "HarvestButton"
 	layout.add_child(harvest_button)
 

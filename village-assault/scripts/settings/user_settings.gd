@@ -16,6 +16,8 @@ var fullscreen_enabled: bool = false
 
 func _ready() -> void:
 	load_settings()
+	get_tree().root.size_changed.connect(_update_font_rendering)
+	_update_font_rendering.call_deferred()
 	# Deferred so later autoloads (TestHarness) have decided whether this is an
 	# automated run before the window mode changes.
 	_apply_window_mode.call_deferred()
@@ -59,6 +61,24 @@ func save_settings(path: String = SETTINGS_PATH) -> void:
 	config.set_value(DEBUG_SECTION, DEBUG_OVERLAY_KEY, debug_overlay_enabled)
 	config.set_value(DISPLAY_SECTION, FULLSCREEN_KEY, fullscreen_enabled)
 	config.save(path)
+
+## Pixel fonts are sharpest rasterized once at their design size and scaled
+## up with nearest filtering, like the terrain tiles. Below 1x that drops pixel
+## rows and garbles glyphs, so small windows fall back to MSDF outlines.
+func _update_font_rendering() -> void:
+	var theme := ThemeDB.get_project_theme()
+	var font: Font = theme.default_font if theme != null else null
+	if font is FontVariation:
+		font = (font as FontVariation).base_font
+	var file := font as FontFile
+	if file == null:
+		return
+	var crisp: bool = get_tree().root.get_final_transform().get_scale().x >= 0.999
+	if file.multichannel_signed_distance_field == (not crisp):
+		return
+	file.multichannel_signed_distance_field = not crisp
+	file.antialiasing = TextServer.FONT_ANTIALIASING_GRAY if not crisp else TextServer.FONT_ANTIALIASING_NONE
+	file.oversampling = 0.0 if not crisp else 1.0
 
 ## Automated runs keep their configured window: headless sessions, test
 ## harness peers and GdUnit suites never switch to full screen.

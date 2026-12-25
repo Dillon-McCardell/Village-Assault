@@ -61,16 +61,17 @@ anchor_bottom = 1.0
 [node name="SpawnButton" type="Button" parent="CanvasLayer/UI"]
 text = "Spawn Test Unit"
 offset_left = 16.0
-offset_top = 16.0
+offset_top = 160.0
 offset_right = 200.0
-offset_bottom = 48.0
+offset_bottom = 196.0
 
 [node name="StatusLabel" type="Label" parent="CanvasLayer/UI"]
+theme_override_font_sizes/font_size = 30
 text = "Status: Offline"
 offset_left = 16.0
-offset_top = 56.0
+offset_top = 8.0
 offset_right = 260.0
-offset_bottom = 80.0
+offset_bottom = 44.0
 
 [node name="HallStatus" type="Control" parent="CanvasLayer/UI"]
 anchor_left = 1.0
@@ -124,8 +125,8 @@ selecting_enabled = true
 
 [node name="DebugInfoLabel" type="Label" parent="DebugLayer"]
 offset_left = 16.0
-offset_top = 84.0
-offset_right = 700.0
-offset_bottom = 108.0
+offset_top = 46.0
+offset_right = 240.0
+offset_bottom = 150.0
 mouse_filter = 2
 text = "FPS: --"

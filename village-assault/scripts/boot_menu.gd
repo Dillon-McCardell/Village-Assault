@@ -5,6 +5,9 @@ extends Control
 ## For example: BootMenu.return_status_message = "Host unavailable"
 static var return_status_message: String = ""
 
+const MENU_BACKDROP: GDScript = preload("res://scripts/ui/menu_backdrop.gd")
+const UI_FRAME: GDScript = preload("res://scripts/ui/ui_frame.gd")
+
 @onready var main_panel: Control = $MainPanel
 @onready var host_panel: Control = $HostPanel
 @onready var join_panel: Control = $JoinPanel
@@ -20,6 +23,7 @@ const DEFAULT_ADDRESS: String = "127.0.0.1"
 const LOBBY_SCENE: String = "res://scenes/lobby.tscn"
 
 func _ready() -> void:
+	_dress_menu()
 	GameState.set_current_scene("boot_menu")
 	NetworkManager.connected_to_server.connect(_on_connected_to_server)
 	NetworkManager.connection_failed.connect(_on_connection_failed)
@@ -139,3 +143,13 @@ func join_for_test(address: String, port: int) -> void:
 		_set_status("Unable to connect: %s" % error_string(result))
 		return
 	_set_status("Connecting to %s..." % address)
+
+## Pixel art backdrop and wooden frames behind each menu column.
+func _dress_menu() -> void:
+	var backdrop := MENU_BACKDROP.new() as Control
+	backdrop.name = "Backdrop"
+	add_child(backdrop)
+	move_child(backdrop, 0)
+	for column in [$MainPanel/MainVBox, $HostPanel/HostVBox, $JoinPanel/JoinVBox, $SettingsPanel/SettingsVBox]:
+		UI_FRAME.frame_behind(column)
+	($MainPanel/MainVBox/Title as Label).add_theme_font_size_override("font_size", 40)

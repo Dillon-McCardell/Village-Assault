@@ -3,6 +3,7 @@ extends Control
 class_name TroopCommandUI
 
 const HUD_LAYOUT: GDScript = preload("res://scripts/ui/hud_layout.gd")
+const UI_ART: GDScript = preload("res://scripts/ui/ui_art.gd")
 
 signal order_requested(order: int)
 signal restore_all_requested
@@ -26,8 +27,8 @@ const TYPE_DISCLOSURE_BUTTON_WIDTH: float = 18.0
 const ROSTER_WIDTH: float = 300.0
 const ROSTER_ROW_HEIGHT: float = 42.0
 const ROSTER_VIEWPORT_HEIGHT_RATIO: float = 0.4
-const ACTIVE_COLOR := Color(0.25, 0.78, 0.92, 1.0)
-const INACTIVE_COLOR := Color(0.55, 0.57, 0.60, 0.55)
+const ACTIVE_COLOR := Color(1.0, 1.0, 1.0, 1.0)
+const INACTIVE_COLOR := Color(0.62, 0.6, 0.58, 0.7)
 
 const TYPE_LABELS: Dictionary = {
 	"troop_grunt": "Grunt",
@@ -181,12 +182,6 @@ func _build_toolbar() -> void:
 	_toolbar = PanelContainer.new()
 	_toolbar.name = "Toolbar"
 	_toolbar.mouse_filter = Control.MOUSE_FILTER_STOP
-	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.08, 0.09, 0.11, 0.96)
-	panel_style.border_color = Color(0.28, 0.31, 0.35, 1.0)
-	panel_style.set_border_width_all(1)
-	panel_style.set_corner_radius_all(4)
-	_toolbar.add_theme_stylebox_override("panel", panel_style)
 	add_child(_toolbar)
 
 	var margin := MarginContainer.new()
@@ -206,10 +201,10 @@ func _build_toolbar() -> void:
 	_command_row.add_theme_constant_override("separation", 6)
 	rows.add_child(_command_row)
 
-	_add_order_button(ORDER_MOVE, "M", "Move: right-click a visible or explored destination")
-	_add_order_button(ORDER_ADVANCE, "A", "Advance: move forward and engage enemies")
-	_add_order_button(ORDER_DEFEND, "D", "Defend: hold the current position")
-	_add_order_button(ORDER_RETREAT, "R", "Retreat: return toward your base")
+	_add_order_button(ORDER_MOVE, "move", "Move: right-click a visible or explored destination")
+	_add_order_button(ORDER_ADVANCE, "advance", "Advance: move forward and engage enemies")
+	_add_order_button(ORDER_DEFEND, "defend", "Defend: hold the current position")
+	_add_order_button(ORDER_RETREAT, "retreat", "Retreat: return toward your base")
 
 	var separator := VSeparator.new()
 	separator.custom_minimum_size.x = 8.0
@@ -217,6 +212,7 @@ func _build_toolbar() -> void:
 
 	_role_button = _make_button("Role 0", "Role Actions")
 	_role_button.name = "RoleActionsButton"
+	_role_button.icon = UI_ART.icon("role")
 	_role_button.custom_minimum_size = Vector2(100.0, COMMAND_BUTTON_SIZE.y)
 	_role_button.pressed.connect(_toggle_role_menu)
 	_command_row.add_child(_role_button)
@@ -240,12 +236,6 @@ func _build_roster_panel() -> void:
 	_roster_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_roster_panel.z_index = 100
 	_roster_panel.custom_minimum_size.x = ROSTER_WIDTH
-	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.07, 0.08, 0.10, 0.98)
-	panel_style.border_color = Color(0.34, 0.38, 0.43, 1.0)
-	panel_style.set_border_width_all(1)
-	panel_style.set_corner_radius_all(4)
-	_roster_panel.add_theme_stylebox_override("panel", panel_style)
 	add_child(_roster_panel)
 
 	var margin := MarginContainer.new()
@@ -275,7 +265,8 @@ func _build_roster_panel() -> void:
 	_roster_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_roster_header_label)
 
-	var close_button := _make_button("x", "Close roster")
+	var close_button := _make_button("", "Close roster")
+	close_button.icon = UI_ART.icon("close")
 	close_button.name = "RosterCloseButton"
 	close_button.custom_minimum_size = Vector2(28.0, 28.0)
 	close_button.pressed.connect(close_roster)
@@ -300,12 +291,6 @@ func _build_role_menu() -> void:
 	_role_menu_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_role_menu_panel.z_index = 110
 	_role_menu_panel.custom_minimum_size.x = 240.0
-	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.07, 0.08, 0.10, 0.98)
-	panel_style.border_color = Color(0.34, 0.38, 0.43, 1.0)
-	panel_style.set_border_width_all(1)
-	panel_style.set_corner_radius_all(4)
-	_role_menu_panel.add_theme_stylebox_override("panel", panel_style)
 	add_child(_role_menu_panel)
 
 	var margin := MarginContainer.new()
@@ -342,8 +327,10 @@ func _layout_toolbar() -> void:
 	_position_roster_popover()
 	_position_role_menu()
 
-func _add_order_button(order: int, glyph: String, tooltip: String) -> void:
-	var button := _make_button(glyph, tooltip)
+func _add_order_button(order: int, icon_name: String, tooltip: String) -> void:
+	var button := _make_button("", tooltip)
+	button.icon = UI_ART.icon(icon_name)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.name = "%sButton" % tooltip.get_slice(":", 0)
 	button.toggle_mode = true
 	button.custom_minimum_size = COMMAND_BUTTON_SIZE
@@ -396,7 +383,8 @@ func _rebuild_composition_row(cohort: Array[Dictionary], active_ids: Dictionary)
 		entry_controls.custom_minimum_size = TYPE_BUTTON_SIZE
 		_composition_row.add_child(entry_controls)
 
-		var button := _make_button("%s %s" % [label.left(3), count_label], "%s selection filter" % label)
+		var button := _make_button(count_label, "%s selection filter" % label)
+		button.icon = UI_ART.item_icon(item_id)
 		button.name = "%sTypeButton" % label
 		button.custom_minimum_size = Vector2(TYPE_FILTER_BUTTON_WIDTH, TYPE_BUTTON_SIZE.y)
 		button.modulate = ACTIVE_COLOR if active_count > 0 else INACTIVE_COLOR
@@ -414,7 +402,9 @@ func _rebuild_composition_row(cohort: Array[Dictionary], active_ids: Dictionary)
 		_type_buttons[item_id] = button
 		entry_controls.add_child(button)
 
-		var disclosure := _make_button("v", "Open %s roster" % label)
+		var disclosure := _make_button("", "Open %s roster" % label)
+		disclosure.icon = UI_ART.icon("chevron_down")
+		disclosure.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		disclosure.name = "%sRosterDisclosureButton" % label
 		disclosure.custom_minimum_size = Vector2(TYPE_DISCLOSURE_BUTTON_WIDTH, TYPE_BUTTON_SIZE.y)
 		disclosure.modulate = button.modulate
@@ -448,12 +438,11 @@ func _update_composition_buttons(cohort: Array[Dictionary], active_ids: Dictiona
 		var item_id := String(raw_item_id)
 		var count := int(counts[item_id])
 		var active_count := int(active_counts.get(item_id, 0))
-		var label := String(TYPE_LABELS.get(item_id, item_id.trim_prefix("troop_").capitalize()))
 		var count_label := "%d" % count if active_count == count else "%d/%d" % [active_count, count]
 		var modulate_color := ACTIVE_COLOR if active_count > 0 else INACTIVE_COLOR
 		var button := _type_buttons.get(item_id) as Button
 		if button != null:
-			button.text = "%s %s" % [label.left(3), count_label]
+			button.text = count_label
 			button.modulate = modulate_color
 		var disclosure := _type_disclosure_buttons.get(item_id) as Button
 		if disclosure != null:

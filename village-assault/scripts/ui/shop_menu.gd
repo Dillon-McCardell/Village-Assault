@@ -1,11 +1,14 @@
 extends Control
 
 const HUD_LAYOUT: GDScript = preload("res://scripts/ui/hud_layout.gd")
+const UI_ART: GDScript = preload("res://scripts/ui/ui_art.gd")
 
 
 signal item_purchased(item_id: String, price: int)
 
 @export var button_size: Vector2 = Vector2(140, 44)
+## Item cards are larger than category buttons so name, price and stats fit.
+@export var card_size: Vector2 = Vector2(188, 64)
 @export var spacing: Vector2 = Vector2(8, 8)
 @export var margin: Vector2 = Vector2(16, 16)
 
@@ -82,6 +85,7 @@ func _build_shop_data() -> void:
 
 func _build_buttons() -> void:
 	_origin_button = _make_button("Shop", _on_origin_pressed)
+	_origin_button.icon = UI_ART.icon("shop")
 	add_child(_origin_button)
 	_origin_button.visible = true
 
@@ -94,6 +98,7 @@ func _build_buttons() -> void:
 		var category_button := _make_button(category["label"], func() -> void:
 			_on_category_pressed(i)
 		)
+		category_button.icon = UI_ART.item_icon(String(category["label"]))
 		add_child(category_button)
 		_category_buttons.append(category_button)
 		_category_expanded.append(false)
@@ -102,13 +107,18 @@ func _build_buttons() -> void:
 		var items: Array = category["items"]
 		for j in range(items.size()):
 			var item: ShopItem = items[j]
-			var label := item.get_display_label()
-			var item_button := _make_button(label, func() -> void:
+			var item_button := _make_button("", func() -> void:
 				_on_item_pressed(i, j)
 			)
+			item_button.name = "%sCard" % item.label
+			item_button.tooltip_text = "%s: $%d\nHealth %d, Attack %d, Armor %d, Mining %d" % [
+				item.label, item.price, item.health, item.damage, item.defense, item.tile_damage
+			]
+			item_button.add_child(_build_item_card(item))
 			item_button.disabled = item.category != "Troops"
 			if item_button.disabled:
-				item_button.tooltip_text = "Unavailable"
+				item_button.tooltip_text = "%s: unavailable" % item.label
+				item_button.modulate = Color(1, 1, 1, 0.55)
 			add_child(item_button)
 			item_row.append(item_button)
 		_item_buttons.append(item_row)
@@ -119,21 +129,22 @@ func _layout_buttons() -> void:
 	_origin_button.position = origin_pos
 	_origin_button.size = button_size
 
+	# Each category row is as tall as its tallest control, so rows of item
+	# cards never overlap the row above.
+	var row_height := maxf(button_size.y, card_size.y)
 	for i in range(_category_buttons.size()):
-		var category_pos := Vector2(
-			origin_pos.x,
-			origin_pos.y - (i + 1) * (button_size.y + spacing.y)
-		)
+		var row_top := origin_pos.y - spacing.y - (i + 1) * row_height - i * spacing.y
+		var category_pos := Vector2(origin_pos.x, row_top + (row_height - button_size.y) * 0.5)
 		_category_buttons[i].position = category_pos
 		_category_buttons[i].size = button_size
 
 		for j in range(_item_buttons[i].size()):
 			var item_pos := Vector2(
-				category_pos.x + (j + 1) * (button_size.x + spacing.x),
-				category_pos.y
+				category_pos.x + button_size.x + spacing.x + j * (card_size.x + spacing.x),
+				row_top + (row_height - card_size.y) * 0.5
 			)
 			_item_buttons[i][j].position = item_pos
-			_item_buttons[i][j].size = button_size
+			_item_buttons[i][j].size = card_size
 
 func _on_origin_pressed() -> void:
 	if _shop_open:
@@ -202,6 +213,69 @@ func _make_button(label: String, pressed_callback: Callable) -> Button:
 	button.visible = false
 	button.focus_mode = Control.FOCUS_NONE
 	return button
+
+## Card layout: icon on the left; name and coin price, then stat icons.
+func _build_item_card(item: ShopItem) -> Control:
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, 8)
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, 6)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 6)
+	margin.add_child(row)
+	var portrait := TextureRect.new()
+	# Items without their own art (turrets, defenses) use their category icon.
+	var portrait_icon: Texture2D = UI_ART.item_icon(item.id)
+	portrait.texture = portrait_icon if portrait_icon != null else UI_ART.item_icon(item.category)
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	portrait.custom_minimum_size = Vector2(24, 24)
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(portrait)
+	var details := VBoxContainer.new()
+	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	details.add_theme_constant_override("separation", 0)
+	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(details)
+	var header := HBoxContainer.new()
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_theme_constant_override("separation", 2)
+	details.add_child(header)
+	var name_label := _card_label(item.label, 20)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(name_label)
+	header.add_child(_card_icon("coin", 16))
+	header.add_child(_card_label(str(item.price), 20))
+	var stats := HBoxContainer.new()
+	stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stats.add_theme_constant_override("separation", 0)
+	details.add_child(stats)
+	for stat in [["health", item.health], ["attack", item.damage], ["armor", item.defense], ["mining", item.tile_damage]]:
+		stats.add_child(_card_icon(stat[0], 12))
+		var value := _card_label(str(stat[1]), 20)
+		value.custom_minimum_size.x = 22
+		stats.add_child(value)
+	return margin
+
+func _card_icon(icon_name: String, size_px: int) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.texture = UI_ART.icon(icon_name)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(size_px, size_px)
+	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return icon
+
+func _card_label(text: String, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
 
 func _get_item(category_index: int, item_index: int) -> ShopItem:
 	if category_index < 0 or category_index >= _shop_data.size():

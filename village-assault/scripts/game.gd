@@ -36,6 +36,7 @@ const Hall = preload("res://scripts/structures/village_hall.gd")
 @onready var status_label: Label = $CanvasLayer/UI/StatusLabel
 @onready var territory_manager: TerritoryManager = $TerritoryManager
 @onready var move_feedback: Node2D = $MoveFeedback
+var _last_move_click_world: Variant = null
 @onready var camera: Camera2D = $Camera2D
 @onready var debug_overlay: TextEdit = $DebugLayer/DebugOverlay
 @onready var debug_panel: ColorRect = $DebugLayer/DebugPanel
@@ -250,6 +251,7 @@ func _ready() -> void:
 	territory_manager.set_fog_of_war_enabled(GameState.fog_of_war_enabled)
 	territory_manager.set_fog_local_team(GameState.local_team)
 	_refresh_mining_selection_visuals()
+	_use_monospace_console_font()
 	DebugConsole.set_label(debug_overlay)
 	UserSettings.debug_overlay_changed.connect(_apply_debug_overlay_setting)
 	_apply_debug_overlay_setting(UserSettings.debug_overlay_enabled)
@@ -499,6 +501,16 @@ func get_connection_status_text() -> String:
 		return "Status: Hosting"
 	return "Status: Connected"
 
+## Console logs read best in a normal system monospace font, smoothed and
+## linearly filtered, rather than the pixel UI font.
+func _use_monospace_console_font() -> void:
+	var mono := SystemFont.new()
+	mono.font_names = PackedStringArray(["Menlo", "SF Mono", "Consolas", "DejaVu Sans Mono", "Liberation Mono", "monospace"])
+	mono.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	debug_overlay.add_theme_font_override("font", mono)
+	debug_overlay.add_theme_font_size_override("font_size", 13)
+	debug_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+
 func _apply_debug_overlay_setting(enabled: bool) -> void:
 	debug_panel.visible = enabled
 	debug_overlay.visible = enabled
@@ -527,7 +539,8 @@ func _refresh_debug_info() -> void:
 		parts.append("Team: %s" % GameState.get_team_name(GameState.local_team))
 	if units_root != null:
 		parts.append("Troops: %d" % units_root.get_child_count())
-	debug_info_label.text = " | ".join(parts)
+	# One item per line in the left margin, clear of the centered action bar.
+	debug_info_label.text = "\n".join(parts)
 
 func _on_local_state_updated(_team: int, _money: int) -> void:
 	_update_status()
@@ -941,6 +954,9 @@ func issue_troop_order_for_units(unit_ids: Array, order: int, target_world: Vari
 	var target_tile := Vector2i(-1, -1)
 	if target_world is Vector2 and territory_manager != null:
 		target_tile = territory_manager.world_to_tile(target_world)
+		# The server answers with the tile only; keep the exact click locally so
+		# the Move marker lands on the point the player clicked.
+		_last_move_click_world = target_world
 	if not _has_active_multiplayer_peer() or _is_multiplayer_server():
 		return _apply_troop_order_request(unit_ids, order, target_tile, GameState.local_team)
 	_request_issue_troop_order.rpc_id(1, unit_ids, order, target_tile)
@@ -1363,7 +1379,10 @@ func _apply_troop_order_request(
 
 @rpc("authority", "reliable")
 func _show_move_result(clicked: Vector2i, rejection: String) -> void:
-	move_feedback.play(territory_manager.tile_to_world_center(clicked), rejection.is_empty())
+	var point := territory_manager.tile_to_world_center(clicked)
+	if _last_move_click_world is Vector2 and territory_manager.world_to_tile(_last_move_click_world) == clicked:
+		point = _last_move_click_world
+	move_feedback.play(point, rejection.is_empty())
 	if _has_active_multiplayer_peer() and not _is_multiplayer_server():
 		DebugConsole.log_msg("TroopCommand: Move click=%s %s" % [
 			clicked, "accepted" if rejection.is_empty() else rejection,

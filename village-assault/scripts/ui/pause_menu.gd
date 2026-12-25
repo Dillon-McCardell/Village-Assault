@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+const UI_FRAME: GDScript = preload("res://scripts/ui/ui_frame.gd")
+
 signal settings_pressed
 signal main_menu_pressed
 signal back_pressed
@@ -20,6 +22,7 @@ var _is_local_pauser: bool = false
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_frame_contents()
 	_build_settings_view()
 	_settings_button.pressed.connect(func() -> void:
 		show_settings_view(true)
@@ -87,3 +90,7 @@ func hide_menu() -> void:
 		show_settings_view(false)
 	_background.visible = false
 	_is_local_pauser = false
+
+func _frame_contents() -> void:
+	UI_FRAME.frame_behind(_message_label.get_parent() as Control)
+	_message_label.add_theme_font_size_override("font_size", 30)
