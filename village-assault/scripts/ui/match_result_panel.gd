@@ -58,11 +58,6 @@ func _build() -> void:
 	panel.offset_right = 220.0
 	panel.offset_top = 120.0
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("111a29f2")
-	style.set_corner_radius_all(8)
-	style.set_content_margin_all(20)
-	panel.add_theme_stylebox_override("panel", style)
 	_root.add_child(panel)
 
 	var column := VBoxContainer.new()
@@ -72,7 +67,7 @@ func _build() -> void:
 	_title_label = Label.new()
 	_title_label.name = "TitleLabel"
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.add_theme_font_size_override("font_size", 40)
+	_title_label.add_theme_font_size_override("font_size", 60)
 	column.add_child(_title_label)
 
 	_subtitle_label = Label.new()
@@ -83,7 +78,7 @@ func _build() -> void:
 	_vote_label = Label.new()
 	_vote_label.name = "VoteLabel"
 	_vote_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_vote_label.add_theme_color_override("font_color", Color("9fb3c8"))
+	_vote_label.add_theme_color_override("font_color", Color8(232, 211, 162))
 	column.add_child(_vote_label)
 
 	var buttons := HBoxContainer.new()

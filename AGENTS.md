@@ -67,6 +67,11 @@
   input belongs in `_input()` when it must run before controls consume the event.
 - World clicks that coexist with UI need explicit pointer-over-blocking-UI checks. Do
   not rely on `_unhandled_input()` alone.
+- All UI uses the generated pixel art theme (`assets/ui/ui_theme.tres`, set as
+  `gui/theme/custom`). Don't add `StyleBoxFlat` overrides; use theme types, icons
+  from `scripts/ui/ui_art.gd`, and `ui_frame.gd` to frame a column without
+  reparenting it. Regenerate art with `scripts/tools/generate_ui_art.gd` (see
+  `assets/ui/README.md`).
 - Bottom-corner HUD controls should follow `shop_menu.gd` and derive placement from the
   configured viewport dimensions. Control-local viewport sizing can place controls
   off-screen.

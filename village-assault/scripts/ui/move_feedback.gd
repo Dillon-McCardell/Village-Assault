@@ -26,6 +26,9 @@ const CROSS := [
 	"##.....##",
 ]
 const SPARK_DIRECTIONS := [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]
+## The shield's art spans rows -8..8; lifting it 9 art pixels puts the bottom
+## edge of its tip exactly on the node's position, the clicked point.
+const TIP_LIFT := 9.0
 
 var accepted := false
 var _elapsed := 0.0
@@ -34,8 +37,9 @@ func _ready() -> void:
 	hide()
 	set_process(false)
 
-func play(center: Vector2, success: bool) -> void:
-	global_position = center
+## Plays the marker with the shield's bottom tip on `point`.
+func play(point: Vector2, success: bool) -> void:
+	global_position = point
 	accepted = success
 	_elapsed = 0.0
 	modulate.a = 1.0
@@ -53,11 +57,11 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	# Keep whole screen pixels at each zoom and keep the shield centered on the tile.
+	# Keep whole screen pixels at each zoom, with the shield's tip on the click.
 	var canvas_scale := get_canvas_transform().get_scale()
 	var pixel_size := clampf(roundf(canvas_scale.x), 2.0, 3.0)
 	var hop := 2.0 if _elapsed < 0.06 else (1.0 if _elapsed < 0.13 else 0.0)
-	draw_set_transform(Vector2(0, -hop * pixel_size / canvas_scale.y), 0.0,
+	draw_set_transform(Vector2(0, -(hop + TIP_LIFT) * pixel_size / canvas_scale.y), 0.0,
 		Vector2.ONE * pixel_size / canvas_scale)
 	var enamel := Color("397557") if accepted else Color("ab3841")
 	var shadow := enamel.darkened(0.34)

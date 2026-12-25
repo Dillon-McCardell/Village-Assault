@@ -35,3 +35,11 @@ TestHarness="*res://scripts/testing/test_harness.gd"
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/gdUnit4/plugin.cfg")
+
+[gui]
+
+theme/custom="res://assets/ui/ui_theme.tres"
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0

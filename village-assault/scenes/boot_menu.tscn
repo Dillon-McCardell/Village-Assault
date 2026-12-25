@@ -15,7 +15,7 @@ offset_top = 16.0
 offset_right = 300.0
 offset_bottom = 40.0
 
-[node name="MainPanel" type="PanelContainer" parent="."]
+[node name="MainPanel" type="Control" parent="."]
 anchor_right = 1.0
 anchor_bottom = 1.0
 
@@ -42,7 +42,7 @@ text = "Join"
 [node name="SettingsButton" type="Button" parent="MainPanel/MainVBox"]
 text = "Settings"
 
-[node name="HostPanel" type="PanelContainer" parent="."]
+[node name="HostPanel" type="Control" parent="."]
 anchor_right = 1.0
 anchor_bottom = 1.0
 visible = false
@@ -85,7 +85,7 @@ text = "Start Hosting"
 [node name="HostBackButton" type="Button" parent="HostPanel/HostVBox"]
 text = "Back"
 
-[node name="JoinPanel" type="PanelContainer" parent="."]
+[node name="JoinPanel" type="Control" parent="."]
 anchor_right = 1.0
 anchor_bottom = 1.0
 visible = false
@@ -114,7 +114,7 @@ text = "Connect"
 [node name="JoinBackButton" type="Button" parent="JoinPanel/JoinVBox"]
 text = "Back"
 
-[node name="SettingsPanel" type="PanelContainer" parent="."]
+[node name="SettingsPanel" type="Control" parent="."]
 anchor_right = 1.0
 anchor_bottom = 1.0
 visible = false

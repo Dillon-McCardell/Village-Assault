@@ -156,3 +156,17 @@ func test_settings_form_has_a_fullscreen_checkbox_that_tracks_the_setting() -> v
 	assert_bool(box.button_pressed).is_true()
 	UserSettings.set_fullscreen_enabled(was, false)
 	menu.free()
+
+func test_debug_details_stay_clear_of_the_action_bar() -> void:
+	var game := _start_game()
+	GameState._receive_player_state(GameState.Team.LEFT, 100)
+	UserSettings.set_debug_overlay_enabled(true, false)
+	await get_tree().process_frame
+	var info: Rect2 = game.debug_info_label.get_global_rect()
+	var toolbar: Rect2 = game.troop_command_ui._toolbar.get_global_rect()
+	# The details stack one per line in the left margin instead of one long row.
+	assert_int(game.debug_info_label.text.count("\n")).is_greater_equal(2)
+	assert_bool(info.intersects(toolbar)).override_failure_message(
+		"debug details %s overlap the action bar %s" % [info, toolbar]
+	).is_false()
+	game.free()

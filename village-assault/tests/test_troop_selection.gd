@@ -169,8 +169,11 @@ func test_type_filter_preserves_cohort_and_commands_only_active_subset() -> void
 	assert_int(grunt.current_order).is_equal(TacticalOrder.DEFEND)
 	assert_int(ranger.current_order).is_equal(TacticalOrder.ADVANCE)
 	assert_bool(game.troop_command_ui.get_toolbar().visible).is_true()
-	assert_str(game.troop_command_ui.get_type_button("troop_ranger").text).is_equal("Ran 1")
-	assert_str(game.troop_command_ui.get_type_button("troop_grunt").text).is_equal("Gru 0/1")
+	# Type filters show the troop icon plus a count; the name lives in the tooltip.
+	assert_str(game.troop_command_ui.get_type_button("troop_ranger").text).is_equal("1")
+	assert_str(game.troop_command_ui.get_type_button("troop_grunt").text).is_equal("0/1")
+	assert_str(game.troop_command_ui.get_type_button("troop_grunt").tooltip_text).contains("Grunt")
+	assert_object(game.troop_command_ui.get_type_button("troop_grunt").icon).is_not_null()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -411,5 +414,26 @@ func test_camera_drag_does_not_show_move_feedback() -> void:
 	game._input(motion)
 	game._input(_mouse_button(motion.position, MOUSE_BUTTON_RIGHT, false))
 	assert_bool(game.move_feedback.visible).is_false()
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_move_marker_tip_lands_on_the_exact_click_point() -> void:
+	var game := _start_host_game()
+	var territory: TerritoryManager = game.territory_manager
+	_spawn_troop(game, "troop_grunt", 1, 12)
+	game.select_troops_by_ids([1])
+	# Click off-center inside a surface air tile, not at its center.
+	var tile := Vector2i(16, territory.get_surface_tile_y_at_x(16.0 * territory.tile_size) - 1)
+	var click := Vector2(tile * territory.tile_size) + Vector2(3.0, 12.5)
+	game.issue_troop_order_for_units([1], game.TacticalOrder.MOVE, click)
+	assert_bool(game.move_feedback.visible).is_true()
+	assert_vector(game.move_feedback.global_position).is_equal(click)
+	# Once the landing hop settles, the shield's bottom edge sits at the node.
+	game.move_feedback._process(0.2)
+	var canvas_scale: Vector2 = game.move_feedback.get_canvas_transform().get_scale()
+	var pixel_size := clampf(roundf(canvas_scale.x), 2.0, 3.0)
+	var lowest_row: int = game.move_feedback.SHIELD_ROW_WIDTHS.size() - 1 - 8
+	var bottom_edge: float = (lowest_row + 1 - game.move_feedback.TIP_LIFT) * pixel_size / canvas_scale.y
+	assert_float(bottom_edge).is_equal_approx(0.0, 0.0001)
 	_clear_node(game)
 	_reset_runtime_state()

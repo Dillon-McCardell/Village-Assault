@@ -1,5 +1,8 @@
 extends Control
 
+const MENU_BACKDROP: GDScript = preload("res://scripts/ui/menu_backdrop.gd")
+const UI_FRAME: GDScript = preload("res://scripts/ui/ui_frame.gd")
+
 @onready var status_label: Label = $VBox/StatusLabel
 @onready var player_label: Label = $VBox/PlayerLabel
 @onready var start_button: Button = $VBox/StartButton
@@ -29,6 +32,12 @@ func _get_connected_peer_count() -> int:
 	return multiplayer.get_peers().size()
 
 func _ready() -> void:
+	var backdrop := MENU_BACKDROP.new() as Control
+	backdrop.name = "Backdrop"
+	add_child(backdrop)
+	move_child(backdrop, 0)
+	UI_FRAME.frame_behind($VBox)
+	($VBox/Title as Label).add_theme_font_size_override("font_size", 40)
 	# Register current scene for reconnect routing
 	GameState.set_current_scene("lobby")
 
