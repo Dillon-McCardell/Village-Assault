@@ -1,0 +1,370 @@
+-- Draws the first version of grunt_lvl1.aseprite: every part is a text grid, one
+-- character per pixel, and every frame places those parts. After that the
+-- .aseprite file is the source of truth, so this refuses to replace it (and any
+-- hand edits) unless run with --script-param force=1.
+-- Run: aseprite -b --script-param out=FILE.aseprite --script tools/art/draw_grunt.lua
+local out = app.params.out
+if app.fs.isFile(out) and app.params.force ~= "1" then
+  error(out .. " exists. Pass --script-param force=1 to redraw it and lose hand edits.")
+end
+
+-- Shared with the Village Hall and terrain. T, M and t are the team colors that
+-- export_troop.lua swaps for the red team.
+local COLORS = {
+  { "K", "241f31" }, { "W", "f8fbff" }, { "L", "c9d2de" }, { "S", "929db0" }, { "D", "5b6478" },
+  { "F", "f7cfa3" }, { "P", "ef8f7c" }, { "O", "c4682f" }, { "B", "62382c" }, { "b", "a5663e" },
+  { "G", "ffba49" }, { "g", "b8752a" }, { "T", "57caff" }, { "M", "3b8fd6" }, { "t", "28569b" },
+}
+local INDEX = {}
+for i, c in ipairs(COLORS) do INDEX[c[1]] = i end
+local SIZE, GROUND = 32, 31 -- the outline's lowest row
+
+local PARTS = {
+  boot = { 0, 29, { ".bb", "BBB" } },
+  leg = { 0, 26, { ".bb", ".bb", ".bb", ".bb", "BBB" } }, -- dangling
+  boot_up = { 0, 28, { "BB.", "BBb", "BB." } },
+  tunic = { 11, 25, {
+    ".TTTTTTTM.",
+    ".TTTTTTTMt",
+    "TTTGGTTTMt",
+    "TTTGGTTTMt",
+    "MTMTMTMTtt" } },
+  face = { 11, 21, {
+    "OFFFFFFFFF",
+    "OFWKFFFFWK",
+    "OFWKFFFFWK",
+    ".PFFKWKFP." } },
+  face_shut = { 11, 21, {
+    "OFFFFFFFFF",
+    "OFFFFFFFFF",
+    "OFKKFFFFKK",
+    ".PFFKWKFP." } },
+  face_shock = { 11, 19, {
+    "OOOOOOOOOO",
+    "OOFFFFFFFO",
+    "OWWWFFFWWW",
+    "OWKWFFFWKW",
+    "OWWWFFFWWW",
+    ".PFFKKKFP." } },
+  face_pain = { 11, 21, {
+    "OFFFFFFFFF",
+    "OKFFFFFFFK",
+    "OFKFFFFFKF",
+    "OKPFKWKPFK" } },
+  face_daze = { 11, 21, {
+    "OFFFFFFFFF",
+    "OFKWFFFFKW",
+    "OFWKFFFFWK",
+    ".PFFKWKFP." } },
+  -- Climbing needs both hands, so the knife goes between his teeth.
+  knife_teeth = { 12, 24, { "bbGWLLLS" } },
+  -- One tucked ball, turned a quarter at a time so it stays pixel perfect.
+  ball = { 9, 17, {
+    ".....LLLLS....",
+    "...LLWWLGGSS..",
+    "..LLWWLLGGSSS.",
+    "..LLWLLGGSSSS.",
+    ".TgLLLLGGSSSg.",
+    ".TTgGGGGGGGGg.",
+    "TTTTOFWKFFWKO.",
+    "TTTTOFWKFFWKFP",
+    "TTTTTFFKWKFFbb",
+    "MTGGTTSSSLLbbB",
+    ".MGGTTMSDLLbBB",
+    ".MMTTTMMtbbBB.",
+    "..tMMTTTtBBB..",
+    "....tttttt...." } },
+  star = { 0, 0, { ".G.", "GWG", ".G." } },
+  helmet = { 10, 17, {
+    "....LLSS....",
+    "..LLLGGSSS..",
+    ".LWWLGGSSSS.",
+    ".LWLLGGSSSD.",
+    "gGGGGGGGGGGg",
+    ".....SS.....",
+    ".....SS....." } },
+  helmet_down = { 10, 17, { -- resting on the ground
+    "....LLSS....",
+    "..LLLGGSSS..",
+    ".LWWLGGSSSS.",
+    ".LWLLGGSSSD.",
+    "gGGGGGGGGGGg" } },
+  hand = { 8, 25, { "..MM", ".SMt", "LSS.", "LSD." } },
+  hand_up = { 7, 20, { "LS..", "LSS.", ".SM.", "..MM", "..Mt", "...M" } },
+  hand_out = { 6, 24, { "LS...", "LSSMM", ".SDMt" } },
+  knife_up = { 22, 18, { "...W.", "..WL.", "..WL.", ".gGGg", ".LLS.", ".LSSD", "MLSD.", "Mt..." } },
+  knife_forward = { 20, 23, { "....g....", "MMLLGWWWW", "MtLSGLLL.", "..SDg...." } },
+  knife_low = { 20, 24, { "MM....", "MLLg..", "tLSGW.", "..GLWL", ".g..LW" } },
+  knife_back = { 18, 12, {
+    "W.....", "LW....", ".LW.g.", "..LG..", "..gLLS", "...LSD", "...MM.", "...MM.", "...Mt.", "...Mt.", "...Mt.", "...Mt.", "...Mt." } },
+  knife_flat = { 21, 28, { "...g...", "bbbGWWW", "...gLL." } },
+}
+local function turned(rows)
+  local out = {}
+  for y = 1, #rows do
+    local line = {}
+    for x = 1, #rows do line[x] = rows[#rows + 1 - x]:sub(y, y) end
+    out[y] = table.concat(line)
+  end
+  return out
+end
+for quarter = 1, 3 do
+  local before = quarter == 1 and "ball" or "ball_" .. (quarter - 1)
+  PARTS["ball_" .. quarter] = { 9, 17, turned(PARTS[before][3]) }
+end
+-- The rim sits right on the face and the hem on the boots, with no line between.
+local OPEN_BELOW = { helmet = true, tunic = true }
+local LAYERS = { "far boot", "near boot", "off hand", "tunic", "face", "helmet", "knife", "near hand", "ball", "star" }
+
+-- Frame helpers. Each entry is { part, dx, dy, lean }: lean slides the top row
+-- sideways and lower rows proportionally less, which tilts without blurring.
+local function pose(p)
+  local bx, by, bl = p.x or 0, p.y or 0, p.lean or 0
+  local hx, hy, hl = bx + (p.hx or 0), by + (p.hy or 0), p.hl or 0
+  return {
+    ms = p.ms,
+    ["far boot"] = p.no_boots and nil or { p.boot or "boot", 17 + (p.fx or 0), -(p.fy or 0) },
+    ["near boot"] = p.no_boots and nil or { p.boot or "boot", 12 + (p.nx or 0), -(p.ny or 0) },
+    ["off hand"] = p.off ~= false and { p.off or "hand", bx + (p.ox or 0), by + (p.oy or 0) } or nil,
+    tunic = p.tunic ~= false and { "tunic", bx, by, bl } or nil,
+    face = p.face ~= false and { p.face or "face", bx + (p.facex or bl), by + (p.facey or 0) } or nil,
+    helmet = p.helmet ~= false and { p.helmet or "helmet", hx, hy, hl } or nil,
+    at = p.at,
+    ball = p.ball and { p.ball, 0, 0 } or nil,
+    ["near hand"] = p.near and { p.near, bx + (p.rx or 0), p.ry or 0 } or nil,
+    star = p.star and { "star", p.star[1], p.star[2] } or nil,
+    knife = p.knife ~= false and { p.knife or "knife_up", bx + (p.kx or 0), (p.knife == "knife_flat" and 0 or by) + (p.ky or 0) } or nil,
+  }
+end
+
+-- Walk: 16 frames of 62.5 ms cover 32 px, two full strides, at the Grunt's
+-- 32 px/s. A planted boot slides back exactly 2 px per frame, so it never skates.
+-- The helmet sways over both strides, always about to take the Grunt with it.
+local STRIDE = { { 3, 0 }, { 1, 0 }, { -1, 0 }, { -3, 0 }, { -3, 1 }, { -1, 2 }, { 1, 2 }, { 3, 1 } }
+local SWAY = { 0, 1, 1, 2, 2, 2, 1, 1, 0, -1, -1, -2, -2, -2, -1, -1 }
+local DROP = { 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+local walk = {}
+for i = 1, 16 do
+  local near, far = STRIDE[(i - 1) % 8 + 1], STRIDE[(i + 3) % 8 + 1]
+  local s = SWAY[i]
+  local lean = s >= 2 and 1 or (s <= -2 and -1 or 0)
+  walk[i] = pose{ ms = 62.5,
+    y = ((i - 1) % 4 == 1 or (i - 1) % 4 == 2) and -1 or 0, lean = lean,
+    nx = near[1] + 2, ny = near[2], fx = far[1] - 2, fy = far[2],
+    hx = s, hy = DROP[i], hl = lean,
+    off = (s >= 2 or s <= -2) and "hand_out" or "hand", ox = 0, oy = s == 1 and -1 or 0,
+    ky = s <= -1 and -1 or (s >= 2 and 1 or 0) }
+end
+
+-- Steps between blocks. `at` is where the feet are drawn, in pixels from the block
+-- he leaves (x forward, y down). The game shows these by distance covered, so they
+-- always fit the 16 px step. Nothing may overlap the block: while climbing that is
+-- x >= 24 below its top edge, and after a roll x < 8.
+-- An arm from the shoulder to a fist, for hands that stay put while he moves.
+-- Below row `top` they stay left of `wall`, bending over the ledge at the elbow.
+local function arm(name, sx, sy, hx, hy, far, wall, top)
+  local grid = {}
+  local function put(x, y, ch)
+    grid[y] = grid[y] or {}
+    grid[y][x] = ch
+  end
+  local steps = math.max(math.abs(hx - sx), math.abs(hy - sy), 1)
+  for i = 0, steps do
+    local x, y = math.floor(sx + (hx - sx) * i / steps + 0.5), math.floor(sy + (hy - sy) * i / steps + 0.5)
+    if wall and y >= top - 1 then x = math.min(x, wall - 3) end
+    put(x, y, far and "t" or "M"); put(x + 1, y, "t")
+  end
+  local fist = far and { "SS", "SD" } or { "LLS", "LSD" }
+  for r, row in ipairs(fist) do for c = 1, #row do put(hx + c - 1, hy + r - 2, row:sub(c, c)) end end
+  local rows = {}
+  for y = 1, SIZE do
+    local line = {}
+    for x = 1, SIZE do line[x] = grid[y - 1] and grid[y - 1][x - 1] or "." end
+    rows[y] = table.concat(line)
+  end
+  PARTS[name] = { 0, 0, rows }
+  OPEN_BELOW[name] = true -- a fist rests right on the ledge
+end
+local climb_count = 0
+-- hands: how far past the ledge's corner his fists hold on, or nil for none.
+-- They are placed from `at`, so they never slip as the body rises.
+local function climb(p)
+  climb_count = climb_count + 1
+  p.knife, p.off = p.knife or "knife_teeth", p.off or false
+  local frame = pose(p)
+  if p.hands then
+    local bx, by = p.x or 0, p.y or 0
+    local corner, top = 24 - p.at[1], 32 - 16 - p.at[2]
+    local near, far = "near arm " .. climb_count, "far arm " .. climb_count
+    arm(near, 19 + bx, 26 + by, corner + p.hands, top - 1, false, corner, top)
+    arm(far, 17 + bx, 24 + by, corner + p.hands + 4, top - 1, true, corner, top)
+    frame["near hand"] = { near, 0, 0 }
+    frame["off hand"] = { far, 0, 0 }
+  elseif p.reach then
+    local near, far = "near arm " .. climb_count, "far arm " .. climb_count
+    arm(near, 19, 25 + (p.y or 0), 21, p.reach, false)
+    arm(far, 12, 25 + (p.y or 0), 10, p.reach + 1, false)
+    frame["near hand"] = { near, 0, 0 }
+    frame["off hand"] = { far, 0, 0 }
+  end
+  if p.near_leg then frame["near boot"] = p.near_leg end
+  if p.far_leg then frame["far boot"] = p.far_leg end
+  return frame
+end
+local function ball(turn, x, y)
+  return pose{ ms = 60, at = { x, y }, ball = turn == 0 and "ball" or "ball_" .. turn,
+    no_boots = true, off = false, tunic = false, face = false, helmet = false, knife = false }
+end
+local daze = {}
+for i = 1, 6 do
+  local frame = {}
+  for k, v in pairs(walk[i]) do frame[k] = v end
+  frame.face = { "face_daze", frame.face[2], frame.face[3] }
+  frame["off hand"] = { "hand", 1, 0 }
+  frame.star = { "star", ({ 8, 12, 17, 21, 17, 12 })[i], ({ 13, 11, 12, 13, 11, 12 })[i] }
+  daze[i] = frame
+end
+
+local ANIMATIONS = {
+  { "idle", { -- the helmet slides over his eyes and he shoves it back up
+    pose{ ms = 420 },
+    pose{ ms = 320, hy = 1, ky = 1 },
+    pose{ ms = 380 },
+    pose{ ms = 110, face = "face_shut" },
+    pose{ ms = 320 },
+    pose{ ms = 240, hy = 1, hx = 1, ky = 1 },
+    pose{ ms = 420, hy = 2, hx = 1, ky = 1 },
+    pose{ ms = 160, hy = 2, hx = 1, off = "hand_up" },
+    pose{ ms = 160, hy = -1, hx = -1, hl = -1, off = "hand_up", oy = -2, ky = -1 },
+    pose{ ms = 220, off = "hand", hl = 0 },
+  } },
+  { "walk", walk },
+  -- Starts on the hit: damage lands the instant this plays, and the wind-up at
+  -- the end leads into the next hit one attack interval (1 s) later.
+  { "attack", {
+    pose{ ms = 100, x = 1, lean = 1, nx = -2, fx = 3, hx = 1, hy = 1, hl = 1, knife = "knife_forward", kx = 1, off = "hand_out" },
+    pose{ ms = 110, x = 1, lean = 1, nx = -2, fx = 3, hx = 1, hy = 2, hl = 1, knife = "knife_low", kx = 1, off = "hand_out", oy = -1 },
+    pose{ ms = 130, x = 1, lean = 1, nx = -1, fx = 3, hx = 1, hy = 2, hl = 1, knife = "knife_low", kx = 1, off = "hand_out" },
+    pose{ ms = 120, nx = 0, fx = 1, hx = 1, hy = 2, knife = "knife_low", off = "hand" },
+    pose{ ms = 120, hx = 0, hy = 2, knife = "knife_up", ky = 1, off = "hand_up" },
+    pose{ ms = 120, hx = -1, hy = -1, hl = -1, knife = "knife_up", off = "hand_up", oy = -2 },
+    pose{ ms = 140, x = -1, lean = -1, hx = -1, hl = -1, knife = "knife_back", off = "hand" },
+    pose{ ms = 160, x = -1, lean = -1, y = -1, hx = -1, hl = -1, knife = "knife_back", ky = -1, off = "hand_out" },
+  } },
+  -- He folds up under the helmet until only it and his boots are left.
+  { "death", {
+    pose{ ms = 90, x = -1, lean = -1, hx = -1, hl = -1, face = "face_shut", off = "hand_out", ky = -1 },
+    pose{ ms = 90, x = 0, hx = 1, hy = 2, face = "face_shut", off = "hand_out", knife = "knife_low" },
+    pose{ ms = 80, y = 2, hx = 0, hy = 3, face = false, knife = "knife_flat", kx = 1 },
+    pose{ ms = 70, y = 4, hx = 0, hy = 3, face = false, off = false, knife = "knife_flat", kx = 2, nx = -3, fx = 3 },
+    pose{ ms = 90, tunic = false, face = false, off = false, helmet = "helmet_down", hy = 9, hx = 1, hl = 1, knife = "knife_flat", kx = 2, boot = "boot_up", nx = -4, fx = 4 },
+    pose{ ms = 90, tunic = false, face = false, off = false, helmet = "helmet_down", hy = 9, hx = -1, hl = -1, knife = "knife_flat", kx = 2, boot = "boot_up", nx = -4, fx = 4 },
+    pose{ ms = 90, tunic = false, face = false, off = false, helmet = "helmet_down", hy = 9, hl = 1, knife = "knife_flat", kx = 2, boot = "boot_up", nx = -4, fx = 4 },
+    pose{ ms = 400, tunic = false, face = false, off = false, helmet = "helmet_down", hy = 9, knife = "knife_flat", kx = 2, boot = "boot_up", nx = -4, fx = 4 },
+  } },
+  -- Short on purpose: the helmet pops up in surprise, he winces, then recovers.
+  -- The game adds the knockback.
+  { "hurt", {
+    pose{ ms = 80, x = -1, lean = -1, nx = -1, fx = 2, face = "face_shock", hx = -1, hy = -3, hl = -1, off = "hand_out", oy = -2, ky = -2, star = { 23, 10 } },
+    pose{ ms = 110, x = -1, lean = -1, nx = -1, fx = 1, face = "face_pain", hx = -1, hl = -1, off = "hand_out", ky = 1, star = { 6, 12 } },
+    pose{ ms = 80, face = "face_pain", hx = 0, hy = 1, ky = 1 },
+  } },
+  { "climb", {
+    -- Size it up, crouch deep, and spring.
+    climb{ ms = 70, at = { -4, 0 }, hx = -1, hl = -1, off = "hand", ky = 0 },
+    climb{ ms = 80, at = { -4, 0 }, y = 3, hy = 0, face = "face_pain", off = "hand_out", nx = -1, fx = 0 },
+    climb{ ms = 40, at = { -2, -4 }, y = -1, face = "face_shock", hy = -1, reach = 13, near_leg = { "leg", 12, 0 }, far_leg = { "leg", 17, 0 } },
+    -- Catch the ledge, drop to arm's length, and kick for a foothold.
+    climb{ ms = 60, at = { 0, -6 }, face = "face_shock", hy = -2, hands = -1, nx = -2, fx = -2, fy = 1 },
+    climb{ ms = 80, at = { 0, -3 }, y = -1, face = "face_pain", hy = 1, hands = -1, near_leg = { "leg", 12, 0 }, far_leg = { "leg", 16, 0 } },
+    climb{ ms = 60, at = { 0, -4 }, y = -1, face = "face_pain", hands = -1, near_leg = { "leg", 9, -1 }, far_leg = { "leg", 18, -2 } },
+    climb{ ms = 60, at = { 0, -5 }, y = -1, face = "face_pain", hy = 1, hands = -1, near_leg = { "leg", 14, -2 }, far_leg = { "leg", 13, -1 } },
+    -- Heave: chin over, chest over, then a leg.
+    climb{ ms = 60, at = { 0, -8 }, face = "face_pain", hx = 1, hands = -1, nx = -1, fx = 0, fy = 2 },
+    climb{ ms = 60, at = { 0, -11 }, lean = 1, face = "face_pain", hx = 1, hy = 1, hl = 1, hands = -1, nx = -2, fx = 0, fy = 2 },
+    climb{ ms = 70, at = { 1, -14 }, lean = 1, face = "face_pain", hx = 2, hy = 1, hl = 1, hands = 0, nx = -4, ny = 1, far_leg = { "boot", 20, -3 } },
+    -- Flop onto the top, find his knees, and stagger up.
+    climb{ ms = 80, at = { 6, -16 }, y = 3, lean = 1, face = "face_shut", hx = 3, hy = 1, hl = 1, off = false, nx = -5, fx = -2 },
+    climb{ ms = 60, at = { 10, -16 }, y = 2, lean = 1, face = "face_shut", hx = 2, hy = 2, hl = 1, off = "hand", ox = 1, nx = -3, fx = 1 },
+    climb{ ms = 60, at = { 12, -16 }, face = "face_daze", hx = -1, hl = -1, off = "hand_out", nx = -1, fx = 1 },
+  } },
+  { "roll", {
+    pose{ ms = 60, at = { 3, 0 }, x = 1, lean = 1, face = "face_shock", hx = 3, hy = -1, hl = 1, off = "hand_out", oy = -2, nx = -2, ny = 1, fx = 2 },
+    ball(0, 8, 0), ball(1, 12, 1), ball(2, 15, 4), ball(3, 16, 10), ball(0, 16, 16),
+    pose{ ms = 60, at = { 16, 16 }, y = 3, face = false, hy = 1, hx = 1, off = false, knife = "knife_low", ky = -3, nx = -1, fx = 3, star = { 12, 12 } },
+    pose{ ms = 60, at = { 16, 16 }, y = 2, face = "face_daze", hx = 1, hy = 1, off = "hand", ox = 1, knife = "knife_low", ky = -2, fx = 2, star = { 19, 10 } },
+    pose{ ms = 60, at = { 16, 16 }, y = 1, face = "face_daze", lean = 1, hx = 2, hl = 1, off = "hand", ox = 1, star = { 21, 11 } },
+    pose{ ms = 60, at = { 16, 16 }, face = "face_daze", hx = 1, off = "hand", ox = 1, star = { 14, 11 } },
+  } },
+  { "daze", daze }, -- the first steps after a roll
+}
+
+local function draw_part(spec, placed)
+  local name, dx, dy, lean = placed[1], placed[2] or 0, placed[3] or 0, placed[4] or 0
+  local px, py, rows = table.unpack(PARTS[name])
+  local img = Image(spec)
+  local function inside(x, y) return x >= 0 and x < SIZE and y >= 0 and y < GROUND end
+  for r, row in ipairs(rows) do
+    local slide = lean * (#rows - r) / math.max(1, #rows - 1)
+    slide = slide >= 0 and math.floor(slide + 0.5) or -math.floor(-slide + 0.5)
+    for c = 1, #row do
+      local ch = row:sub(c, c)
+      local x, y = px + dx + c - 1 + slide, py + dy + r - 1
+      if ch ~= "." and inside(x, y) then img:drawPixel(x, y, INDEX[ch]) end
+    end
+  end
+  local lined = img:clone()
+  for y = 0, SIZE - 1 do for x = 0, SIZE - 1 do
+    if img:getPixel(x, y) == 0 then
+      local function solid(nx, ny) return nx >= 0 and ny >= 0 and nx < SIZE and ny < SIZE and img:getPixel(nx, ny) ~= 0 end
+      if solid(x - 1, y) or solid(x + 1, y) or solid(x, y + 1) or (solid(x, y - 1) and not OPEN_BELOW[name]) then
+        lined:drawPixel(x, y, INDEX.K)
+      end
+    end
+  end end
+  -- The buck tooth hangs over his chin.
+  if name:sub(1, 4) == "face" then lined:drawPixel(px + dx + 5, py + dy + #rows, INDEX.W) end
+  return lined
+end
+
+local spr = Sprite(SIZE, SIZE, ColorMode.INDEXED)
+local pal = Palette(#COLORS + 1)
+pal:setColor(0, Color{ r = 0, g = 0, b = 0, a = 0 })
+for i, c in ipairs(COLORS) do
+  local h = c[2]
+  pal:setColor(i, Color{ r = tonumber(h:sub(1, 2), 16), g = tonumber(h:sub(3, 4), 16), b = tonumber(h:sub(5, 6), 16) })
+end
+spr:setPalette(pal)
+local layers = {}
+for i, name in ipairs(LAYERS) do
+  layers[name] = i == 1 and spr.layers[1] or spr:newLayer()
+  layers[name].name = name
+end
+local n, ranges = 0, {}
+for _, animation in ipairs(ANIMATIONS) do
+  local first = n + 1
+  for _, frame in ipairs(animation[2]) do
+    n = n + 1
+    if n > 1 then spr:newEmptyFrame(n) end
+    spr.frames[n].duration = frame.ms / 1000
+    for _, name in ipairs(LAYERS) do
+      if frame[name] then spr:newCel(layers[name], n, draw_part(spr.spec, frame[name]), Point(0, 0)) end
+    end
+  end
+  local places = {}
+  for _, frame in ipairs(animation[2]) do
+    if frame.at then places[#places + 1] = frame.at[1] .. "," .. frame.at[2] end
+  end
+  ranges[#ranges + 1] = { animation[1], first, n, table.concat(places, " ") }
+end
+-- Tags come last: one that ends on the final frame grows as frames are added.
+-- A step's `at` positions are kept in the tag's user data, one "x,y" per frame.
+for _, range in ipairs(ranges) do
+  local tag = spr:newTag(range[2], range[3])
+  tag.name, tag.data = range[1], range[4]
+end
+local slice = spr:newSlice(Rectangle(8, 16, 16, 16))
+slice.name = "body"
+slice.pivot = Point(8, 16)
+spr:saveAs(out)
+print("drew " .. n .. " frames")

@@ -212,6 +212,17 @@ def verify_automation_states(
     if automation.get("type") == "army_benchmark":
         verify_army_benchmark_states(states, automation)
         return
+    if automation.get("type") == "troop_animation":
+        needed = {"death"} | {
+            f"{name}_{side}"
+            for name in ("walk", "climb", "roll", "attack", "hurt")
+            for side in ("left", "right")
+        }
+        for role, state in states.items():
+            missing = needed - set(state.get("animations", []))
+            if missing:
+                raise SessionError(f"{role} never showed {sorted(missing)}")
+        return
     if automation.get("type") == "hall_assault":
         if set(states) != {"host", "client"} or not all(
             state.get("hall_health") == automation["expected_health"] for state in states.values()

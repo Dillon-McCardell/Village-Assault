@@ -1,0 +1,395 @@
+## Feature: troop-sprites
+## Animated troop art: the exported sheets stay crisp and aligned, and sprites
+## follow troop state without changing gameplay.
+extends GdUnitTestSuite
+
+const GAME := preload("res://scenes/game.tscn")
+const Order = preload("res://scripts/test_unit.gd").TacticalOrder
+const LEFT := GameState.Team.LEFT
+const RIGHT := GameState.Team.RIGHT
+const TICK := 1.0 / 60.0
+const SHEET_DIR := "res://assets/troops/"
+const MAX_COLORS := 24
+
+var game: Node
+var territory: TerritoryManager
+var _port := NetworkManager.DEFAULT_PORT + 760
+
+func before_test() -> void:
+	NetworkManager.shutdown()
+	GameState.reset_all()
+	assert_int(NetworkManager.host(_port)).is_equal(OK)
+	_port += 1
+	GameState.set_world_settings(64, 24, 33, false)
+	game = GAME.instantiate()
+	get_tree().root.add_child(game)
+	get_tree().current_scene = game
+	territory = game.territory_manager
+	var heights: Array[int] = []
+	heights.resize(64)
+	heights.fill(12)
+	territory.apply_test_terrain_layout(heights, [] as Array[Vector2i], [] as Array[Vector2i])
+
+func after_test() -> void:
+	game.free()
+	get_tree().current_scene = null
+	NetworkManager.shutdown()
+	GameState.reset_all()
+
+func _sheets() -> Array[TroopSheet]:
+	var sheets: Array[TroopSheet] = []
+	for file in DirAccess.get_files_at(SHEET_DIR):
+		if file.ends_with(".tres"):
+			sheets.append(load(SHEET_DIR + file))
+	return sheets
+
+func _grunt(team: int, tile_x: int, id: int, order: int = Order.DEFEND) -> Node2D:
+	game.spawn_unit(
+		territory.stand_tile_to_world_position(Vector2i(tile_x, 11)), team, "troop_grunt", id,
+		game.get_troop_spawn_payload("troop_grunt")
+	)
+	var grunt: Node2D = game.get_unit_by_id(id)
+	grunt.set_physics_process(false)
+	grunt.get_node("Sprite").set_process(false)
+	grunt.issue_tactical_order(order)
+	return grunt
+
+func _step(grunts: Array, seconds: float) -> void:
+	for _tick in range(roundi(seconds / TICK)):
+		for grunt in grunts:
+			if grunt.is_alive():
+				grunt._physics_process(TICK)
+				grunt.get_node("Sprite").advance(TICK)
+
+# --- Art ---
+
+func test_sheets_are_crisp_aligned_and_use_few_colors() -> void:
+	var sheets := _sheets()
+	assert_int(sheets.size()).is_greater(0)
+	for sheet in sheets:
+		var path := sheet.resource_path
+		var image := sheet.texture.get_image()
+		var frames := 0
+		for animation in sheet.animations:
+			frames += sheet.animations[animation]["durations"].size()
+		assert_vector(image.get_size()).override_failure_message("%s has uneven frames" % path).is_equal(
+			Vector2i(sheet.frame_size.x * frames, sheet.frame_size.y * 2)
+		)
+		var colors: Dictionary = {}
+		var soft_pixels := 0
+		for x in range(image.get_width()):
+			for y in range(image.get_height()):
+				var pixel := image.get_pixel(x, y)
+				if pixel.a == 0.0:
+					continue
+				soft_pixels += int(pixel.a < 1.0)
+				colors[pixel.to_html(false)] = true
+		assert_int(soft_pixels).override_failure_message("%s has soft pixels" % path).is_equal(0)
+		assert_int(colors.size()).override_failure_message("%s uses %d colors" % [path, colors.size()]).is_less_equal(MAX_COLORS)
+
+func test_feet_touch_the_ground_line_in_every_standing_frame() -> void:
+	for sheet in _sheets():
+		var image := sheet.texture.get_image()
+		for animation: String in ["idle", "walk", "attack", "death", "hurt", "daze"]:
+			var data: Dictionary = sheet.animations[animation]
+			for index in range(data["durations"].size()):
+				for team in [LEFT, RIGHT]:
+					var region := Rect2i(sheet.get_region(int(data["first"]) + index, team))
+					var used := image.get_region(region).get_used_rect()
+					assert_int(used.end.y).override_failure_message(
+						"%s %s frame %d floats or sinks" % [sheet.resource_path, animation, index]
+					).is_equal(sheet.foot.y)
+
+func test_teams_share_a_shape_but_not_colors() -> void:
+	for sheet in _sheets():
+		var image := sheet.texture.get_image()
+		var left := image.get_region(Rect2i(sheet.get_region(0, LEFT)))
+		var right := image.get_region(Rect2i(sheet.get_region(0, RIGHT)))
+		var recolored := 0
+		for x in range(left.get_width()):
+			for y in range(left.get_height()):
+				assert_float(left.get_pixel(x, y).a).is_equal(right.get_pixel(x, y).a)
+				recolored += int(left.get_pixel(x, y) != right.get_pixel(x, y))
+		assert_int(recolored).is_greater(20)
+
+func test_grunt_timing_matches_its_speed_and_attack_interval() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	var sheet: TroopSheet = grunt.get_node("Sprite").sheet
+	# The walk is drawn to cover 32 px per loop. Any other pace skates.
+	assert_float(sheet.get_length(&"walk") * grunt.speed).is_equal_approx(32.0, 0.5)
+	assert_float(sheet.get_length(&"attack")).is_equal_approx(grunt.attack_interval, 0.01)
+	assert_float(sheet.get_length(&"climb")).is_equal_approx(grunt.climb_sec, 0.01)
+	assert_float(sheet.get_length(&"roll")).is_equal_approx(grunt.drop_sec, 0.01)
+
+# --- Behavior ---
+
+func test_the_sprite_leaves_the_footprint_hitbox_and_click_target_alone() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	assert_bool(grunt.get_node("Body").visible).is_false()
+	assert_int(grunt._troop_occupancy_width_tiles).is_equal(1)
+	assert_int(grunt._troop_occupancy_height_tiles).is_equal(1)
+	assert_vector(grunt.get_hit_rect().size).is_equal(Vector2(16, 16))
+	assert_vector(grunt._selection_body_rect().size).is_equal(Vector2(16, 16))
+
+func test_animation_follows_standing_walking_and_stopping() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	_step([grunt], 0.2)
+	assert_str(sprite.animation).is_equal("idle")
+	grunt.issue_tactical_order(Order.ADVANCE)
+	_step([grunt], 0.2)
+	assert_str(sprite.animation).is_equal("walk")
+	assert_bool(sprite.flip_h).is_false()
+	grunt.issue_tactical_order(Order.MOVE, Vector2i(18, 11))
+	_step([grunt], 0.2)
+	assert_bool(sprite.flip_h).is_true()
+	_step([grunt], 3.0)
+	assert_str(sprite.animation).is_equal("idle")
+	# Back at its post, a troop looks toward the enemy side again.
+	assert_bool(sprite.flip_h).is_false()
+
+func test_the_strike_frame_shows_when_damage_lands() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	var enemy := _grunt(RIGHT, 20, 2)
+	enemy.position.x -= 6.0
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	var strike := int(sprite.sheet.animations["attack"]["first"])
+	sprite.advance(TICK)
+	for hit in range(3):
+		var health: int = enemy.current_health
+		while enemy.current_health == health:
+			_step([grunt], TICK)
+		assert_str(sprite.animation).is_equal("attack")
+		assert_int(sprite._shown_frame).is_equal(strike)
+		assert_bool(sprite.flip_h).is_true()
+	assert_int(grunt.attack_count).is_equal(3)
+	enemy.free()
+	game._invalidate_combat_cache()
+	_step([grunt], 0.5)
+	assert_str(sprite.animation).is_equal("idle")
+
+func test_a_troop_first_seen_mid_battle_does_not_replay_old_hits() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	grunt.attack_count = 7
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	sprite.advance(TICK)
+	assert_str(sprite.animation).is_equal("idle")
+
+# --- Stepping between blocks ---
+
+## Hills with single and consecutive steps, up and down.
+func _build_stairs() -> void:
+	var heights: Array[int] = []
+	heights.resize(64)
+	heights.fill(12)
+	for x in range(20, 40):
+		heights[x] = [11, 11, 11, 10, 9, 8, 8, 8, 8, 9, 10, 11, 11, 11, 11, 11, 11, 11, 11, 11][x - 20]
+	territory.apply_test_terrain_layout(heights, [] as Array[Vector2i], [] as Array[Vector2i])
+
+## Opaque sprite pixels drawn over solid ground right now.
+func _pixels_in_terrain(grunt: Node2D, image: Image) -> int:
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	var region := Rect2i(sprite.region_rect)
+	var corner: Vector2 = grunt.position + sprite.position + sprite.offset
+	var count := 0
+	for x in range(region.size.x):
+		var source_x := region.size.x - 1 - x if sprite.flip_h else x
+		for y in range(region.size.y):
+			if image.get_pixel(region.position.x + source_x, region.position.y + y).a > 0.0 \
+					and territory.has_ground_at_tile(territory.world_to_tile(corner + Vector2(x + 0.5, y + 0.5))):
+				count += 1
+	return count
+
+func test_steps_never_draw_through_terrain_and_take_the_time_they_should() -> void:
+	_build_stairs()
+	for team: int in [LEFT, RIGHT]:
+		var start := 17 if team == LEFT else 42
+		var grunt := _grunt(team, start, 10 + team, Order.ADVANCE)
+		var sprite: TroopSprite = grunt.get_node("Sprite")
+		var image: Image = sprite.sheet.texture.get_image()
+		var seen: Dictionary = {}
+		var worst := 0
+		var start_x := grunt.position.x
+		var goal_x := (42.5 if team == LEFT else 17.5) * 16.0
+		var ticks := 0
+		while absf(grunt.position.x - goal_x) > 0.6 and ticks < 2000:
+			ticks += 1
+			_step([grunt], TICK)
+			seen[String(sprite.animation)] = true
+			worst = maxi(worst, _pixels_in_terrain(grunt, image))
+		assert_int(worst).override_failure_message(
+			"team %d drew %d pixels inside terrain" % [team, worst]
+		).is_equal(0)
+		assert_array(seen.keys()).contains(["walk", "climb", "roll", "daze"])
+		# 25 tiles: 4 climbs, 4 drops and 17 level ones at full speed.
+		var level_tiles := absf(goal_x - start_x) / 16.0 - 8.0
+		var expected: float = level_tiles * 16.0 / grunt.speed + 4.0 * grunt.climb_sec + 4.0 * grunt.drop_sec
+		assert_float(ticks * TICK).is_equal_approx(expected, 0.1)
+		grunt.free()
+
+func test_a_climb_ends_on_the_block_and_a_roll_ends_below_it() -> void:
+	_build_stairs()
+	var grunt := _grunt(LEFT, 19, 1, Order.ADVANCE)
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	_step([grunt], grunt.climb_sec * 0.5)
+	assert_str(sprite.animation).is_equal("climb")
+	# Halfway through, he is still hanging on the wall he is climbing.
+	assert_float(grunt.position.x + sprite.position.x).is_equal_approx(19.5 * 16.0, 0.01)
+	# His health bar stays over his head rather than following the hidden slide.
+	assert_float(grunt.get_health_bar_root().position.x).is_equal(sprite.position.x)
+	_step([grunt], grunt.climb_sec * 0.5 + 4.0 * TICK)
+	assert_vector(sprite.position).is_equal_approx(Vector2.ZERO, Vector2(0.1, 0.1))
+	assert_float(grunt.get_health_bar_root().position.x).is_equal(0.0)
+
+func test_a_troop_that_stops_mid_step_to_fight_stands_on_solid_ground() -> void:
+	_build_stairs()
+	for seconds: float in [0.25, 0.65]:
+		var grunt := _grunt(LEFT, 19, 1, Order.ADVANCE)
+		var sprite: TroopSprite = grunt.get_node("Sprite")
+		_step([grunt], seconds)
+		var enemy := _grunt(RIGHT, 19, 2)
+		enemy.position = grunt.position + Vector2(-4, 0)
+		enemy.max_health = 1000
+		enemy.current_health = 1000
+		game._invalidate_combat_cache()
+		_step([grunt], 0.05)
+		assert_str(sprite.animation).is_equal("attack")
+		var feet: Vector2 = grunt.position + sprite.position
+		assert_float(fposmod(feet.y, 16.0)).is_equal_approx(0.0, 0.01)
+		assert_bool(territory.has_ground_at_tile(territory.world_to_tile(feet + Vector2(0, 1)))).is_true()
+		grunt.free()
+		enemy.free()
+
+func test_falling_straight_down_is_not_a_roll() -> void:
+	var grunt := _grunt(LEFT, 20, 1, Order.ADVANCE)
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	grunt.position.y -= 40.0
+	sprite.advance(TICK)
+	for tick in range(10):
+		grunt.position.y += 3.0
+		sprite.advance(TICK)
+		assert_str(sprite.animation).is_not_equal("roll")
+
+# --- Getting hit ---
+
+func test_a_hit_shows_a_short_recoil_away_from_the_attacker() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	var post := grunt.position
+	sprite.advance(TICK)
+	grunt.take_damage(1, -2.0)
+	sprite.advance(TICK)
+	assert_str(sprite.animation).is_equal("hurt")
+	assert_float(sprite.position.x).is_equal(-2.0)
+	_step([grunt], 0.35)
+	assert_str(sprite.animation).is_equal("idle")
+	assert_float(sprite.position.x).is_equal(0.0)
+	# The recoil is a picture. The troop itself never leaves its tile.
+	assert_vector(grunt.position).is_equal(post)
+
+func test_recoil_scales_with_the_attackers_knockback() -> void:
+	var victim := _grunt(LEFT, 20, 1)
+	var attacker := _grunt(RIGHT, 20, 2)
+	attacker.position.x += 6.0
+	attacker.knockback = 5.0
+	_step([attacker], TICK)
+	assert_float(victim.hit_push).is_equal(-5.0)
+	assert_int(victim.hit_count).is_equal(1)
+
+## Seconds between a grunt's attacks while it takes a hit every `hit_every` sec.
+func _attack_times(id: int, hit_every: float) -> Array[float]:
+	var grunt := _grunt(LEFT, 20, id)
+	var dummy := _grunt(RIGHT, 20, id + 1)
+	for troop in [grunt, dummy]:
+		troop.max_health = 100000
+		troop.current_health = 100000
+	grunt.get_node("Sprite").advance(TICK)
+	var times: Array[float] = []
+	var until_hit := hit_every
+	for tick in range(roundi(5.0 / TICK)):
+		var before: int = grunt.attack_count
+		_step([grunt], TICK)
+		if grunt.attack_count != before:
+			times.append(tick * TICK)
+			# However often it is hit, its own strike is always the frame shown.
+			assert_str(grunt.get_node("Sprite").animation).is_equal("attack")
+		until_hit -= TICK
+		if hit_every > 0.0 and until_hit <= 0.0:
+			until_hit = hit_every
+			grunt.take_damage(1, 2.0)
+	grunt.free()
+	dummy.free()
+	return times
+
+func test_being_hit_never_delays_a_troops_own_attacks() -> void:
+	var undisturbed := _attack_times(1, 0.0)
+	assert_int(undisturbed.size()).is_greater_equal(5)
+	for hit_every: float in [0.05, 0.3, 1.0]:
+		assert_array(_attack_times(3, hit_every)).is_equal(undisturbed)
+
+func test_a_hit_interrupts_the_swing_which_then_resumes_on_time() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	_grunt(RIGHT, 20, 2).max_health = 1000
+	game.get_unit_by_id(2).current_health = 1000
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	sprite.advance(TICK)
+	_step([grunt], TICK)
+	# Hit in the same instant: its own strike is seen first.
+	grunt.take_damage(1, 2.0)
+	_step([grunt], TICK)
+	assert_str(sprite.animation).is_equal("attack")
+	_step([grunt], 0.12)
+	assert_str(sprite.animation).is_equal("hurt")
+	_step([grunt], 0.3)
+	assert_str(sprite.animation).is_equal("attack")
+	assert_float(sprite.animation_time).is_between(0.4, 0.5)
+
+func test_a_swarmed_troop_is_not_stuck_in_its_hurt_pose() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	grunt.max_health = 100000
+	grunt.current_health = 100000
+	var sprite: TroopSprite = grunt.get_node("Sprite")
+	sprite.advance(TICK)
+	var hurt_ticks := 0
+	for tick in range(300):
+		grunt.take_damage(1, 2.0)
+		_step([grunt], TICK)
+		hurt_ticks += int(sprite.animation == &"hurt")
+	assert_int(hurt_ticks).is_between(60, 150)
+
+func test_death_leaves_a_picture_that_is_not_a_unit() -> void:
+	var grunt := _grunt(RIGHT, 20, 1)
+	var remains: TroopRemains = game.get_node("Remains")
+	var sheet: TroopSheet = grunt.get_node("Sprite").sheet
+	remains.set_process(false)
+	grunt.take_damage(1000)
+	assert_int(remains.get_count()).is_equal(1)
+	assert_int(remains._remains[0].facing).is_equal(-1)
+	await get_tree().process_frame
+	assert_int(game.units_root.get_child_count()).is_equal(0)
+	assert_object(game.find_enemy_in_range(LEFT, remains._remains[0].feet, 50.0)).is_null()
+	remains._process(sheet.get_length(&"death"))
+	assert_int(remains.get_count()).is_equal(1)
+	remains._process(remains.fade_sec + 0.01)
+	assert_int(remains.get_count()).is_equal(0)
+
+func test_remains_are_capped() -> void:
+	var remains: TroopRemains = game.get_node("Remains")
+	remains.set_process(false)
+	for i in range(remains.max_remains + 5):
+		remains._receive_death(0, LEFT, Vector2(i, 0), 1)
+	assert_int(remains.get_count()).is_equal(remains.max_remains)
+	remains._receive_death(99, LEFT, Vector2.ZERO, 1)
+	assert_float(remains._remains[-1].feet.x).is_equal(float(remains.max_remains + 4))
+
+func test_enemy_deaths_stay_hidden_in_fog() -> void:
+	GameState.fog_of_war_enabled = true
+	territory.set_fog_of_war_enabled(true)
+	var carved: Array[Vector2i] = [Vector2i(20, 15), Vector2i(21, 15)]
+	territory.apply_test_terrain_layout([] as Array[int], carved, [] as Array[Vector2i])
+	GameState.local_team = LEFT
+	territory.set_fog_local_team(LEFT)
+	var spot := territory.tile_to_world_center(Vector2i(20, 15))
+	assert_float(game.get_fog_alpha_at(spot, RIGHT)).is_equal(0.0)
+	assert_float(game.get_fog_alpha_at(spot, LEFT)).is_equal(1.0)
+	assert_float(game.get_fog_alpha_at(territory.tile_to_world_center(Vector2i(20, 11)), RIGHT)).is_equal(1.0)

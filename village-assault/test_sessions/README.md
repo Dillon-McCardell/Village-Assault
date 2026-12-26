@@ -123,6 +123,11 @@ the arrows it saw launch and land, and the runner requires identical logs. An op
 `expected_arrows` sets how many must land. `ranger_volley.json` uses this to check
 Ranger arrows, and with `--screenshot` it also captures the first arrow in flight.
 
+With `type: "troop_animation"`, provide two opposing troops that have sprites. They
+advance and fight, and each peer must show walking, climbing, rolling, attacking and
+getting hurt in both directions, and a death. Put a one-tile step in each path. `grunt_duel.json` uses this. With `--screenshot` it captures the first
+moment of each.
+
 With `type: "army_benchmark"`, the host spawns `per_side` troops for each team (a
 mix of Grunts, Brutes, Rangers and Scouts) on Advance. Each peer waits until it
 sees every troop, then `warmup_sec`, then records real frame times for

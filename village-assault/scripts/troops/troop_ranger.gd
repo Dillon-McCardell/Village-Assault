@@ -174,3 +174,4 @@ func _attack_target() -> void:
 		return
 	if arrows.fire(team, damage, _muzzle(), velocity, arrow_gravity):
 		_attack_cooldown = attack_interval
+		attack_count += 1

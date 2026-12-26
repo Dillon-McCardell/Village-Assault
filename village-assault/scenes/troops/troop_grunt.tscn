@@ -1,10 +1,14 @@
-[gd_scene load_steps=3 format=3 uid="uid://ozoub1a8yccj1"]
+[gd_scene load_steps=5 format=3 uid="uid://ozoub1a8yccj1"]
 
 [ext_resource type="Script" uid="uid://c8f3n1e0qp55u" path="res://scripts/troops/troop_grunt.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/troops/vision_component.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/troops/troop_sprite.gd" id="3"]
+[ext_resource type="Resource" path="res://assets/troops/grunt_lvl1.tres" id="4"]
 
 [node name="TroopGrunt" type="Node2D"]
 script = ExtResource("1")
+climb_sec = 0.84
+drop_sec = 0.6
 
 [node name="Synchronizer" type="MultiplayerSynchronizer" parent="."]
 
@@ -12,8 +16,13 @@ script = ExtResource("1")
 script = ExtResource("2")
 
 [node name="Body" type="Polygon2D" parent="."]
+visible = false
 color = Color(1, 0.7, 0.2, 1)
 polygon = PackedVector2Array(-8, -8, 8, -8, 8, 8, -8, 8)
+
+[node name="Sprite" type="Sprite2D" parent="."]
+script = ExtResource("3")
+sheet = ExtResource("4")
 
 [node name="HealthBar" type="Node2D" parent="."]
 visible = false
