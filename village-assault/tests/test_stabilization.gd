@@ -85,6 +85,9 @@ func test_miner_retains_path_and_invalidates_it_on_terrain_and_order_changes() -
 	for tick in range(60):
 		miner._physics_process(0.016)
 	assert_int(territory.miner_path_search_count).is_equal(searches)
+	territory.destroy_tile(Vector2i(30, 8))
+	miner._physics_process(0.016)
+	assert_int(territory.miner_path_search_count).is_equal(searches)
 	territory.destroy_tile(Vector2i(14, 8))
 	miner._physics_process(0.016)
 	assert_int(territory.miner_path_search_count).is_greater(searches)
@@ -126,6 +129,7 @@ func test_blocked_harvest_retries_at_bounded_rate_and_resumes_after_opening_rout
 	territory._ore_health[ore] = 100
 	for y in range(8):
 		territory.tile_map.set_cell(territory.TERRAIN_LAYER, Vector2i(10, y), 0, territory.TILE_DIRT)
+	territory._invalidate_miner_navigation()
 	game.spawn_unit(territory.stand_tile_to_world_position(Vector2i(5, 7)), 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
 	var miner: Node = game.get_unit_by_id(10)
 	var targets: Array[Vector2i] = [ore]

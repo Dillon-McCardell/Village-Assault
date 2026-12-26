@@ -55,6 +55,7 @@ func _carve_tunnel_section(game: Node, air_tiles: Array[Vector2i], support_tiles
 	for tile in solid_tiles:
 		territory.tile_map.set_cell(territory.TERRAIN_LAYER, tile, 0, territory.TILE_DIRT)
 		territory._tile_health[tile] = territory.TILE_HEALTH_DEFAULT
+	territory._invalidate_miner_navigation()
 
 func test_troop_purchase_deducts_money_and_enqueues_spawn_request() -> void:
 	var game := _start_host_game()

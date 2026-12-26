@@ -1,0 +1,34 @@
+{
+  "name": "A Miner ladders into a pit, hauls ore home, and the client reconnects",
+  "map": {
+    "width": 48,
+    "height": 24,
+    "seed": 55,
+    "surface_y": 8,
+    "carve": {"rects": [{"position": [18, 8], "size": [7, 6]}]},
+    "ore": [[21, 14]]
+  },
+  "troops": [
+    {
+      "type": "troop_miner",
+      "team": "left",
+      "tile": [15, 7],
+      "unit_id": 101,
+      "spawn_payload": {"attack_interval": 0.2, "speed": 64.0, "damage": 1}
+    },
+    {"type": "troop_scout", "team": "right", "tile": [40, 7], "unit_id": 201, "frozen": true}
+  ],
+  "camera": {"default": {"tile": [20, 10], "zoom": 3.0}},
+  "automation": {
+    "type": "miner_ladders",
+    "ladders_while_away": [[24, 13], [24, 12], [24, 11], [24, 10], [24, 9]],
+    "expected_ladder_log": [
+      "place 18,8", "place 18,9", "place 18,10", "place 18,11", "place 18,12", "place 18,13"
+    ],
+    "expected_ladders": [
+      [18, 8], [18, 10], [18, 11], [18, 12], [18, 13],
+      [24, 9], [24, 10], [24, 11], [24, 12], [24, 13]
+    ],
+    "timeout_sec": 30
+  }
+}

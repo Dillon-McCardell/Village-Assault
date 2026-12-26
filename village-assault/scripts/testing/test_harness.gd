@@ -54,6 +54,13 @@ const ARMY_BENCHMARK_KINDS: Array[String] = [
 const ARMY_BENCHMARK_FIRST_UNIT_ID: int = 5000
 var _arrow_log: Array[String] = []
 var _animations_seen: Dictionary = {}
+## Ladders placed and fallen, in the order this peer saw them.
+var _ladder_log: Array[String] = []
+var _ladder_log_before_drop: Array[String] = []
+var _ladder_stage: String = "start"
+var _ladder_stage_msec: int = 0
+var _ladder_target_money: int = 0
+var _ladder_saw_cargo: bool = false
 var _lifecycle_match: int = 0
 var _lifecycle_stage: String = ""
 var _lifecycle_state: Dictionary = {}
@@ -206,6 +213,16 @@ func on_game_ready(game: Node) -> void:
 	_arrow_log.clear()
 	game.arrows.arrow_launched.connect(_on_arrow_launched)
 	game.arrows.arrow_landed.connect(_on_arrow_landed)
+	_ladder_log.clear()
+	game.territory_manager.ladder_placed.connect(func(tile: Vector2i) -> void:
+		_ladder_log.append("place %d,%d" % [tile.x, tile.y])
+		if _ladder_log.size() == 4:
+			_capture_session_screenshot("ladder_down")
+	)
+	game.territory_manager.ladders_fell.connect(func(tiles: Array[Vector2i]) -> void:
+		for tile in tiles:
+			_ladder_log.append("fall %d,%d" % [tile.x, tile.y])
+	)
 	_emit_event("game_ready", {
 		"scene": SCENE_GAME,
 		"snapshot": game.call("get_test_snapshot"),
@@ -381,6 +398,9 @@ func _drive_custom_session_automation() -> void:
 		return
 	if automation.get("type") == "troop_animation":
 		_drive_troop_animation(_current_game)
+		return
+	if automation.get("type") == "miner_ladders":
+		_drive_miner_ladders(_current_game, automation)
 		return
 	if automation.get("type") == "army_benchmark":
 		_drive_army_benchmark(_current_game, automation)
@@ -632,6 +652,72 @@ func _drive_troop_animation(game: Node) -> void:
 	seen.sort()
 	_emit_event("custom_session_complete", {"state": {"animations": seen}})
 	_capture_session_screenshot("complete")
+
+## The first troop harvests the scenario's ore and brings one load home. Then the
+## client drops out, the host changes some ladders, and the client returns. Each
+## peer reports what it saw, and the runner requires both reports to match.
+func _drive_miner_ladders(game: Node, automation: Dictionary) -> void:
+	if Time.get_ticks_msec() >= _custom_automation_deadline_msec:
+		_custom_automation_complete_sent = true
+		_emit_event("failure", {"message": "Ladder scenario stuck in %s" % _ladder_stage, "log": _ladder_log, "snapshot": game.get_test_snapshot()})
+		return
+	_custom_automation_command_sent = true
+	var territory: TerritoryManager = game.territory_manager
+	var miner: Node = game.get_unit_by_id(_session_configurator.get_troop_unit_ids(_session_config)[0])
+	match _ladder_stage:
+		"start":
+			_ladder_stage = "await_deposit"
+			if _role == ROLE_HOST:
+				GameState._passive_income_timer.stop()
+				var ore: Array[Vector2i] = []
+				for raw_tile in _session_config["map"]["ore"]:
+					ore.append(Vector2i(int(raw_tile[0]), int(raw_tile[1])))
+				territory.reveal_ore_tiles_for_team(miner.team, ore)
+				_ladder_target_money = GameState.get_money_for_peer(GameState.get_peer_id_for_team(miner.team)) + 20
+				game._apply_miner_group_job_request([miner.unit_id], 2, ore, false, miner.team)
+		"await_deposit":
+			var deposited := false
+			if _role == ROLE_HOST:
+				deposited = GameState.get_money_for_peer(GameState.get_peer_id_for_team(miner.team)) >= _ladder_target_money
+			else:
+				var has_cargo := bool(miner.get_runtime_snapshot().get("cargo_full", false))
+				_ladder_saw_cargo = _ladder_saw_cargo or has_cargo
+				deposited = _ladder_saw_cargo and not has_cargo
+			if not deposited:
+				return
+			miner.set_physics_process(false)
+			_ladder_stage_msec = Time.get_ticks_msec() + 500
+			_ladder_stage = "await_disconnect"
+		"await_disconnect":
+			if _role == ROLE_CLIENT:
+				if Time.get_ticks_msec() < _ladder_stage_msec:
+					return
+				_ladder_log_before_drop = _ladder_log.duplicate()
+				NetworkManager.simulate_disconnect()
+				NetworkManager.call_deferred("attempt_reconnect")
+			else:
+				if not bool(game.get("_disconnect_suspended")):
+					return
+				_ladder_log_before_drop = _ladder_log.duplicate()
+				for raw_tile in automation["ladders_while_away"]:
+					territory.place_ladder(Vector2i(int(raw_tile[0]), int(raw_tile[1])))
+				territory.remove_ladders([territory.get_ladder_tiles()[1]] as Array[Vector2i])
+			_ladder_stage = "await_restore"
+		"await_restore":
+			if bool(game.get("_disconnect_suspended")) or get_tree().paused:
+				return
+			if _role == ROLE_CLIENT and not _client_reconnect_succeeded:
+				return
+			if _role == ROLE_HOST and (multiplayer.get_peers().is_empty() or int(game.get("_pending_restore_peer")) != 0):
+				return
+			_custom_automation_complete_sent = true
+			var ladders := territory.get_ladder_tiles()
+			ladders.sort()
+			_emit_event("custom_session_complete", {"state": {
+				"ladder_log": _ladder_log_before_drop,
+				"ladders": _tile_array_for_json(ladders),
+			}})
+			_capture_session_screenshot("complete")
 
 func _with_both_facings(animations: Array) -> Array:
 	var names: Array = []

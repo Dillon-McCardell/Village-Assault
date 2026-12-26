@@ -109,15 +109,28 @@
   gameplay/pathfinding change, not just a visual change.
 - Keep every troop's scene-owned `Body` polygon synchronized with the runtime fallback
   polygon in its script. Test both dimensions whenever either definition changes.
-- Miners intentionally occupy exactly one 16 x 16 tile. Miner job navigation currently
-  uses the one-tile `is_standable_tile()` and `find_miner_path()` contract, while
-  tactical Move uses footprint-aware troop pathing. If miners become taller than one
+- Miners intentionally occupy exactly one 16 x 16 tile. Miner jobs, Move and Retreat
+  use the one-tile `is_standable_tile()` and `find_miner_path()` contract, while
+  other troops use footprint-aware troop pathing. If miners become taller than one
   tile, migrate job navigation to footprint-aware APIs in the same change or Dig and
   Move will disagree about tunnel clearance.
 - Tactical Move should compute one path with
   `find_troop_path_to_nearest_reachable()` and retain it while the order is active.
   Avoid reachability searches during command validation or every physics frame. Use an
   indexed queue for breadth-first search rather than `Array.pop_front()`.
+- Ladders are terrain state (`place_ladder()`, `has_ladder()`), separate from the tile
+  they sit in, which is still air for fog, vision and arrows. A troop can stand in a
+  ladder or on top of it. Miners' ladders run flush from floor to ledge, so a miner
+  never hops onto or off one. Only miners build them, one per second, on reaching the step
+  that needs one (`get_ladder_needed_for_step()`). Other troops only climb.
+- `MinerNavigator` plans miner routes: fewest new ladders, then fewest steps. It keeps
+  its own flat copy of the map and answers "no route" from connected air without
+  searching. Code or tests that edit TileMap cells directly must call
+  `territory._invalidate_miner_navigation()`.
+- `LadderUpkeep` drops ladders that lead nowhere once they have been empty for two
+  seconds. A ladder stays if it joins two levels of ground, bridges a gap, reaches
+  known ore or has a troop on it. It only rechecks ladders near changed tiles, so
+  report any new kind of terrain change with `note_change()`.
 - Clear committed and transient path state whenever an order or miner job changes.
   Rebuild only when a new order begins or a terrain mutation invalidates the next path
   tile.

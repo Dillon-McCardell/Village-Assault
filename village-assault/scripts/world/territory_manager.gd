@@ -5,6 +5,8 @@ signal terrain_rebuilt
 signal tile_destroyed(tile_pos: Vector2i)
 signal ore_revealed_for_team(team: int, tiles: Array)
 signal ore_depleted(tile_pos: Vector2i)
+signal ladder_placed(tile_pos: Vector2i)
+signal ladders_fell(tiles: Array[Vector2i])
 signal fog_revealed_for_team(team: int, tiles: Array, circles: Array)
 
 @export var grid_width: int = 64
@@ -35,6 +37,7 @@ signal fog_revealed_for_team(team: int, tiles: Array, circles: Array)
 
 const FOG_OVERLAY_SCRIPT: GDScript = preload("res://scripts/world/fog_of_war_overlay.gd")
 const TERRAIN_TILESET_TEXTURE: Texture2D = preload("res://assets/terrain/terrain_tiles.png")
+const LADDER_TEXTURE: Texture2D = preload("res://assets/terrain/ladder.png")
 ## Every troop occupancy footprint (width, height) in tiles. Terrain generation
 ## guarantees clearance for these; a test fails if a troop scene adds a new one.
 const TROOP_FOOTPRINTS: Array[Vector2i] = [Vector2i(1, 1), Vector2i(1, 2), Vector2i(2, 2)]
@@ -54,6 +57,12 @@ var _overhang_background_tiles: Dictionary = {}
 var _tile_health: Dictionary = {}
 var _ore_health: Dictionary = {}
 var _depleted_ore_tiles: Dictionary = {}
+## Placed ladders, in the order they were placed. Their tiles are still air for
+## everything except standing, climbing and drawing.
+var _ladder_tiles: Dictionary = {}
+var _ladder_upkeep := LadderUpkeep.new(self)
+var _miner_navigator := MinerNavigator.new()
+var _miner_navigator_stale: bool = true
 var _revealed_ore_tiles_by_team: Dictionary = {}
 var _fog_exploration_images_by_team: Dictionary = {}
 var _fog_current_sources_by_team: Dictionary = {}
@@ -97,9 +106,11 @@ const MINING_INVALID_LAYER: int = 4
 const MINING_COMMITTED_LAYER_START: int = 5
 const MINING_COMMITTED_LAYER: int = MINING_COMMITTED_LAYER_START
 const MINING_COMMITTED_LAYER_END: int = MINING_COMMITTED_LAYER_START + MAX_MINER_OVERLAY_LAYERS - 1
+const LADDER_LAYER: int = MINING_COMMITTED_LAYER_END + 1
 const TERRAIN_RENDER_Z_INDEX: int = 0
 const RESOURCE_RENDER_Z_INDEX: int = 1
 const UNDERGROUND_RENDER_Z_INDEX: int = 2
+const LADDER_RENDER_Z_INDEX: int = 3
 const FOG_OVERLAY_Z_INDEX: int = 8
 const MINING_OVERLAY_Z_INDEX: int = 10
 const GOLD_SEED_SALT: int = 7919
@@ -118,6 +129,7 @@ const TILE_GRASS_DARK: Vector2i = Vector2i(0, 8)
 const TILE_GOLD: Vector2i = Vector2i(0, 9)
 enum MiningMask { DRAFT, INVALID, COMMITTED }
 const MINING_OVERLAY_SOURCE: int = 1
+const LADDER_SOURCE: int = 2
 const MINING_DRAFT_ALPHA: float = 1.0
 const MINING_COMMITTED_ALPHA: float = 0.75
 const MINING_INVALID_COLOR: Color = Color(1.0, 0.23, 0.23)
@@ -454,6 +466,64 @@ func get_depleted_ore_tiles() -> Array[Vector2i]:
 	)
 	return depleted_tiles
 
+func get_ladder_tiles() -> Array[Vector2i]:
+	var tiles: Array[Vector2i] = []
+	tiles.assign(_ladder_tiles.keys())
+	return tiles
+
+func has_ladder(tile_pos: Vector2i) -> bool:
+	return _ladder_tiles.has(tile_pos)
+
+## A new ladder needs something to hold it: solid ground beside or below it, or
+## another ladder above or below. Losing that later doesn't matter, only whether
+## the ladder still leads somewhere (see LadderUpkeep).
+func can_place_ladder(tile_pos: Vector2i) -> bool:
+	if has_ladder(tile_pos) or not is_walkable_air_tile(tile_pos) or is_protected_terrain_tile(tile_pos):
+		return false
+	return has_ladder(tile_pos + Vector2i.UP) or has_ladder(tile_pos + Vector2i.DOWN) \
+		or has_ground_at_tile(tile_pos + Vector2i.DOWN) \
+		or has_ground_at_tile(tile_pos + Vector2i.LEFT) \
+		or has_ground_at_tile(tile_pos + Vector2i.RIGHT)
+
+## The host's way to add a ladder. False means the tile can't hold a new one.
+func place_ladder(tile_pos: Vector2i) -> bool:
+	if not can_place_ladder(tile_pos):
+		return false
+	apply_ladder(tile_pos)
+	return true
+
+## Adds a ladder the host already approved. Its support may be gone by now, so
+## clients must not check the placement rules again.
+func apply_ladder(tile_pos: Vector2i) -> void:
+	if has_ladder(tile_pos) or not is_walkable_air_tile(tile_pos):
+		return
+	_ladder_tiles[tile_pos] = true
+	tile_map.set_cell(
+		LADDER_LAYER, tile_pos, LADDER_SOURCE, _get_tile_variant(Vector2i.ZERO, tile_pos, 41)
+	)
+	if not _miner_navigator_stale:
+		_miner_navigator.set_ladder(tile_pos, true)
+	_ladder_upkeep.note_change(tile_pos)
+	ladder_placed.emit(tile_pos)
+
+func remove_ladders(tiles: Array[Vector2i]) -> void:
+	var fallen: Array[Vector2i] = []
+	for tile in tiles:
+		if not _ladder_tiles.erase(tile):
+			continue
+		tile_map.erase_cell(LADDER_LAYER, tile)
+		if not _miner_navigator_stale:
+			_miner_navigator.set_ladder(tile, false)
+		_ladder_upkeep.note_change(tile)
+		fallen.append(tile)
+	if not fallen.is_empty():
+		ladders_fell.emit(fallen)
+
+## Host-only. Drops ladders that have led nowhere for a while with nobody on them.
+func update_loose_ladders(delta: float, troops: Array[Node]) -> void:
+	if not _ladder_tiles.is_empty():
+		remove_ladders(_ladder_upkeep.advance(delta, troops))
+
 func get_revealed_ore_snapshot() -> Dictionary:
 	var snapshot: Dictionary = {}
 	for raw_team in _revealed_ore_tiles_by_team.keys():
@@ -487,7 +557,8 @@ func apply_world_state_snapshot(
 	destroyed_tiles: Array,
 	depleted_ore_tiles: Array,
 	revealed_snapshot: Dictionary,
-	revealed_fog_snapshot: Dictionary = {}
+	revealed_fog_snapshot: Dictionary = {},
+	ladder_tiles: Array = []
 ) -> void:
 	# Depletion must be classified before generic destruction removes ore identity.
 	for raw_tile in depleted_ore_tiles:
@@ -496,6 +567,12 @@ func apply_world_state_snapshot(
 	for raw_tile in destroyed_tiles:
 		if raw_tile is Vector2i:
 			destroy_tile(raw_tile)
+	remove_ladders(get_ladder_tiles().filter(
+		func(tile: Vector2i) -> bool: return not ladder_tiles.has(tile)
+	))
+	for raw_tile in ladder_tiles:
+		if raw_tile is Vector2i:
+			apply_ladder(raw_tile)
 	for raw_team in revealed_snapshot.keys():
 		var team := int(raw_team)
 		reveal_ore_tiles_for_team(team, revealed_snapshot.get(raw_team, []))
@@ -780,6 +857,7 @@ func get_miner_attack_tiles(tile: Vector2i) -> Array[Vector2i]:
 			attack_tiles.append(attack_tile)
 	return attack_tiles
 
+## Ground or a ladder below holds a troop up. So does a ladder in the tile itself.
 func is_standable_tile(tile_pos: Vector2i) -> bool:
 	if not is_tile_in_bounds(tile_pos):
 		return false
@@ -788,7 +866,7 @@ func is_standable_tile(tile_pos: Vector2i) -> bool:
 	var support_tile := tile_pos + Vector2i.DOWN
 	if not is_tile_in_bounds(support_tile):
 		return false
-	return has_ground_at_tile(support_tile)
+	return has_ground_at_tile(support_tile) or has_ladder(support_tile) or has_ladder(tile_pos)
 
 func is_troop_standable_tile(tile_pos: Vector2i, width_tiles: int, height_tiles: int) -> bool:
 	var clamped_width := maxi(1, width_tiles)
@@ -801,7 +879,8 @@ func is_troop_standable_tile(tile_pos: Vector2i, width_tiles: int, height_tiles:
 		var support_tile := Vector2i(body_x, tile_pos.y + 1)
 		if not is_tile_in_bounds(support_tile):
 			return false
-		if has_ground_at_tile(support_tile):
+		if has_ground_at_tile(support_tile) or has_ladder(support_tile) \
+				or has_ladder(support_tile + Vector2i.UP):
 			has_support = true
 	return has_support
 
@@ -923,32 +1002,19 @@ func get_troop_walk_target(tile_pos: Vector2i, direction_x: int, width_tiles: in
 	return Vector2i(-1, -1)
 
 ## Scan the foot column, including the current row in case a job took over
-## partway through a tactical step with the miner's feet inside the ledge.
+## partway through a tactical step with the miner's feet inside the ledge. A miner
+## partway along a ladder slides down to the next tile instead.
 func get_miner_landing_tile(feet: Vector2, fall_distance: float) -> Vector2i:
 	var start := world_to_tile(feet)
 	var end_row := mini(grid_height - 1, floori((feet.y + fall_distance) / tile_size))
 	for row in range(start.y, end_row + 1):
 		var stand := Vector2i(start.x, row - 1)
+		if stand_tile_to_world_position(stand).y < feet.y - 0.01 \
+				and not has_ground_at_tile(stand + Vector2i.DOWN):
+			continue
 		if is_standable_tile(stand):
 			return stand
 	return Vector2i(-1, -1)
-
-func get_miner_walk_neighbors(tile: Vector2i) -> Array[Vector2i]:
-	var neighbors: Array[Vector2i] = []
-	for direction in [Vector2i.LEFT, Vector2i.RIGHT]:
-		var adjacent: Vector2i = tile + direction
-		if has_ground_at_tile(adjacent):
-			# The miner must rise above the ledge before moving across it.
-			if is_walkable_air_tile(tile + Vector2i.UP) and is_standable_tile(adjacent + Vector2i.UP):
-				neighbors.append(adjacent + Vector2i.UP)
-			continue
-		# Step out into air, stopping at the first floor up to two tiles down.
-		for drop in range(3):
-			var candidate := adjacent + Vector2i.DOWN * drop
-			if is_standable_tile(candidate):
-				neighbors.append(candidate)
-				break
-	return neighbors
 
 func get_air_tile_for_world_position(world_pos: Vector2) -> Vector2i:
 	var tile := world_to_tile(world_pos)
@@ -965,97 +1031,53 @@ func get_air_tile_for_world_position(world_pos: Vector2) -> Vector2i:
 			return neighbor
 	return above
 
-var miner_path_search_count: int = 0
-
+## Miner routes may include ladders that aren't built yet. They use the fewest new
+## ladders, then the fewest steps. get_ladder_needed_for_step() says when to build.
 func find_miner_path(start_tile: Vector2i, goal_tiles: Array[Vector2i]) -> Array[Vector2i]:
-	miner_path_search_count += 1
-	if not is_standable_tile(start_tile):
-		return []
-	if goal_tiles.is_empty():
-		return []
-	var goal_lookup: Dictionary = {}
-	for tile in goal_tiles:
-		if is_standable_tile(tile):
-			goal_lookup[tile] = true
-	if goal_lookup.is_empty():
-		return []
-	if goal_lookup.has(start_tile):
-		return [start_tile]
-	var frontier: Array[Vector2i] = [start_tile]
-	var visited: Dictionary = {start_tile: true}
-	var previous: Dictionary = {}
-	var frontier_index := 0
-	while frontier_index < frontier.size():
-		var current: Vector2i = frontier[frontier_index]
-		frontier_index += 1
-		for neighbor in get_miner_walk_neighbors(current):
-			if visited.has(neighbor):
-				continue
-			visited[neighbor] = true
-			previous[neighbor] = current
-			if goal_lookup.has(neighbor):
-				return _reconstruct_path(previous, start_tile, neighbor)
-			frontier.append(neighbor)
-	return []
+	return _get_miner_navigator().find_path(start_tile, goal_tiles)
 
-## One breadth-first traversal for all candidate work tiles. Finish the nearest
-## distance layer before choosing the stable y/x target tie-breaker.
 func find_nearest_miner_work(start: Vector2i, targets: Array[Vector2i]) -> Dictionary:
-	miner_path_search_count += 1
-	if not is_standable_tile(start):
-		return {}
-	var goals: Dictionary = {}
+	return _get_miner_navigator().find_nearest_work(start, _get_miner_work_stands(targets))
+
+## Travel cost from `start` to each target, leaving out any without a route.
+func get_miner_work_costs(start: Vector2i, targets: Array[Vector2i]) -> Dictionary:
+	return _get_miner_navigator().find_work_costs(start, _get_miner_work_stands(targets))
+
+var miner_path_search_count: int:
+	get:
+		return _miner_navigator.search_count
+
+## Where a miner must build before stepping between two neighboring path tiles,
+## or (-1, -1) when it can go right away. Asked on arrival, because another miner
+## may have built it since the route was planned.
+func get_ladder_needed_for_step(from: Vector2i, to: Vector2i) -> Vector2i:
+	if from.x == to.x:
+		# The lower of the two tiles needs the ladder, whichever way it goes.
+		var lower := from if from.y > to.y else to
+		return lower if not has_ladder(lower) else Vector2i(-1, -1)
+	return to + Vector2i.DOWN if not is_standable_tile(to) else Vector2i(-1, -1)
+
+func _get_miner_work_stands(targets: Array[Vector2i]) -> Dictionary:
+	var stands: Dictionary = {}
 	for target in targets:
 		for stand in get_miner_attack_tiles(target):
-			if not is_standable_tile(stand):
-				continue
-			if not goals.has(stand):
-				goals[stand] = []
-			goals[stand].append(target)
-	if goals.is_empty():
-		return {}
-	var frontier: Array[Vector2i] = [start]
-	var visited: Dictionary = {start: true}
-	var previous: Dictionary = {}
-	var index := 0
-	while index < frontier.size():
-		var level_end := frontier.size()
-		var best := Vector2i(-1, -1)
-		var best_stand := Vector2i(-1, -1)
-		while index < level_end:
-			var current := frontier[index]
-			index += 1
-			for raw_target in goals.get(current, []):
-				var target: Vector2i = raw_target
-				if best == Vector2i(-1, -1) or target.y < best.y or (target.y == best.y and target.x < best.x):
-					best = target
-					best_stand = current
-			if best != Vector2i(-1, -1):
-				continue
-			for neighbor in get_miner_walk_neighbors(current):
-				if not visited.has(neighbor):
-					visited[neighbor] = true
-					previous[neighbor] = current
-					frontier.append(neighbor)
-		if best != Vector2i(-1, -1):
-			return {"tile": best, "path": _reconstruct_path(previous, start, best_stand)}
-	return {}
+			if not stands.has(stand):
+				stands[stand] = []
+			stands[stand].append(target)
+	return stands
 
-func get_miner_distance_field(start: Vector2i) -> Dictionary:
-	miner_path_search_count += 1
-	if not is_standable_tile(start):
-		return {}
-	var distances: Dictionary = {start: 1}
-	var frontier: Array[Vector2i] = [start]
-	var index := 0
-	while index < frontier.size():
-		var current := frontier[index]
-		index += 1
-		for neighbor in get_miner_walk_neighbors(current):
-			if not distances.has(neighbor):
-				distances[neighbor] = int(distances[current]) + 1
-				frontier.append(neighbor)
-	return distances
+func _get_miner_navigator() -> MinerNavigator:
+	if _miner_navigator_stale:
+		_miner_navigator_stale = false
+		_miner_navigator.rebuild(
+			Vector2i(grid_width, grid_height), tile_map.get_used_cells(TERRAIN_LAYER), _ladder_tiles.keys()
+		)
+	return _miner_navigator
+
+## Needed after changing terrain cells without destroy_tile() or place_ladder().
+func _invalidate_miner_navigation() -> void:
+	_miner_navigator_stale = true
+	_ladder_upkeep.reset()
 
 func find_troop_path(
 	start_tile: Vector2i,
@@ -1130,7 +1152,34 @@ func get_troop_walk_neighbors(tile: Vector2i, width_tiles: int, height_tiles: in
 		var neighbor := get_troop_walk_target(tile, direction_x, width_tiles, height_tiles)
 		if neighbor != Vector2i(-1, -1) and not neighbors.has(neighbor):
 			neighbors.append(neighbor)
+	if _ladder_tiles.is_empty():
+		return neighbors
+	for direction in [Vector2i.UP, Vector2i.DOWN]:
+		if can_troop_climb_ladder(tile, direction, width_tiles, height_tiles):
+			neighbors.append(tile + direction)
 	return neighbors
+
+## A ladder at the troop's feet, in the tile it leaves or the one it enters, lets
+## it go straight up or down. One ladder is enough for a two-wide troop.
+func can_troop_climb_ladder(
+	tile: Vector2i, direction: Vector2i, width_tiles: int, height_tiles: int
+) -> bool:
+	var target := tile + direction
+	for x_offset in range(maxi(1, width_tiles)):
+		var offset := Vector2i(x_offset, 0)
+		if has_ladder(tile + offset) or has_ladder(target + offset):
+			return is_troop_standable_tile(target, width_tiles, height_tiles)
+	return false
+
+## The next rung for an advancing troop: only straight up, and only when a wall
+## right in front of it is what stops it.
+func get_troop_ladder_advance_target(
+	tile: Vector2i, direction_x: int, width_tiles: int, height_tiles: int
+) -> Vector2i:
+	if _is_troop_body_clear_at(tile + Vector2i(direction_x, 0), width_tiles, height_tiles) \
+			or not can_troop_climb_ladder(tile, Vector2i.UP, width_tiles, height_tiles):
+		return Vector2i(-1, -1)
+	return tile + Vector2i.UP
 
 func find_nearest_reachable_troop_tile(
 	start_tile: Vector2i,
@@ -1170,6 +1219,9 @@ func destroy_tile(tile_pos: Vector2i) -> void:
 		team_lookup.erase(tile_pos)
 		_revealed_ore_tiles_by_team[team] = team_lookup
 	_invalidate_fog_terrain_caches()
+	if not _miner_navigator_stale:
+		_miner_navigator.open_tile(tile_pos)
+	_ladder_upkeep.note_change(tile_pos)
 	tile_destroyed.emit(tile_pos)
 	_rebuild_current_fog_vision_target()
 	_refresh_fog_mask_region(_fog_tile_region(tile_pos, 1))
@@ -1230,6 +1282,8 @@ func apply_test_terrain_layout(
 		tile_map.set_cell(TERRAIN_LAYER, tile, 0, atlas_coords)
 		tile_map.erase_cell(RESOURCE_LAYER, tile)
 		tile_map.erase_cell(UNDERGROUND_LAYER, tile)
+		tile_map.erase_cell(LADDER_LAYER, tile)
+		_ladder_tiles.erase(tile)
 		_gold_tiles.erase(tile)
 		_tile_health[tile] = TILE_HEALTH_DEFAULT
 		_ore_health.erase(tile)
@@ -1239,12 +1293,20 @@ func apply_test_terrain_layout(
 			team_lookup.erase(tile)
 			_revealed_ore_tiles_by_team[team] = team_lookup
 	_invalidate_fog_terrain_caches()
+	_invalidate_miner_navigation()
 	clear_mining_selection_visuals()
 	clear_harvest_queue_overlay()
 	_rebuild_current_fog_vision_target()
 	_rebuild_fog_mask()
 	terrain_rebuilt.emit()
 	return true
+
+func place_test_ore(tile: Vector2i) -> void:
+	if not is_mineable_terrain_tile(tile):
+		return
+	_gold_tiles[tile] = true
+	_ore_health[tile] = ORE_HEALTH_DEFAULT
+	tile_map.set_cell(RESOURCE_LAYER, tile, 0, _get_tile_variant(TILE_GOLD, tile, 11))
 
 func apply_ore_damage(tile_pos: Vector2i, amount: int) -> bool:
 	if amount <= 0 or not is_ore_tile(tile_pos):
@@ -1270,6 +1332,9 @@ func deplete_ore_tile(tile_pos: Vector2i) -> void:
 		var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
 		team_lookup.erase(tile_pos)
 		_revealed_ore_tiles_by_team[team] = team_lookup
+	if not _miner_navigator_stale:
+		_miner_navigator.open_tile(tile_pos)
+	_ladder_upkeep.note_change(tile_pos)
 	ore_depleted.emit(tile_pos)
 	_rebuild_current_fog_vision_target()
 	_refresh_fog_mask_region(_fog_tile_region(tile_pos, 1))
@@ -1352,6 +1417,7 @@ func _build_terrain() -> void:
 	_reset_terrain_runtime_state()
 	_populate_terrain_tiles()
 	_invalidate_fog_terrain_caches()
+	_invalidate_miner_navigation()
 	clear_mining_selection_visuals()
 	clear_harvest_queue_overlay()
 	_rebuild_fog_mask()
@@ -1364,6 +1430,7 @@ func _reset_terrain_runtime_state() -> void:
 	_tile_health.clear()
 	_ore_health.clear()
 	_depleted_ore_tiles.clear()
+	_ladder_tiles.clear()
 	_revealed_ore_tiles_by_team = {
 		GameState.Team.LEFT: {},
 		GameState.Team.RIGHT: {},
@@ -1931,12 +1998,13 @@ func _can_place_gold_at(tile: Vector2i, gold_tiles: Dictionary) -> bool:
 func _ensure_tilemap_layers() -> void:
 	tile_map.z_as_relative = false
 	tile_map.z_index = 0
-	while tile_map.get_layers_count() <= MINING_COMMITTED_LAYER_END:
+	while tile_map.get_layers_count() <= LADDER_LAYER:
 		tile_map.add_layer(tile_map.get_layers_count())
 	tile_map.set_layer_z_index(TERRAIN_LAYER, TERRAIN_RENDER_Z_INDEX)
 	tile_map.set_layer_z_index(RESOURCE_LAYER, RESOURCE_RENDER_Z_INDEX)
 	tile_map.set_layer_z_index(UNDERGROUND_LAYER, UNDERGROUND_RENDER_Z_INDEX)
 	tile_map.set_layer_modulate(UNDERGROUND_LAYER, UNDERGROUND_LAYER_MODULATE)
+	tile_map.set_layer_z_index(LADDER_LAYER, LADDER_RENDER_Z_INDEX)
 	tile_map.set_layer_z_index(MINING_DRAFT_LAYER, MINING_OVERLAY_Z_INDEX)
 	tile_map.set_layer_z_index(MINING_INVALID_LAYER, MINING_OVERLAY_Z_INDEX + 1)
 	for i in range(MAX_MINER_OVERLAY_LAYERS):
@@ -1968,6 +2036,12 @@ func _ensure_tileset() -> void:
 	source.create_alternative_tile(TILE_UNDERGROUND, OPEN_SKY_ALTERNATIVE)
 	source.get_tile_data(TILE_UNDERGROUND, OPEN_SKY_ALTERNATIVE).modulate = Color.TRANSPARENT
 	tileset.add_source(_create_mining_overlay_source(), MINING_OVERLAY_SOURCE)
+	var ladders := TileSetAtlasSource.new()
+	ladders.texture = LADDER_TEXTURE
+	ladders.texture_region_size = source.texture_region_size
+	for variant_index in range(TERRAIN_TILE_VARIANT_COUNT):
+		ladders.create_tile(Vector2i(variant_index, 0))
+	tileset.add_source(ladders, LADDER_SOURCE)
 	tile_map.tile_set = tileset
 	tile_map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 

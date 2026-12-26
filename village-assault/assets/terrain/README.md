@@ -20,6 +20,19 @@ their native resolution to keep their pixels crisp and remove repeating diagonal
 patterns. Keep the row order and 16 x 16 tile size stable when replacing the runtime
 art; terrain code selects materials by row and visual variants by column.
 
+`ladder.png` holds four 16 x 16 ladder variants in a row. Any variant stacks on any
+other without a seam. It is drawn in Aseprite: edit `ladder.aseprite`, then run this
+from the repository root and re-import the project:
+
+```sh
+aseprite -b village-assault/assets/terrain/ladder.aseprite \
+  --sheet village-assault/assets/terrain/ladder.png --sheet-type horizontal
+```
+
+`tools/art/draw_ladder.lua` drew the first version. When ladders fall apart,
+`ladder_debris.gd` cuts its pieces from this tile by position, so keep the rails at
+the sides and the rungs between them.
+
 The source sheet was created with the built-in image generation tool using this art
 direction: an original 16-bit side-view sandbox terrain tileset with irregular pixel
 clusters, pebbles, roots, granular soil, restrained natural colors, seamless edges,

@@ -8,6 +8,8 @@ const ORE_DEPOSIT_GOLD: int = 20
 const NAVIGATION_RETRY_INTERVAL_SEC: float = 0.5
 const FALL_ACCELERATION: float = 900.0
 const MAX_FALL_SPEED: float = 400.0
+## Shortest time between two ladders built by the same miner.
+const LADDER_INTERVAL_SEC: float = 1.0
 
 enum MinerJobType {
 	IDLE,
@@ -59,6 +61,7 @@ var _path_retry_remaining: float = 0.0
 var snapshot_serialization_count: int = 0
 var _last_runtime_snapshot: Dictionary = {}
 var _fall_velocity: float = 0.0
+var _ladder_cooldown: float = 0.0
 
 @onready var _top_body: Polygon2D = $TopBody
 
@@ -71,10 +74,18 @@ func _ready() -> void:
 	if _territory_manager != null:
 		_territory_manager.tile_destroyed.connect(_on_navigation_changed)
 		_territory_manager.ore_depleted.connect(_on_navigation_changed)
+		_territory_manager.ladder_placed.connect(_on_ladder_placed)
 	_refresh_runtime_snapshot()
 
-func _on_navigation_changed(_tile: Vector2i) -> void:
-	_clear_movement_path()
+## Digging only opens routes, so a miner on its way keeps going unless the tile
+## was holding up its route. A blocked miner looks again at once.
+func _on_navigation_changed(tile: Vector2i) -> void:
+	if _path_tiles.is_empty() or _path_tiles.find(tile + Vector2i.UP, _path_index) != -1:
+		_clear_movement_path()
+
+func _on_ladder_placed(_tile: Vector2i) -> void:
+	if _path_tiles.is_empty():
+		_clear_movement_path()
 
 func _configure_synchronizer() -> void:
 	super._configure_synchronizer()
@@ -96,6 +107,7 @@ func _physics_process(delta: float) -> void:
 	if not GameState.is_match_active():
 		return
 	_path_retry_remaining = maxf(0.0, _path_retry_remaining - delta)
+	_ladder_cooldown = maxf(0.0, _ladder_cooldown - delta)
 	if int(_job_payload.get("job_type", MinerJobType.IDLE)) == MinerJobType.IDLE:
 		super._physics_process(delta)
 		_refresh_runtime_snapshot()
@@ -220,19 +232,25 @@ func _process_dig_job(delta: float, current_stand_tile: Vector2i) -> void:
 	var target_path: Array[Vector2i] = next_target["path"]
 	if _follow_or_prepare_path(target_tile, target_path, delta, MinerRuntimeState.MOVING_TO_DIG_TARGET):
 		return
-	if _attack_cooldown > 0.0 or tile_damage <= 0:
+	if _attack_cooldown > 0.0 or tile_damage <= 0 or _must_hold_last_hit(
+		target_tile, _territory_manager.get_tile_health(target_tile) <= tile_damage
+	):
 		_set_runtime_state(MinerRuntimeState.DIGGING)
 		return
+	var needs_ladder := _is_floor_over_drop(target_tile)
 	var was_destroyed := _territory_manager.apply_tile_damage(target_tile, tile_damage)
 	_attack_cooldown = attack_interval
 	_set_runtime_state(MinerRuntimeState.DIGGING)
 	if not was_destroyed:
 		return
-	var revealed_tiles := _territory_manager.reveal_ore_from_exposed_tile(target_tile, team)
-	_remove_dig_tile(target_tile)
+	if needs_ladder:
+		_build_ladder(target_tile)
 	_clear_movement_path()
-	if bool(_job_payload.get("dig_auto_harvest_first_ore", false)):
-		_try_auto_convert_to_harvest(current_stand_tile, revealed_tiles)
+	var revealed_tiles := _territory_manager.reveal_ore_from_exposed_tile(target_tile, team)
+	if bool(_job_payload.get("dig_auto_harvest_first_ore", false)) \
+			and _try_auto_convert_to_harvest(revealed_tiles):
+		return
+	_remove_dig_tile(target_tile)
 
 func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 	var ore_queue: Array[Vector2i] = _typed_vector_array(_job_payload.get("assigned_ore_tiles", []))
@@ -263,20 +281,17 @@ func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 	if current_stand_tile == INVALID_TILE:
 		_set_runtime_state(MinerRuntimeState.MOVING_TO_ORE)
 		return
-	var attack_tiles := _territory_manager.get_miner_attack_tiles(ore_tile)
-	var valid_attack_tiles: Array[Vector2i] = []
-	for attack_tile in attack_tiles:
-		if _territory_manager.is_standable_tile(attack_tile):
-			valid_attack_tiles.append(attack_tile)
-	if valid_attack_tiles.is_empty():
-		_set_runtime_state(MinerRuntimeState.IDLE)
-		return
-	var ore_path := _cached_or_find_path(ore_tile, current_stand_tile, valid_attack_tiles)
+	var ore_path := _cached_or_find_path(
+		ore_tile, current_stand_tile, _territory_manager.get_miner_attack_tiles(ore_tile)
+	)
 	if _follow_or_prepare_path(ore_tile, ore_path, delta, MinerRuntimeState.MOVING_TO_ORE):
 		return
-	if _attack_cooldown > 0.0 or damage <= 0:
+	if _attack_cooldown > 0.0 or damage <= 0 or _must_hold_last_hit(
+		ore_tile, _territory_manager.get_ore_health(ore_tile) <= damage
+	):
 		_set_runtime_state(MinerRuntimeState.HARVESTING)
 		return
+	var needs_ladder := _is_floor_over_drop(ore_tile)
 	var ore_depleted := _territory_manager.apply_ore_damage(ore_tile, damage)
 	_attack_cooldown = attack_interval
 	_set_runtime_state(MinerRuntimeState.HARVESTING)
@@ -285,6 +300,8 @@ func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 	if ore_hits >= ORE_HITS_PER_DEPOSIT:
 		_runtime_snapshot["cargo_full"] = true
 	if ore_depleted:
+		if needs_ladder:
+			_build_ladder(ore_tile)
 		if bool(_runtime_snapshot.get("cargo_full", false)):
 			_remove_ore_from_queue(active_ore_index)
 		else:
@@ -312,10 +329,13 @@ func _follow_or_prepare_path(
 	if _path_tiles.is_empty():
 		if _path_retry_remaining <= 0.0:
 			_path_retry_remaining = NAVIGATION_RETRY_INTERVAL_SEC
-		_set_runtime_state(runtime_state if runtime_state == MinerRuntimeState.RETURNING_TO_BASE else MinerRuntimeState.BLOCKED)
+		_set_runtime_state(MinerRuntimeState.BLOCKED)
 		return true
 	while _path_index < _path_tiles.size():
 		var path_tile := _path_tiles[_path_index]
+		if _path_index > 0 and not _is_ladder_ready_for_step(_path_tiles[_path_index - 1], path_tile):
+			_set_runtime_state(runtime_state)
+			return true
 		if not _territory_manager.is_standable_tile(path_tile):
 			_clear_movement_path()
 			return true
@@ -332,6 +352,52 @@ func _follow_or_prepare_path(
 		_clear_movement_path()
 		return true
 	return false
+
+## Builds the ladder this step needs. False while the miner has to wait for it.
+func _is_ladder_ready_for_step(from_tile: Vector2i, to_tile: Vector2i) -> bool:
+	var ladder_tile := _territory_manager.get_ladder_needed_for_step(from_tile, to_tile)
+	if ladder_tile == INVALID_TILE:
+		return true
+	if _ladder_cooldown > 0.0:
+		return false
+	if _build_ladder(ladder_tile):
+		return true
+	# The terrain changed since this route was planned.
+	_clear_movement_path()
+	_clear_troop_path()
+	return false
+
+func _build_ladder(tile: Vector2i) -> bool:
+	if not _territory_manager.place_ladder(tile):
+		return false
+	_ladder_cooldown = LADDER_INTERVAL_SEC
+	DebugConsole.log_msg("MiningJob: miner=%d ladder=%s" % [unit_id, str(tile)])
+	return true
+
+## Digging through the floor into a cave, a miner hangs a ladder in the gap rather
+## than fall. It delays the hit that breaks through until it can build one.
+func _must_hold_last_hit(target_tile: Vector2i, breaks_target: bool) -> bool:
+	return breaks_target and _ladder_cooldown > 0.0 and _is_floor_over_drop(target_tile)
+
+func _is_floor_over_drop(tile: Vector2i) -> bool:
+	return tile + Vector2i.UP == _get_exact_stand_tile_from_position() \
+		and not _territory_manager.has_ladder(tile + Vector2i.UP) \
+		and _territory_manager.is_walkable_air_tile(tile + Vector2i.DOWN) \
+		and not _territory_manager.has_ladder(tile + Vector2i.DOWN)
+
+## A miner that is ordered somewhere builds its way there, like it does for a job.
+## Holding a position never makes it build.
+func _plan_troop_path(current_tile: Vector2i) -> Array[Vector2i]:
+	if current_order == TacticalOrder.DEFEND:
+		return super._plan_troop_path(current_tile)
+	var goal := command_target_tile
+	while _territory_manager.is_walkable_air_tile(goal) and not _territory_manager.is_standable_tile(goal):
+		goal += Vector2i.DOWN
+	var path := _territory_manager.find_miner_path(current_tile, [goal])
+	return path if not path.is_empty() else super._plan_troop_path(current_tile)
+
+func _is_ready_for_troop_step(from_tile: Vector2i, to_tile: Vector2i) -> bool:
+	return current_order == TacticalOrder.DEFEND or _is_ladder_ready_for_step(from_tile, to_tile)
 
 func _move_to_mining_waypoint(goal: Vector2, distance: float) -> void:
 	# Clear a ledge before crossing it, even if the path is cancelled mid-step.
@@ -390,31 +456,13 @@ func _prune_completed_dig_tiles() -> void:
 func _choose_reachable_dig_target(start_stand_tile: Vector2i, dig_tiles: Array[Vector2i]) -> Dictionary:
 	return _territory_manager.find_nearest_miner_work(start_stand_tile, dig_tiles)
 
-func _try_auto_convert_to_harvest(current_stand_tile: Vector2i, revealed_tiles: Array[Vector2i]) -> void:
-	if revealed_tiles.is_empty() or current_stand_tile == INVALID_TILE:
-		return
-	var best_tile := INVALID_TILE
-	var best_path_size := INF
-	for ore_tile in revealed_tiles:
-		var attack_tiles := _territory_manager.get_miner_attack_tiles(ore_tile)
-		var valid_attack_tiles: Array[Vector2i] = []
-		for attack_tile in attack_tiles:
-			if _territory_manager.is_standable_tile(attack_tile):
-				valid_attack_tiles.append(attack_tile)
-		if valid_attack_tiles.is_empty():
-			continue
-		var path := _territory_manager.find_miner_path(current_stand_tile, valid_attack_tiles)
-		if path.is_empty():
-			continue
-		if path.size() < best_path_size or (
-			path.size() == best_path_size and (
-				ore_tile.y < best_tile.y or (ore_tile.y == best_tile.y and ore_tile.x < best_tile.x)
-			)
-		):
-			best_tile = ore_tile
-			best_path_size = path.size()
-	if best_tile == INVALID_TILE:
-		return
+func _try_auto_convert_to_harvest(revealed_tiles: Array[Vector2i]) -> bool:
+	# The dig may have taken the floor. Search from where the miner will land.
+	var start_tile := _territory_manager.get_miner_landing_tile(position, _territory_manager.tile_size)
+	var work := _territory_manager.find_nearest_miner_work(start_tile, revealed_tiles)
+	if work.is_empty():
+		return false
+	var best_tile: Vector2i = work["tile"]
 	DebugConsole.log_msg("MiningJob: miner=%d auto_convert ore=%s" % [unit_id, str(best_tile)])
 	set_miner_job({
 		"unit_id": unit_id,
@@ -428,6 +476,7 @@ func _try_auto_convert_to_harvest(current_stand_tile: Vector2i, revealed_tiles: 
 		"miner_color": miner_top_color,
 	})
 	_clear_movement_path()
+	return true
 
 func _deposit_ore_and_continue() -> void:
 	_runtime_snapshot["cargo_full"] = false
