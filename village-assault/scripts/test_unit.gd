@@ -28,6 +28,10 @@ enum TroopStatus {
 
 @export var speed: float = 32.0
 @export var stop_range: float = 12.0
+## Seconds to step up or down one tile. Zero moves at the normal speed. Match
+## these to the length of the troop's `climb` and `roll` animations.
+@export_range(0.0, 5.0, 0.01) var climb_sec: float = 0.0
+@export_range(0.0, 5.0, 0.01) var drop_sec: float = 0.0
 @export var unit_height: float = 16.0
 @export var attack_range: float = 12.0
 @export var attack_interval: float = 1.0
@@ -61,6 +65,8 @@ var _current_health: int = 1
 	get:
 		return _current_health
 @export var damage: int = 0
+## How far, in pixels, a hit makes the victim's sprite recoil. Visual only.
+@export var knockback: float = 2.0
 @export var defense: int = 0
 @export var tile_damage: int = 0
 @export var current_order: int = TacticalOrder.DEFEND
@@ -68,6 +74,13 @@ var _current_health: int = 1
 @export var defense_anchor_tile: Vector2i = TROOP_INVALID_TILE
 @export var order_revision: int = 0
 @export var current_status: int = TroopStatus.DEFENDING
+## Presentation state for TroopSprite. Hits landed so far, and the side the troop
+## faces: -1 left, 1 right, or 0 until it first acts (then its team's front).
+@export var attack_count: int = 0
+@export var facing: int = 0
+## Hits taken so far, and the last one's recoil: pixels, positive to the right.
+@export var hit_count: int = 0
+@export var hit_push: float = 0.0
 
 const HEALTH_BAR_WIDTH: float = 20.0
 const HEALTH_BAR_HEIGHT: float = 4.0
@@ -91,6 +104,7 @@ var _world_rect: Rect2
 var _visual_max_health: int = -1
 var _visual_current_health: int = -1
 var _body_width: float = 16.0
+var _visual_offset: Vector2 = Vector2.ZERO
 var _troop_occupancy_width_tiles: int = 1
 var _troop_occupancy_height_tiles: int = 1
 var _troop_fall_velocity: float = 0.0
@@ -154,9 +168,15 @@ func _physics_process(delta: float) -> void:
 	_target = _acquire_target(delta)
 	if _target != null:
 		current_status = TroopStatus.ENGAGING_ENEMY
+		_face_toward(_target.position.x - position.x)
 		_attack_target()
 		return
+	var start_x := position.x
 	_process_current_order(delta)
+	if is_equal_approx(position.x, start_x) and current_order == TacticalOrder.DEFEND:
+		facing = 0
+	else:
+		_face_toward(position.x - start_x)
 	_check_despawn()
 
 func set_team(value: int) -> void:
@@ -255,10 +275,11 @@ func _attack_target() -> void:
 	if _target is Structure:
 		_target.take_damage_from(team, damage)
 	elif _target.has_method("take_damage"):
-		_target.take_damage(damage)
+		_target.take_damage(damage, float(get_facing()) * knockback)
 	else:
 		return
 	_attack_cooldown = attack_interval
+	attack_count += 1
 
 func _check_despawn() -> void:
 	if _territory_manager == null:
@@ -280,6 +301,15 @@ func _update_color() -> void:
 			current_body.color = Color(0.85, 0.35, 0.35, 1)
 		_:
 			current_body.color = Color(0.9, 0.75, 0.25, 1)
+
+func get_facing() -> int:
+	if facing != 0:
+		return facing
+	return -1 if team == GameState.Team.RIGHT else 1
+
+func _face_toward(offset_x: float) -> void:
+	if absf(offset_x) > 0.01:
+		facing = -1 if offset_x < 0.0 else 1
 
 ## World-space box that projectiles collide with. Position is at the feet.
 func get_hit_rect() -> Rect2:
@@ -345,6 +375,7 @@ func set_selection_visual(selected: bool, active: bool = true) -> void:
 
 func _selection_marker_tip() -> Vector2:
 	var bounds := _selection_body_rect()
+	bounds.position += _visual_offset
 	var top := bounds.position.y
 	if _health_bar_root != null and _health_bar_root.visible:
 		top = minf(top, _health_bar_root.position.y + _health_bar_border.position.y)
@@ -374,13 +405,17 @@ func _on_tactical_order_replaced() -> void:
 func is_alive() -> bool:
 	return current_health > 0
 
-func take_damage(amount: int) -> void:
+## `push` only feeds the hurt animation. Being hit never delays a troop's own
+## attacks, so whoever strikes first can't lock the other down.
+func take_damage(amount: int, push: float = 0.0) -> void:
 	if not _has_combat_authority():
 		return
 	if not is_alive():
 		return
 	var applied_damage: int = maxi(1, amount - defense)
 	current_health = maxi(0, current_health - applied_damage)
+	hit_push = push
+	hit_count += 1
 	if current_health == 0:
 		_die()
 
@@ -431,6 +466,9 @@ func _get_polygon_vertical_bounds(points: PackedVector2Array) -> Vector2:
 	return Vector2(min_y, max_y)
 
 func _die() -> void:
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_node("Remains"):
+		scene.get_node("Remains").leave(self)
 	queue_free()
 
 func get_health_bar_root() -> Node2D:
@@ -465,13 +503,24 @@ func _ensure_health_bar() -> void:
 	if current_body != null and not current_body.polygon.is_empty():
 		_update_health_bar_position(_get_polygon_vertical_bounds(current_body.polygon))
 	else:
-		_health_bar_root.position = Vector2(0.0, -unit_height - HEALTH_BAR_OFFSET)
+		_health_bar_root.position = Vector2(0.0, -unit_height - HEALTH_BAR_OFFSET) + _visual_offset
 
 func _update_health_bar_position(bounds: Vector2) -> void:
 	if _health_bar_root == null:
 		return
 	var top_y: float = bounds.x - bounds.y
-	_health_bar_root.position = Vector2(0.0, top_y - HEALTH_BAR_OFFSET)
+	_health_bar_root.position = Vector2(0.0, top_y - HEALTH_BAR_OFFSET) + _visual_offset
+
+## Keeps the health bar and selection marker over a sprite that is drawn away
+## from the troop's real position, as it is while stepping between blocks.
+func set_visual_offset(value: Vector2) -> void:
+	if value == _visual_offset:
+		return
+	if _health_bar_root != null:
+		_health_bar_root.position += value - _visual_offset
+	_visual_offset = value
+	if _selected:
+		queue_redraw()
 
 func _refresh_health_bar() -> void:
 	_ensure_health_bar()
@@ -691,6 +740,9 @@ func _follow_troop_ground_target(target_tile: Vector2i, delta: float) -> void:
 	_troop_movement_target_tile = target_tile
 	var target_world := _territory_manager.troop_stand_tile_to_world_position(target_tile, _troop_occupancy_width_tiles)
 	var move_step := speed * delta
+	var step_sec := climb_sec if target_world.y < position.y - 0.01 else drop_sec
+	if step_sec > 0.0 and absf(target_world.y - position.y) > 0.01:
+		move_step = _territory_manager.tile_size * delta / step_sec
 	position.x = move_toward(position.x, target_world.x, move_step)
 	position.y = move_toward(position.y, target_world.y, move_step)
 	if position.distance_to(target_world) <= 0.01:
@@ -765,6 +817,10 @@ func _configure_synchronizer() -> void:
 	_add_replicated_property(config, NodePath(":defense_anchor_tile"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	_add_replicated_property(config, NodePath(":order_revision"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	_add_replicated_property(config, NodePath(":current_status"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	_add_replicated_property(config, NodePath(":attack_count"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	_add_replicated_property(config, NodePath(":facing"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	_add_replicated_property(config, NodePath(":hit_count"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	_add_replicated_property(config, NodePath(":hit_push"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	synchronizer.replication_config = config
 
 func _add_replicated_property(

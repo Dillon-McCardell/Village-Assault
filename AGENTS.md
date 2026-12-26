@@ -39,6 +39,14 @@
 - The server is authoritative for terrain mutations, tactical orders, worker jobs,
   combat, and resource rewards. Clients should present replicated state rather than
   independently deciding gameplay transitions.
+- Troop art is drawn in Aseprite and exported by `tools/build_troop_art.sh`; see
+  `village-assault/assets/troops/README.md`. `TroopSprite` animates from replicated
+  state (`attack_count`, `hit_count`, `hit_push`, `facing`, status, position) and never
+  affects gameplay. Getting hit must not delay a troop's own attacks.
+  Real positions cut diagonally through a block's corner on a step, so the sprite is
+  drawn around it. `climb_sec` and `drop_sec` set how long a step takes. The
+  hidden `Body` polygon still defines footprint, hitbox and click target. Deaths play
+  in `TroopRemains`, because the troop itself is freed at once.
 - For multiplayer-spawned troops, prefer scene-owned visual nodes over dynamically
   created runtime children. Both peers then instantiate the same node tree before
   replicated state begins updating.

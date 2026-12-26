@@ -1,0 +1,10 @@
+{
+  "name": "Two Grunts climb and roll over a block, fight, and one falls",
+  "map": {"width": 64, "height": 24, "seed": 33, "surface_y": 9, "fill": {"tiles": [[29, 8], [34, 8]]}},
+  "troops": [
+    {"team": "left", "type": "troop_grunt", "tile": [27, 8], "unit_id": 101, "spawn_payload": {"health": 9}},
+    {"team": "right", "type": "troop_grunt", "tile": [36, 8], "unit_id": 102, "spawn_payload": {"health": 4}}
+  ],
+  "camera": {"default": {"tile": [31, 7], "zoom": 4.0}},
+  "automation": {"type": "troop_animation", "timeout_sec": 30}
+}

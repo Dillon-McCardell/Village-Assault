@@ -1586,6 +1586,13 @@ func _troop_fog_sample_position(troop: Node2D) -> Vector2:
 	var height := maxf(0.0, float(raw_height)) if raw_height != null else 0.0
 	return troop.position - Vector2(0.0, height * 0.5)
 
+## Opacity for something of `team` drawn at `world_pos` on this peer's screen.
+func get_fog_alpha_at(world_pos: Vector2, team: int) -> float:
+	var local_team := GameState.local_team
+	if not GameState.fog_of_war_enabled or local_team == GameState.Team.NONE or team == local_team:
+		return 1.0
+	return _troop_fog_alpha(territory_manager.get_current_fog_visibility_at_world_position(world_pos, local_team))
+
 ## Opacity an enemy troop fades toward at a given fog visibility.
 func _troop_fog_alpha(visibility: float) -> float:
 	return smoothstep(0.15, 0.6, visibility)

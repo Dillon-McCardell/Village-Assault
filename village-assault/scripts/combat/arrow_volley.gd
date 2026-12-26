@@ -15,6 +15,8 @@ const Structure = preload("res://scripts/structures/structure.gd")
 @export_range(0.5, 10.0, 0.1) var max_flight_sec: float = 4.0
 ## How long an arrow stays stuck in the ground. Purely visual.
 @export_range(0.0, 5.0, 0.1) var stuck_sec: float = 0.6
+## Pixels a struck troop's sprite recoils. Visual only.
+@export var knockback: float = 2.0
 
 const HIDDEN_FOG_VISIBILITY: float = 0.3
 const INK := Color("241f31")
@@ -140,11 +142,12 @@ func _resolve_host_step(index: int, from: Vector2) -> void:
 		# arrow arrive no later than the health change.
 		var damage := arrow.damage
 		var team := arrow.team
+		var push := signf(arrow.velocity.x) * knockback
 		_finish(index, from.lerp(to, best_entry), false)
 		if victim is Structure:
 			victim.take_damage_from(team, damage)
 		else:
-			victim.take_damage(damage)
+			victim.take_damage(damage, push)
 	elif ground_entry != INF:
 		_finish(index, from.lerp(to, ground_entry), true)
 	elif arrow.elapsed > max_flight_sec or _has_left_world(to, territory.get_world_pixel_rect()):

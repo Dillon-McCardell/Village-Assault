@@ -360,6 +360,8 @@ func _validate_automation(
 		if int(automation.get("expected_arrows", 0)) < 0:
 			validation_errors.append("automation.expected_arrows must not be negative")
 		return
+	if automation.get("type") == "troop_animation":
+		return
 	if automation.get("type") == "army_benchmark":
 		if int(automation.get("per_side", 100)) <= 0:
 			validation_errors.append("automation.per_side must be positive")
@@ -378,7 +380,7 @@ func _validate_automation(
 		return
 	if String(automation.get("type", "")) != "grouped_mining":
 		validation_errors.append(
-			"automation.type must be grouped_mining, hall_assault, match_lifecycle or army_benchmark"
+			"automation.type must be grouped_mining, hall_assault, troop_animation, match_lifecycle or army_benchmark"
 		)
 	var command_role := String(automation.get("command_role", ""))
 	if command_role not in ["host", "client"]:
