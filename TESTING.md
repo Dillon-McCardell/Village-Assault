@@ -25,6 +25,17 @@ It runs every automated suite sequentially:
 Prefer this command for future Codex verification unless you are intentionally
 scoping down to a smaller target while iterating.
 
+## Release Builds
+
+`.github/workflows/release.yml` tests the installers on every version tag, and on
+pull requests that change the release tools. To run the same checks by hand:
+
+- Mac: `tools/release/test_mac_app.sh dist/VillageAssault-0.1.0.dmg 0.1.0`
+- Windows, in PowerShell: `tools/release/test_windows_installer.ps1` with
+  `-Installer` and `-Version`. It refuses to run if the game is already installed.
+- Two players on a built game: build with `--with-test-harness`, then pass its
+  executable to `tools/run_test_session.py --app`.
+
 ## Git Hook Enforcement
 
 This repo's `pre-commit` hook runs the same command before a commit is allowed

@@ -1,7 +1,9 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/settings_form.gd" id="settings_form"]
 [ext_resource type="Script" path="res://scripts/boot_menu.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/update_checker.gd" id="update_checker"]
+[ext_resource type="Script" path="res://scripts/ui/credits_text.gd" id="credits_text"]
 
 [node name="BootMenu" type="Control"]
 anchor_right = 1.0
@@ -14,6 +16,18 @@ offset_left = 16.0
 offset_top = 16.0
 offset_right = 300.0
 offset_bottom = 40.0
+
+[node name="VersionLabel" type="Label" parent="."]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -40.0
+offset_right = 300.0
+offset_bottom = -16.0
+text = "Version"
+
+[node name="UpdateChecker" type="HTTPRequest" parent="."]
+script = ExtResource("update_checker")
 
 [node name="MainPanel" type="Control" parent="."]
 anchor_right = 1.0
@@ -41,6 +55,13 @@ text = "Join"
 
 [node name="SettingsButton" type="Button" parent="MainPanel/MainVBox"]
 text = "Settings"
+
+[node name="CreditsButton" type="Button" parent="MainPanel/MainVBox"]
+text = "Credits"
+
+[node name="UpdateButton" type="Button" parent="MainPanel/MainVBox"]
+visible = false
+text = "Download update"
 
 [node name="HostPanel" type="Control" parent="."]
 anchor_right = 1.0
@@ -139,9 +160,39 @@ script = ExtResource("settings_form")
 [node name="SettingsBackButton" type="Button" parent="SettingsPanel/SettingsVBox"]
 text = "Back"
 
+[node name="CreditsPanel" type="Control" parent="."]
+anchor_right = 1.0
+anchor_bottom = 1.0
+visible = false
+
+[node name="CreditsVBox" type="VBoxContainer" parent="CreditsPanel"]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -360.0
+offset_top = -240.0
+offset_right = 360.0
+offset_bottom = 220.0
+
+[node name="CreditsLabel" type="Label" parent="CreditsPanel/CreditsVBox"]
+text = "Credits"
+horizontal_alignment = 1
+
+[node name="CreditsText" type="TextEdit" parent="CreditsPanel/CreditsVBox"]
+custom_minimum_size = Vector2(0, 400)
+script = ExtResource("credits_text")
+
+[node name="CreditsBackButton" type="Button" parent="CreditsPanel/CreditsVBox"]
+text = "Back"
+
+[connection signal="update_found" from="UpdateChecker" to="." method="_on_update_found"]
 [connection signal="pressed" from="MainPanel/MainVBox/HostButton" to="." method="_on_main_host_pressed"]
 [connection signal="pressed" from="MainPanel/MainVBox/JoinButton" to="." method="_on_main_join_pressed"]
 [connection signal="pressed" from="MainPanel/MainVBox/SettingsButton" to="." method="_on_main_settings_pressed"]
+[connection signal="pressed" from="MainPanel/MainVBox/CreditsButton" to="." method="_on_main_credits_pressed"]
+[connection signal="pressed" from="MainPanel/MainVBox/UpdateButton" to="." method="_on_update_pressed"]
+[connection signal="pressed" from="CreditsPanel/CreditsVBox/CreditsBackButton" to="." method="_on_back_pressed"]
 
 [connection signal="pressed" from="HostPanel/HostVBox/HostStartButton" to="." method="_on_host_pressed"]
 [connection signal="pressed" from="HostPanel/HostVBox/HostBackButton" to="." method="_on_back_pressed"]

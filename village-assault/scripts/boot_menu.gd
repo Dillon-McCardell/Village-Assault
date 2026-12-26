@@ -12,6 +12,9 @@ const UI_FRAME: GDScript = preload("res://scripts/ui/ui_frame.gd")
 @onready var host_panel: Control = $HostPanel
 @onready var join_panel: Control = $JoinPanel
 @onready var settings_panel: Control = $SettingsPanel
+@onready var credits_panel: Control = $CreditsPanel
+@onready var version_label: Label = $VersionLabel
+@onready var update_button: Button = $MainPanel/MainVBox/UpdateButton
 @onready var status_label: Label = $StatusLabel
 
 @onready var join_address_input: LineEdit = $JoinPanel/JoinVBox/JoinAddressInput
@@ -38,6 +41,7 @@ func _ready() -> void:
 		_set_status("Idle")
 
 	_update_map_size_label(map_size_slider.value)
+	version_label.text = "Version %s" % BuildInfo.get_version()
 	if TestHarness.is_active():
 		TestHarness.on_boot_menu_ready(self)
 
@@ -75,6 +79,16 @@ func _on_main_join_pressed() -> void:
 func _on_main_settings_pressed() -> void:
 	_show_panel(settings_panel)
 
+func _on_main_credits_pressed() -> void:
+	_show_panel(credits_panel)
+
+func _on_update_found(version: String) -> void:
+	update_button.text = "Download version %s" % version
+	update_button.show()
+
+func _on_update_pressed() -> void:
+	OS.shell_open(UpdateChecker.DOWNLOAD_PAGE_URL)
+
 func _on_back_pressed() -> void:
 	_show_panel(main_panel)
 	_set_status("Idle")
@@ -84,6 +98,7 @@ func _show_panel(panel: Control) -> void:
 	host_panel.visible = panel == host_panel
 	join_panel.visible = panel == join_panel
 	settings_panel.visible = panel == settings_panel
+	credits_panel.visible = panel == credits_panel
 
 func _set_status(text: String) -> void:
 	status_label.text = "Status: %s" % text
@@ -150,6 +165,6 @@ func _dress_menu() -> void:
 	backdrop.name = "Backdrop"
 	add_child(backdrop)
 	move_child(backdrop, 0)
-	for column in [$MainPanel/MainVBox, $HostPanel/HostVBox, $JoinPanel/JoinVBox, $SettingsPanel/SettingsVBox]:
+	for column in [$MainPanel/MainVBox, $HostPanel/HostVBox, $JoinPanel/JoinVBox, $SettingsPanel/SettingsVBox, $CreditsPanel/CreditsVBox]:
 		UI_FRAME.frame_behind(column)
 	($MainPanel/MainVBox/Title as Label).add_theme_font_size_override("font_size", 40)

@@ -35,6 +35,8 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if BuildInfo.is_release():
+		return
 	# F9: toggle simulated disconnect / reconnect for testing
 	if event is InputEventKey and event.pressed and event.keycode == KEY_F9:
 		if peer == null:

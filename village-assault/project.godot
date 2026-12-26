@@ -11,9 +11,10 @@ config_version=5
 [application]
 
 config/name="Village Assault"
+config/version="0.0.0-dev"
 run/main_scene="res://scenes/boot_menu.tscn"
 config/features=PackedStringArray("4.5", "Forward Plus")
-config/icon="res://icon.svg"
+config/icon="res://assets/app_icon.png"
 
 [display]
 
@@ -43,3 +44,4 @@ theme/custom="res://assets/ui/ui_theme.tres"
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0
+textures/vram_compression/import_etc2_astc=true

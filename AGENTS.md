@@ -34,6 +34,17 @@
 - Do not run Godot-based tests in parallel. GdUnit scenes and multiplayer harnesses can
   contend for local ENet ports and produce misleading failures.
 
+## Release Builds
+
+- `tools/build_release.py` exports from a filtered copy of the project. Player builds
+  leave out tests, GdUnit and `scripts/testing/`, and use `test_harness_stub.gd` as the
+  `TestHarness` autoload. Add any new `TestHarness` call to the stub; a test checks it.
+- `BuildInfo` holds the version and `is_release()`. Gate developer-only features with
+  it. The checkout's version stays `0.0.0-dev`, because the release tag sets the real one.
+- `UpdateChecker` only ever opens its own fixed download page. Never open or run
+  anything named by the response.
+- Anything new we bundle needs its license in `credits_text.gd`.
+
 ## Runtime and Multiplayer
 
 - The server is authoritative for terrain mutations, tactical orders, worker jobs,
