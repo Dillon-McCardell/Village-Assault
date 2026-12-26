@@ -912,7 +912,7 @@ func test_full_harvest_miner_does_not_deposit_without_reaching_base() -> void:
 	_clear_node(game)
 	_reset_runtime_state()
 
-func test_single_ore_depletion_keeps_full_miner_returning_until_deposit() -> void:
+func test_single_ore_depletion_keeps_the_job_until_deposit() -> void:
 	var game := _start_host_game()
 	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
 	var ore_tile := Vector2i(-1, -1)
@@ -951,7 +951,8 @@ func test_single_ore_depletion_keeps_full_miner_returning_until_deposit() -> voi
 
 	assert_bool(game.territory_manager.is_underground_tile(ore_tile)).is_true()
 	assert_bool(bool(miner.get_runtime_snapshot().get("cargo_full", false))).is_true()
-	assert_int(int(miner.get_runtime_snapshot().get("runtime_state", -1))).is_equal(MinerRuntimeState.RETURNING_TO_BASE)
+	# This pocket has no way out, and the status must say so.
+	assert_int(int(miner.get_runtime_snapshot().get("runtime_state", -1))).is_equal(MinerRuntimeState.BLOCKED)
 	assert_int(int(miner.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(MinerJobType.HARVEST)
 	assert_array(miner.get_miner_job().get("assigned_ore_tiles", [])).is_empty()
 
@@ -987,6 +988,7 @@ func test_unreachable_ore_does_not_take_damage_or_fill_cargo() -> void:
 	var attack_tile := ore + Vector2i.LEFT
 	territory.tile_map.erase_cell(territory.TERRAIN_LAYER, attack_tile)
 	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, attack_tile, 0, territory.TILE_UNDERGROUND)
+	territory._invalidate_miner_navigation()
 	var start := territory.get_standable_tile_for_world_position(territory.get_base_anchor_world(0))
 	miner.position = territory.stand_tile_to_world_position(start)
 	var goals: Array[Vector2i] = [attack_tile]

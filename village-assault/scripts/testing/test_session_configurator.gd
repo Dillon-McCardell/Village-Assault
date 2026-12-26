@@ -48,6 +48,7 @@ func validate_scenario(scenario: Dictionary) -> PackedStringArray:
 	_validate_surface(map_config, width, height, validation_errors)
 	_validate_edit_group(map_config.get("carve", {}), "map.carve", width, height, validation_errors)
 	_validate_edit_group(map_config.get("fill", {}), "map.fill", width, height, validation_errors)
+	_validate_point_list(map_config.get("ore", []), "map.ore", width, height, validation_errors)
 	_validate_explored(map_config.get("explored", []), width, height, validation_errors)
 	_validate_troops(scenario.get("troops", []), width, height, validation_errors)
 	_validate_camera(scenario.get("camera", {}), width, height, validation_errors)
@@ -73,6 +74,8 @@ func apply_terrain(game: Node, scenario: Dictionary) -> bool:
 	var filled_tiles := _collect_edit_tiles(map_config.get("fill", {}), territory)
 	if not territory.apply_test_terrain_layout(surface_heights, carved_tiles, filled_tiles):
 		return false
+	for raw_tile in map_config.get("ore", []):
+		territory.place_test_ore(_vector2i_from_array(raw_tile))
 	_apply_explored_fog(map_config.get("explored", []), territory)
 	return true
 
@@ -362,6 +365,13 @@ func _validate_automation(
 		return
 	if automation.get("type") == "troop_animation":
 		return
+	if automation.get("type") == "miner_ladders":
+		if get_troop_unit_ids(scenario).is_empty():
+			validation_errors.append("miner_ladders needs a miner as its first troop")
+		if (scenario["map"] as Dictionary).get("ore", []).is_empty():
+			validation_errors.append("miner_ladders needs map.ore")
+		_validate_point_list(automation.get("ladders_while_away"), "automation.ladders_while_away", width, height, validation_errors)
+		return
 	if automation.get("type") == "army_benchmark":
 		if int(automation.get("per_side", 100)) <= 0:
 			validation_errors.append("automation.per_side must be positive")
@@ -380,7 +390,7 @@ func _validate_automation(
 		return
 	if String(automation.get("type", "")) != "grouped_mining":
 		validation_errors.append(
-			"automation.type must be grouped_mining, hall_assault, troop_animation, match_lifecycle or army_benchmark"
+			"automation.type must be grouped_mining, hall_assault, troop_animation, miner_ladders, match_lifecycle or army_benchmark"
 		)
 	var command_role := String(automation.get("command_role", ""))
 	if command_role not in ["host", "client"]:

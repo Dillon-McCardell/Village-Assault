@@ -611,6 +611,13 @@ func _process_advance_order(delta: float) -> void:
 		_troop_occupancy_height_tiles
 	)
 	if forward_tile == TROOP_INVALID_TILE:
+		forward_tile = _territory_manager.get_troop_ladder_advance_target(
+			current_tile,
+			direction_x,
+			_troop_occupancy_width_tiles,
+			_troop_occupancy_height_tiles
+		)
+	if forward_tile == TROOP_INVALID_TILE:
 		_troop_movement_target_tile = TROOP_INVALID_TILE
 		return
 	_follow_troop_ground_target(forward_tile, delta)
@@ -620,15 +627,10 @@ func _process_move_order(delta: float) -> void:
 		issue_tactical_order(TacticalOrder.DEFEND)
 		return
 	if _troop_path_goal_tile == TROOP_INVALID_TILE:
-		var current_tile := _get_current_troop_stand_tile()
+		var current_tile := _get_current_troop_stand_tile(delta)
 		if current_tile == TROOP_INVALID_TILE:
 			return
-		_troop_path_tiles = _territory_manager.find_troop_path_to_nearest_reachable(
-			current_tile,
-			command_target_tile,
-			_troop_occupancy_width_tiles,
-			_troop_occupancy_height_tiles
-		)
+		_troop_path_tiles = _plan_troop_path(current_tile)
 		if _troop_path_tiles.is_empty():
 			issue_tactical_order(TacticalOrder.DEFEND)
 			return
@@ -639,6 +641,18 @@ func _process_move_order(delta: float) -> void:
 	var completed_tile := _troop_path_goal_tile
 	defense_anchor_tile = completed_tile
 	issue_tactical_order(TacticalOrder.DEFEND, completed_tile)
+
+func _plan_troop_path(current_tile: Vector2i) -> Array[Vector2i]:
+	return _territory_manager.find_troop_path_to_nearest_reachable(
+		current_tile,
+		command_target_tile,
+		_troop_occupancy_width_tiles,
+		_troop_occupancy_height_tiles
+	)
+
+## Called on each path tile before moving to the next. False makes the troop wait.
+func _is_ready_for_troop_step(_from_tile: Vector2i, _to_tile: Vector2i) -> bool:
+	return true
 
 func _process_retreat_order(delta: float) -> void:
 	if _territory_manager == null:
@@ -661,7 +675,7 @@ func _process_defend_order(delta: float) -> void:
 		return
 	if defense_anchor_tile == TROOP_INVALID_TILE:
 		_set_defense_anchor_from_current_position()
-	var current_tile := _get_current_troop_stand_tile()
+	var current_tile := _get_current_troop_stand_tile(delta)
 	if current_tile == TROOP_INVALID_TILE:
 		return
 	var anchor_world := _territory_manager.troop_stand_tile_to_world_position(defense_anchor_tile, _troop_occupancy_width_tiles)
@@ -678,6 +692,9 @@ func _follow_troop_path(delta: float) -> bool:
 		return false
 	while _troop_path_index < _troop_path_tiles.size():
 		var target_tile: Vector2i = _troop_path_tiles[_troop_path_index]
+		if _troop_path_index > 0 \
+				and not _is_ready_for_troop_step(_troop_path_tiles[_troop_path_index - 1], target_tile):
+			return true
 		if not _territory_manager.is_troop_standable_tile(
 			target_tile,
 			_troop_occupancy_width_tiles,
@@ -699,11 +716,11 @@ func _follow_troop_path(delta: float) -> bool:
 		return true
 	return false
 
-func _get_current_troop_stand_tile() -> Vector2i:
+func _get_current_troop_stand_tile(delta: float) -> Vector2i:
 	if _territory_manager == null:
 		return TROOP_INVALID_TILE
 	var current_tile := _get_troop_exact_stand_tile_from_position()
-	if _apply_troop_fall_if_unsupported(0.0, current_tile):
+	if _apply_troop_fall_if_unsupported(delta, current_tile):
 		return TROOP_INVALID_TILE
 	if current_tile == TROOP_INVALID_TILE:
 		current_tile = _territory_manager.get_troop_standable_tile_for_world_position(
@@ -769,7 +786,8 @@ func _apply_troop_fall_if_unsupported(delta: float, current_tile: Vector2i) -> b
 		_troop_fall_velocity = 0.0
 		return false
 	_troop_fall_velocity = minf(_troop_fall_velocity + TROOP_FALL_ACCELERATION * delta, TROOP_MAX_FALL_SPEED)
-	position.y += _troop_fall_velocity * delta
+	# Never skip a floor during a long frame.
+	position.y += minf(_troop_fall_velocity * delta, _territory_manager.tile_size)
 	var landed_tile := _territory_manager.get_troop_standable_tile_for_world_position(
 		position,
 		_troop_occupancy_width_tiles,

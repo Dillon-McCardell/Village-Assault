@@ -92,6 +92,9 @@ discovered a carved region, for example before ordering digs that chain to that 
 ]
 ```
 
+`map.ore` lists tiles that hold gold, for example `"ore": [[21, 14]]`. They must be
+solid ground.
+
 Each troop entry supports `type`, `team`, `tile`, optional `unit_id`, optional `frozen`,
 and optional `spawn_payload` overrides. `tile` is the troop's standing air tile. Supported
 types are `troop_grunt`, `troop_ranger`, `troop_brute`, `troop_scout`, and `troop_miner`.
@@ -115,6 +118,11 @@ An optional `automation` object with `type: "grouped_mining"` takes a
 `tiles`, and an optional positive `timeout_sec`. Automated workers should be marked
 `frozen` so both peers can observe their initial assignments before the harness releases
 the host-authoritative simulation.
+
+With `type: "miner_ladders"`, the first troop harvests `map.ore` and brings one load
+home. The client then disconnects, the host adds `ladders_while_away` and removes the
+second ladder it had, and the client reconnects. Both peers must have seen exactly
+`expected_ladder_log` before the disconnect and `expected_ladders` after it.
 
 With `type: "hall_assault"`, provide one combat troop for each side near its
 target, an `expected_health` pair in left/right order and an optional positive

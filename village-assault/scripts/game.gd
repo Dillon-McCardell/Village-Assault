@@ -179,6 +179,7 @@ func _physics_process(delta: float) -> void:
 	_process_spawn_queue()
 	_prune_dead_miner_state()
 	_prune_troop_selection()
+	_process_loose_ladders(delta)
 	_refresh_troop_command_ui(delta)
 	_process_troop_fog_reveal(delta)
 	_refresh_local_fog_vision(delta)
@@ -218,6 +219,8 @@ func _ready() -> void:
 	GameState.peer_disconnected_graceful.connect(_on_peer_disconnected_graceful)
 	GameState.peer_reconnected.connect(_on_peer_reconnected)
 	territory_manager.tile_destroyed.connect(_on_territory_tile_destroyed)
+	territory_manager.ladder_placed.connect(_on_territory_ladder_placed)
+	territory_manager.ladders_fell.connect(_on_territory_ladders_fell)
 	territory_manager.ore_revealed_for_team.connect(_on_ore_revealed_for_team)
 	territory_manager.ore_depleted.connect(_on_ore_depleted)
 	territory_manager.fog_revealed_for_team.connect(_on_fog_revealed_for_team)
@@ -1176,6 +1179,19 @@ func _on_territory_tile_destroyed(tile_pos: Vector2i) -> void:
 		return
 	_sync_destroyed_tile.rpc(tile_pos.x, tile_pos.y)
 
+func _on_territory_ladder_placed(tile_pos: Vector2i) -> void:
+	if not _is_multiplayer_server():
+		return
+	_sync_placed_ladder.rpc(tile_pos)
+
+func _on_territory_ladders_fell(tiles: Array[Vector2i]) -> void:
+	if _is_multiplayer_server():
+		_sync_fallen_ladders.rpc(tiles)
+
+func _process_loose_ladders(delta: float) -> void:
+	if GameState.is_match_active() and (multiplayer.multiplayer_peer == null or _is_multiplayer_server()):
+		territory_manager.update_loose_ladders(delta, units_root.get_children())
+
 func _on_ore_revealed_for_team(team: int, tiles: Array) -> void:
 	if not _is_multiplayer_server():
 		return
@@ -1222,8 +1238,19 @@ func _sync_world_state_to_peer(peer_id: int) -> void:
 		destroyed_tiles,
 		depleted_ore_tiles,
 		revealed_snapshot,
-		revealed_fog_snapshot
+		revealed_fog_snapshot,
+		territory_manager.get_ladder_tiles()
 	)
+
+@rpc("authority", "reliable")
+func _sync_placed_ladder(tile_pos: Vector2i) -> void:
+	if territory_manager != null:
+		territory_manager.apply_ladder(tile_pos)
+
+@rpc("authority", "reliable")
+func _sync_fallen_ladders(tiles: Array) -> void:
+	if territory_manager != null:
+		territory_manager.remove_ladders(_typed_tile_array(tiles))
 
 @rpc("authority", "reliable", "call_local")
 func _sync_destroyed_tile(tile_x: int, tile_y: int) -> void:
@@ -1255,7 +1282,8 @@ func _sync_world_state_snapshot(
 	destroyed_tiles: Array,
 	depleted_ore_tiles: Array,
 	revealed_snapshot: Dictionary,
-	revealed_fog_snapshot: Dictionary = {}
+	revealed_fog_snapshot: Dictionary = {},
+	ladder_tiles: Array = []
 ) -> void:
 	if territory_manager == null:
 		return
@@ -1263,7 +1291,8 @@ func _sync_world_state_snapshot(
 		destroyed_tiles,
 		depleted_ore_tiles,
 		revealed_snapshot,
-		revealed_fog_snapshot
+		revealed_fog_snapshot,
+		ladder_tiles
 	)
 
 @rpc("any_peer", "reliable")
@@ -1355,15 +1384,17 @@ func _apply_miner_group_job_request(
 		_apply_miner_job(unit_id, job)
 	return assignments
 
+const UNREACHABLE_WORK_COST: int = 1000000
+
 func _partition_miner_work(unit_ids: Array[int], tile_order: Array[Vector2i]) -> Dictionary:
 	var ordered_unit_ids := unit_ids.duplicate()
 	ordered_unit_ids.sort()
 	var assignments: Dictionary = {}
-	var distance_fields: Dictionary = {}
+	var travel_costs: Dictionary = {}
 	for unit_id in ordered_unit_ids:
 		var miner := get_unit_by_id(unit_id)
 		var start := territory_manager.get_standable_tile_for_world_position(miner.position)
-		distance_fields[unit_id] = territory_manager.get_miner_distance_field(start)
+		travel_costs[unit_id] = territory_manager.get_miner_work_costs(start, tile_order)
 		assignments[unit_id] = [] as Array[Vector2i]
 	for tile in tile_order:
 		var best_unit_id := -1
@@ -1372,7 +1403,7 @@ func _partition_miner_work(unit_ids: Array[int], tile_order: Array[Vector2i]) ->
 		for unit_id in ordered_unit_ids:
 			var assigned_tiles: Array[Vector2i] = assignments[unit_id]
 			var workload := assigned_tiles.size()
-			var score := float(_get_miner_path_distance(unit_id, tile, distance_fields[unit_id]) + workload)
+			var score := float(int(travel_costs[unit_id].get(tile, UNREACHABLE_WORK_COST)) + workload)
 			if best_unit_id == -1 \
 				or score < best_score \
 				or (is_equal_approx(score, best_score) and workload < best_workload) \
@@ -1382,27 +1413,6 @@ func _partition_miner_work(unit_ids: Array[int], tile_order: Array[Vector2i]) ->
 				best_workload = workload
 		(assignments[best_unit_id] as Array[Vector2i]).append(tile)
 	return assignments
-
-func _get_miner_path_distance(unit_id: int, target_tile: Vector2i, distance_field: Variant = null) -> int:
-	if distance_field is Dictionary:
-		var best := 1000000
-		for stand in territory_manager.get_miner_attack_tiles(target_tile):
-			best = mini(best, int(distance_field.get(stand, 1000000)))
-		return best
-	var miner := get_unit_by_id(unit_id)
-	if miner == null or territory_manager == null:
-		return 1000000
-	var start_tile := territory_manager.get_standable_tile_for_world_position(miner.position)
-	if start_tile == Vector2i(-1, -1):
-		return 1000000
-	var stand_tiles: Array[Vector2i] = []
-	for stand_tile in territory_manager.get_miner_attack_tiles(target_tile):
-		if territory_manager.is_standable_tile(stand_tile):
-			stand_tiles.append(stand_tile)
-	if stand_tiles.is_empty():
-		return 1000000
-	var path := territory_manager.find_miner_path(start_tile, stand_tiles)
-	return path.size() if not path.is_empty() else 1000000
 
 func _troop_supports_role_action(troop: Node, action_id: String) -> bool:
 	if not troop.has_method("get_role_actions"):
@@ -1962,6 +1972,7 @@ func get_test_snapshot() -> Dictionary:
 		"result_title": _result_panel.get_title_text() if _result_panel.is_result_visible() else "",
 		"destroyed_terrain_tiles": territory_manager.get_destroyed_terrain_tiles() if territory_manager != null else [],
 		"depleted_ore_tiles": territory_manager.get_depleted_ore_tiles() if territory_manager != null else [],
+		"ladder_tiles": territory_manager.get_ladder_tiles() if territory_manager != null else [],
 		"revealed_ore_snapshot": territory_manager.get_revealed_ore_snapshot() if territory_manager != null else {},
 		"revealed_fog_snapshot": territory_manager.get_revealed_fog_snapshot() if territory_manager != null else {},
 	}

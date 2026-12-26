@@ -223,6 +223,14 @@ def verify_automation_states(
             if missing:
                 raise SessionError(f"{role} never showed {sorted(missing)}")
         return
+    if automation.get("type") == "miner_ladders":
+        for role, state in states.items():
+            for key in ("ladder_log", "ladders"):
+                if state.get(key) != automation[f"expected_{key}"]:
+                    raise SessionError(f"{role} saw unexpected {key}: {state.get(key)}")
+        if set(states) != {"host", "client"}:
+            raise SessionError(f"Miner ladders needs both peers: {sorted(states)}")
+        return
     if automation.get("type") == "hall_assault":
         if set(states) != {"host", "client"} or not all(
             state.get("hall_health") == automation["expected_health"] for state in states.values()

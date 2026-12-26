@@ -39,12 +39,14 @@ func _clear_and_fill_ground(manager: TerritoryManager, tiles: Array[Vector2i]) -
 	for tile in tiles:
 		manager.tile_map.set_cell(manager.TERRAIN_LAYER, tile, 0, manager.TILE_DIRT)
 		manager._tile_health[tile] = manager.TILE_HEALTH_DEFAULT
+	manager._invalidate_miner_navigation()
 
 func _make_underground_air(manager: TerritoryManager, tile: Vector2i) -> void:
 	manager.tile_map.erase_cell(manager.TERRAIN_LAYER, tile)
 	manager.tile_map.erase_cell(manager.RESOURCE_LAYER, tile)
 	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, tile, 0, manager.TILE_UNDERGROUND)
 	manager._tile_health.erase(tile)
+	manager._invalidate_miner_navigation()
 
 func test_spawn_positions_always_land_inside_team_territory() -> void:
 	_terrain_harness.reset_runtime_state()
@@ -820,37 +822,6 @@ func test_destroyed_tiles_become_underground_air() -> void:
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
-func test_miner_walk_neighbors_allow_one_tile_climb_and_two_tile_drop_only() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(12, 12, 9998)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	_clear_and_fill_ground(manager, [
-		Vector2i(2, 5),
-		Vector2i(3, 5),
-		Vector2i(4, 4),
-		Vector2i(4, 7),
-	])
-
-	var start_tile := Vector2i(3, 4)
-	var neighbors: Array[Vector2i] = manager.get_miner_walk_neighbors(start_tile)
-
-	assert_bool(neighbors.has(Vector2i(2, 4))).is_true()
-	assert_bool(neighbors.has(Vector2i(4, 3))).is_true()
-	assert_bool(neighbors.has(Vector2i(4, 6))).is_false() # Sealed below the step.
-	assert_bool(neighbors.has(Vector2i(4, 2))).is_false()
-	assert_bool(neighbors.has(Vector2i(4, 5))).is_false()
-
-	manager.destroy_tile(Vector2i(4, 4))
-	assert_bool(manager.get_miner_walk_neighbors(start_tile).has(Vector2i(4, 6))).is_true()
-	_clear_and_fill_ground(manager, [Vector2i(3, 5), Vector2i(4, 8)])
-	assert_bool(manager.get_miner_walk_neighbors(start_tile).has(Vector2i(4, 7))).is_false()
-	_clear_and_fill_ground(manager, [Vector2i(3, 5), Vector2i(3, 3), Vector2i(4, 4)])
-	assert_bool(manager.get_miner_walk_neighbors(start_tile).has(Vector2i(4, 3))).is_false()
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
 func test_stand_surface_world_y_at_x_snaps_to_nearest_supported_floor() -> void:
 	_terrain_harness.reset_runtime_state()
 	GameState.set_world_settings(12, 12, 9999)
@@ -1565,8 +1536,9 @@ func test_nearest_miner_work_uses_distance_then_stable_target_coordinates() -> v
 	var path: Array[Vector2i] = chosen["path"]
 	assert_vector(path[0]).is_equal(Vector2i(10, 7))
 	assert_vector(path[-1]).is_equal(Vector2i(7, 7))
-	var distances := manager.get_miner_distance_field(Vector2i(10, 7))
-	assert_int(int(distances[path[-1]])).is_equal(path.size())
+	var costs := manager.get_miner_work_costs(Vector2i(10, 7), targets)
+	assert_int(int(costs[Vector2i(6, 8)])).is_equal(path.size())
+	assert_int(int(costs[Vector2i(14, 8)])).is_equal(path.size())
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
