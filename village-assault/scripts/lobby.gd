@@ -6,6 +6,7 @@ const UI_FRAME: GDScript = preload("res://scripts/ui/ui_frame.gd")
 @onready var status_label: Label = $VBox/StatusLabel
 @onready var player_label: Label = $VBox/PlayerLabel
 @onready var start_button: Button = $VBox/StartButton
+@onready var leave_button: Button = $VBox/LeaveButton
 
 const GAME_SCENE: String = "res://scenes/game.tscn"
 const BOOT_MENU_SCENE: String = "res://scenes/boot_menu.tscn"
@@ -14,6 +15,11 @@ var _disconnect_overlay_scene: PackedScene = preload("res://scenes/ui/disconnect
 var _disconnect_overlay: CanvasLayer
 
 var _player_count: int = 1
+## The client that said goodbye, so its disconnect isn't mistaken for a dropout.
+var _leaving_peer: int = 0
+
+## Time for the goodbye to arrive before the connection closes.
+const LEAVE_NOTICE_SEC: float = 0.1
 
 func _has_active_multiplayer_peer() -> bool:
 	return multiplayer.multiplayer_peer != null
@@ -83,11 +89,34 @@ func _update_ui() -> void:
 			status_label.text = "Waiting for player..."
 			start_button.disabled = true
 		start_button.visible = true
+		leave_button.text = "Leave Lobby" if _player_count == 2 else "Cancel"
 	else:
 		status_label.text = "Waiting for host to start..."
 		start_button.visible = false
+		leave_button.text = "Leave Lobby"
 	if TestHarness.is_active():
 		TestHarness.on_lobby_state_changed(self)
+
+## Leaves on purpose. The other player is told, so nobody waits for a reconnect.
+func _on_leave_pressed() -> void:
+	leave_button.disabled = true
+	start_button.disabled = true
+	if _get_connected_peer_count() > 0:
+		_announce_leaving.rpc()
+		await get_tree().create_timer(LEAVE_NOTICE_SEC).timeout
+	_on_return_to_menu_pressed()
+
+@rpc("any_peer", "reliable")
+func _announce_leaving() -> void:
+	_on_peer_leaving(multiplayer.get_remote_sender_id())
+
+func _on_peer_leaving(peer_id: int) -> void:
+	if _is_multiplayer_server():
+		if GameState.get_team_for_peer(peer_id) != GameState.Team.NONE:
+			_leaving_peer = peer_id
+	elif peer_id == 1:
+		BootMenu.return_status_message = "The host closed the game"
+		_on_return_to_menu_pressed()
 
 func _on_start_pressed() -> void:
 	if not _is_multiplayer_server() or _player_count != 2:
@@ -101,7 +130,12 @@ func start_game() -> void:
 
 # --- Disconnect handling (Tasks 7.1, 7.2) ---
 
-func _on_peer_disconnected_graceful(_peer_id: int) -> void:
+func _on_peer_disconnected_graceful(peer_id: int) -> void:
+	if peer_id == _leaving_peer:
+		# Free the seat at once instead of holding it for a reconnect.
+		_leaving_peer = 0
+		GameState.clear_inactive_peer(peer_id)
+		return
 	_disconnect_overlay.show_client_disconnected()
 
 func _on_peer_reconnected(_peer_id: int) -> void:

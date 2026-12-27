@@ -140,7 +140,8 @@
   `territory._invalidate_miner_navigation()`.
 - `LadderUpkeep` drops ladders that lead nowhere once they have been empty for two
   seconds. A ladder stays if it joins two levels of ground, bridges a gap, reaches
-  known ore or has a troop on it. It only rechecks ladders near changed tiles, so
+  known ore, has a troop on it, or stands on the ground with terrain beside any part
+  above its lowest tile. It only rechecks ladders near changed tiles, so
   report any new kind of terrain change with `note_change()`.
 - Clear committed and transient path state whenever an order or miner job changes.
   Rebuild only when a new order begins or a terrain mutation invalidates the next path

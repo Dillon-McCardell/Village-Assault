@@ -90,6 +90,8 @@ func _on_update_pressed() -> void:
 	OS.shell_open(UpdateChecker.DOWNLOAD_PAGE_URL)
 
 func _on_back_pressed() -> void:
+	# Going back gives up on a connection that is still being made.
+	NetworkManager.shutdown()
 	_show_panel(main_panel)
 	_set_status("Idle")
 
