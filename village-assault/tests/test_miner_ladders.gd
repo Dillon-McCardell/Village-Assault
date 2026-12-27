@@ -462,6 +462,39 @@ func test_ladders_that_lead_nowhere_fall_apart() -> void:
 	assert_bool(territory.has_ladder(Vector2i(35, 10))).is_true()
 	_cleanup(game)
 
+func test_a_ladder_in_an_unfinished_shaft_stays_when_the_miner_leaves() -> void:
+	var game := _game()
+	var territory: TerritoryManager = game.territory_manager
+	# Digging up from a tunnel that is closed off from the surface.
+	_carve(game, [Rect2i(20, 18, 10, 1)])
+	var miner := _spawn(game, "troop_miner", Vector2i(22, 18))
+	_dig(game, miner, _column(24, 12, 6))
+	assert_bool(_run([miner], 60.0, _is_idle.bind(miner))).is_true()
+	var built := _placed.duplicate()
+	assert_int(built.size()).is_greater(3)
+	_dig(game, miner, [Vector2i(30, 18), Vector2i(31, 18)] as Array[Vector2i])
+	assert_bool(_run([miner], 60.0, _is_idle.bind(miner))).is_true()
+	_run([miner], 5.0)
+	assert_array(territory.get_ladder_tiles()).is_equal(built)
+	# Without a floor under it, all but the one bridging the new hole fall.
+	territory.destroy_tile(Vector2i(24, 19))
+	_run([miner], 5.0)
+	assert_array(territory.get_ladder_tiles()).is_equal([Vector2i(24, 18)])
+	_cleanup(game)
+
+func test_only_terrain_beside_the_upper_part_anchors_a_ladder() -> void:
+	var game := _game()
+	var territory: TerritoryManager = game.territory_manager
+	# One room with a block on its floor. The second ladder stands beside it.
+	_carve(game, [Rect2i(20, 10, 12, 5), Rect2i(20, 15, 5, 1), Rect2i(26, 15, 6, 1)])
+	var leaning := _column(20, 11, 5)
+	for tile: Vector2i in leaning + _column(24, 11, 5) + ([Vector2i(31, 15)] as Array[Vector2i]):
+		territory.apply_ladder(tile)
+	_run([], 4.0)
+	# Against the wall it stays. Beside only a low block, or one tile tall, it falls.
+	assert_array(territory.get_ladder_tiles()).is_equal(leaning)
+	_cleanup(game)
+
 func test_a_ladder_holds_while_a_troop_is_on_it() -> void:
 	var game := _game()
 	var territory: TerritoryManager = game.territory_manager

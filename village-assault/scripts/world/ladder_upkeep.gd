@@ -3,7 +3,8 @@ extends RefCounted
 
 ## Finds ladders that no longer lead anywhere, so finished digs don't stay
 ## cluttered. A ladder earns its place on the shortest climb between two levels of
-## walkable ground, as a bridge over a gap, or on the way to ore still to be mined.
+## walkable ground, as a bridge over a gap, on the way to ore still to be mined, or
+## when it stands on the ground against terrain, like one in an unfinished shaft.
 ## Anything else falls apart once it has been unused for a moment.
 
 const CHECK_INTERVAL_SEC: float = 0.5
@@ -69,6 +70,11 @@ func find_loose_ladders(ladders: Array) -> Dictionary:
 	var spots: Dictionary = {}
 	for ladder: Vector2i in ladders:
 		loose[ladder] = true
+	for ladder: Vector2i in ladders:
+		if _is_ground(ladder):
+			for anchored in _get_anchored_column(ladder):
+				loose.erase(anchored)
+	for ladder: Vector2i in ladders:
 		for spot in [ladder, ladder + Vector2i.UP]:
 			if _territory.is_walkable_air_tile(spot):
 				spots[spot] = _get_landing_rows(spot)
@@ -94,6 +100,21 @@ func find_loose_ladders(ladders: Array) -> Dictionary:
 		if not climb.is_empty():
 			loose.erase(climb[0] + Vector2i.DOWN)
 	return loose
+
+## The unbroken ladders standing on a ground tile, if any above the lowest touches
+## terrain at its side. Otherwise nothing.
+func _get_anchored_column(lowest: Vector2i) -> Array[Vector2i]:
+	var column: Array[Vector2i] = [lowest]
+	var touches_terrain := false
+	var ladder := lowest + Vector2i.UP
+	while _territory.has_ladder(ladder):
+		column.append(ladder)
+		touches_terrain = touches_terrain or _territory.has_ground_at_tile(ladder + Vector2i.LEFT) \
+			or _territory.has_ground_at_tile(ladder + Vector2i.RIGHT)
+		ladder += Vector2i.UP
+	if not touches_terrain:
+		column.clear()
+	return column
 
 ## Straight across a gap from ground on the left of `start` to ground on the right.
 func _find_bridge(start: Vector2i, spots: Dictionary) -> Array[Vector2i]:
