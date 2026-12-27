@@ -30,6 +30,7 @@ HARNESS = 'TestHarness="*res://scripts/testing/test_harness.gd"'
 HARNESS_STUB = 'TestHarness="*res://scripts/testing/test_harness_stub.gd"'
 DEV_VERSION = 'config/version="0.0.0-dev"'
 STUB_FILES = {"scripts/testing/test_harness_stub.gd", "scripts/testing/test_harness_stub.gd.uid"}
+VERSION_FORMAT = r"\d{1,4}\.\d{1,4}\.\d{1,4}(-(alpha|beta)(\.\d{1,4})?)?"
 LEFT_OUT = ("addons/gdUnit4/", "tests/", "test_sessions/", "scripts/tools/", "scripts/testing/runtime_benchmark")
 LEFT_OUT_SUFFIXES = (".aseprite", ".md", "terrain_tiles_source.png", "terrain_tiles_source.png.import")
 
@@ -54,9 +55,13 @@ def is_shipped(path: str, with_harness: bool) -> bool:
     return with_harness or not path.startswith("scripts/testing/")
 
 
+def numeric_version(version: str) -> str:
+    return version.split("-")[0]
+
+
 def replace_once(text: str, old: str, new: str) -> str:
     if text.count(old) != 1:
-        raise BuildError(f"project.godot should contain exactly one {old!r}")
+        raise BuildError(f"Expected exactly one {old!r} in the project settings")
     return text.replace(old, new)
 
 
@@ -75,6 +80,13 @@ def stage_project(target: Path, version: str, with_harness: bool) -> None:
         text = replace_once(text, HARNESS, HARNESS_STUB)
     text = re.sub(r"\[editor_plugins\]\n.*?(?=\n\[)", "", text, flags=re.DOTALL)
     settings.write_text(text, encoding="utf-8")
+    # Windows and macOS only accept numbers in a file's own version.
+    presets = target / "export_presets.cfg"
+    text = presets.read_text(encoding="utf-8")
+    for name in ("file_version", "product_version", "short_version", "version"):
+        numbers = numeric_version(version) + (".0" if name in ("file_version", "product_version") else "")
+        text = replace_once(text, f'application/{name}=""', f'application/{name}="{numbers}"')
+    presets.write_text(text, encoding="utf-8")
 
 
 def godot(binary: str, project: Path, *arguments: str, strict: bool = True) -> None:
@@ -120,13 +132,13 @@ def build_windows(binary: str, project: Path, work: Path, output: Path, version:
     godot(binary, project, "--export-release", "Windows", str(contents / "VillageAssault.exe"))
     icon = work / "icon.ico"
     write_ico(work, project / "assets/app_icon.png", icon)
-    run(["makensis", "-V2", "-WX", f"-DVERSION={version}", f"-DSOURCE_DIR={contents}",
+    run(["makensis", "-V2", "-WX", f"-DVERSION={version}", f"-DNUMERIC_VERSION={numeric_version(version)}", f"-DSOURCE_DIR={contents}",
          f"-DOUTPUT={output}", f"-DICON={icon}", str(ROOT_DIR / "tools/release/windows_installer.nsi")])
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--version", required=True, help="Three numbers, like 0.1.0. A leading v is ignored.")
+    parser.add_argument("--version", required=True, help="Like 0.1.0 or 0.1.0-alpha. A leading v is ignored.")
     parser.add_argument("--platform", choices=["all", "mac", "windows"], default="all")
     parser.add_argument("--output-dir", type=Path, default=ROOT_DIR / "dist")
     parser.add_argument("--godot-bin", default=os.environ.get("GODOT_BIN", "/Applications/Godot.app/Contents/MacOS/Godot"))
@@ -135,8 +147,8 @@ def main() -> int:
     args = parser.parse_args()
     version = args.version.removeprefix("v")
     try:
-        if not re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", version):
-            raise BuildError(f"Version must be three numbers like 0.1.0, not {args.version!r}")
+        if not re.fullmatch(VERSION_FORMAT, version):
+            raise BuildError(f"Version must look like 0.1.0, 0.1.0-alpha or 0.1.0-beta.2, not {args.version!r}")
         args.output_dir.mkdir(parents=True, exist_ok=True)
         output_dir = args.output_dir.resolve()
         suffix = "-test-harness" if args.with_test_harness else ""

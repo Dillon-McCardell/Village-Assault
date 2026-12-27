@@ -27,7 +27,7 @@ check "the image has a link to Applications" test -L "$mount/Applications"
 cp -R "$mount/Village Assault.app" "$app"
 check "the signature is intact" codesign --verify --deep --strict "$app"
 check "it runs on Apple silicon and Intel" test "$(lipo -archs "$app/Contents/MacOS/Village Assault")" = "x86_64 arm64"
-check "it is version $version" test "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "$version"
+check "it is version $version" test "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "${version%%-*}"
 log="$work/run.log"
 run_game() { "$app/Contents/MacOS/Village Assault" --headless --quit-after 120 >"$log" 2>&1; }
 check "it starts and closes" run_game

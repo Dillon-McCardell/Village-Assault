@@ -5,6 +5,8 @@ extends RefCounted
 ## version into the project setting; a checkout always says "0.0.0-dev".
 
 const VERSION_SETTING: String = "application/config/version"
+## Like 0.1.0, 0.1.0-alpha or 0.1.0-beta.2.
+const VERSION_FORMAT: String = "^v?(\\d{1,4})\\.(\\d{1,4})\\.(\\d{1,4})(?:-(alpha|beta)(?:\\.(\\d{1,4}))?)?$"
 
 static func get_version() -> String:
 	return str(ProjectSettings.get_setting(VERSION_SETTING, "0.0.0-dev"))
@@ -13,25 +15,24 @@ static func get_version() -> String:
 static func is_release() -> bool:
 	return OS.has_feature("template") and not OS.is_debug_build()
 
-## True when `candidate` is a later release than `current`. Anything that isn't
-## three numbers, with or without a leading "v", is never newer.
+## True when `candidate` is a later release than `current`. An alpha comes before
+## its beta, and both before the finished version. Anything else is never newer.
 static func is_newer(candidate: String, current: String) -> bool:
-	var candidate_parts := _parse(candidate)
-	var current_parts := _parse(current)
-	if candidate_parts.is_empty() or current_parts.is_empty():
+	var candidate_order := _get_order(candidate)
+	var current_order := _get_order(current)
+	if candidate_order.is_empty() or current_order.is_empty():
 		return false
-	for index in range(3):
-		if candidate_parts[index] != current_parts[index]:
-			return candidate_parts[index] > current_parts[index]
+	for index in range(candidate_order.size()):
+		if candidate_order[index] != current_order[index]:
+			return candidate_order[index] > current_order[index]
 	return false
 
-static func _parse(version: String) -> PackedInt32Array:
-	var parts := version.trim_prefix("v").split(".")
-	var numbers := PackedInt32Array()
-	if parts.size() != 3:
-		return numbers
-	for part in parts:
-		if not part.is_valid_int() or part.length() > 6 or part.to_int() < 0:
-			return PackedInt32Array()
-		numbers.append(part.to_int())
-	return numbers
+static func _get_order(version: String) -> PackedInt32Array:
+	var found := RegEx.create_from_string(VERSION_FORMAT).search(version)
+	if found == null:
+		return PackedInt32Array()
+	var stage: int = {"alpha": 0, "beta": 1, "": 2}[found.get_string(4)]
+	return PackedInt32Array([
+		found.get_string(1).to_int(), found.get_string(2).to_int(), found.get_string(3).to_int(),
+		stage, found.get_string(5).to_int(),
+	])

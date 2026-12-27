@@ -1,11 +1,11 @@
 name: Release
 
-# A version tag like v0.1.0 builds both installers, tests them on real Windows and
+# A version tag like v0.1.0-alpha builds both installers, tests them on real Windows and
 # Mac machines, and drafts a GitHub release. A person publishes the draft.
 # Pull requests that touch the release tools do everything except the draft.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+-*"]
   pull_request:
     paths:
       - ".github/workflows/release.yml"
@@ -39,7 +39,7 @@ jobs:
           persist-credentials: false
       - id: version
         run: |
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="${GITHUB_REF_NAME#v}"; else version=0.0.1; fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then version="${GITHUB_REF_NAME#v}"; else version=0.0.1-alpha; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - id: godot-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -147,4 +147,6 @@ jobs:
       - run: |
           (cd installers && sha256sum VillageAssault* > SHA256SUMS.txt)
           sed "s/VERSION/$VERSION/g" tools/release/release_notes.md > notes.md
+          # Not marked as a pre-release: GitHub leaves those out of its latest release,
+          # which is what the game checks for updates.
           gh release create "v$VERSION" --draft --verify-tag --title "Village Assault $VERSION" --notes-file notes.md installers/*

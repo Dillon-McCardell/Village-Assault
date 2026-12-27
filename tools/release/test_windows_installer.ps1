@@ -35,7 +35,8 @@ try {
         Check (Test-Path $File) "created $File"
     }
     Check ((Get-ItemProperty $Registry).DisplayVersion -eq $Version) "Installed apps lists version $Version"
-    Check ((Get-Item $Game).VersionInfo.ProductVersion -like "$Version*") "the game file says version $Version"
+    $Numbers = $Version.Split("-")[0]
+    Check ((Get-Item $Game).VersionInfo.ProductVersion -like "$Numbers*") "the game file says version $Numbers"
 
     $Run = Start-Process -FilePath $Game -ArgumentList "--headless", "--quit-after", "120" -Wait -PassThru
     Check ($Run.ExitCode -eq 0) "the installed game starts and closes"

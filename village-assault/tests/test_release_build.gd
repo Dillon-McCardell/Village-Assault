@@ -18,10 +18,12 @@ func _close(menu: BootMenu) -> void:
 	GameState.reset_all()
 
 func test_versions_compare_by_number() -> void:
-	for pair: Array in [["0.1.1", "0.1.0"], ["v0.2.0", "0.1.9"], ["1.0.0", "0.99.99"], ["0.10.0", "0.9.0"]]:
+	for pair: Array in [["0.1.1", "0.1.0"], ["v0.2.0", "0.1.9"], ["1.0.0", "0.99.99"], ["0.10.0", "0.9.0"],
+			["0.1.0", "0.1.0-alpha"], ["0.1.0-beta", "0.1.0-alpha.3"], ["0.1.0-alpha.2", "0.1.0-alpha"],
+			["v0.1.1-alpha", "0.1.0"]]:
 		assert_bool(BuildInfo.is_newer(pair[0], pair[1])).is_true()
 		assert_bool(BuildInfo.is_newer(pair[1], pair[0])).is_false()
-	for other in ["0.1.0", "v0.1.0", "", "latest", "0.2", "0.2.0-beta", "0.2.0.1", "0.-2.0", "9999999.0.0"]:
+	for other in ["0.1.0", "v0.1.0", "", "latest", "0.2", "0.2.0-rc1", "0.2.0-alpha-x", "0.2.0.1", "0.-2.0", "9999999.0.0"]:
 		assert_bool(BuildInfo.is_newer(other, "0.1.0")).is_false()
 	# A checkout never claims to be older than a release.
 	assert_bool(BuildInfo.is_newer("9.0.0", "0.0.0-dev")).is_false()

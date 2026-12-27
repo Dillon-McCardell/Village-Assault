@@ -204,7 +204,7 @@ authoring is documented in
 `./tools/build_release.py --version 0.1.0` builds both installers into `dist/` on a
 Mac. It needs Godot's export templates and `brew install makensis`.
 
-To release, push a version tag such as `v0.1.0`. GitHub Actions builds the
+To release, push a version tag such as `v0.1.0` or `v0.1.0-alpha`. GitHub Actions builds the
 installers, installs and plays them on Windows and Mac machines, and drafts a
 release. Check the draft, then publish it. Players then see a Download button in the
 main menu.

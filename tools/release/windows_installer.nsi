@@ -1,5 +1,6 @@
 ; Windows installer, built by tools/build_release.py, which passes:
-;   VERSION     like 0.1.0
+;   VERSION     like 0.1.0-alpha
+;   NUMERIC_VERSION  the same without the label
 ;   SOURCE_DIR  the exported game
 ;   OUTPUT      the installer to write
 ;   ICON        an .ico file
@@ -19,7 +20,7 @@ InstallDir "$LOCALAPPDATA\Programs\${NAME}"
 SetCompressor /SOLID lzma
 BrandingText "${NAME} ${VERSION}"
 
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${NUMERIC_VERSION}.0"
 VIAddVersionKey "ProductName" "${NAME}"
 VIAddVersionKey "FileDescription" "${NAME} Setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
