@@ -36,6 +36,9 @@ func _on_tactical_order_replaced() -> void:
 	_scan_remaining = 0.0
 	_target = null
 
+func _on_knocked_down() -> void:
+	_scan_remaining = 0.0
+
 func _engage_range() -> float:
 	return attack_range if current_order != TacticalOrder.MOVE else move_engage_range
 

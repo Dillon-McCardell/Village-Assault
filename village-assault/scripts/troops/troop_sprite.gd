@@ -27,6 +27,22 @@ const LADDER_TOP := &"ladder_top"
 const LADDER_UP := &"ladder_up"
 const LADDER_DOWN := &"ladder_down"
 const LADDER_HURT := &"ladder_hurt"
+## At an enemy one block higher or lower. These share ATTACK's timing.
+const ATTACK_UP := &"attack_up"
+const ATTACK_DOWN := &"attack_down"
+## Dropping straight down, and hitting the ground.
+const FALL := &"fall"
+const LAND := &"land"
+## Behind the result screen. Nobody won a draw, so both sides sulk.
+const CHEER := &"cheer"
+const SULK := &"sulk"
+## Leaving the smoke he was summoned in.
+const ARRIVE := &"arrive"
+## Hit by a heavy blow: in the air, hitting the ground, lying dazed, getting up.
+const KNOCKED := &"knocked"
+const SLAM := &"slam"
+const LIE := &"lie"
+const GET_UP := &"get_up"
 const RUNG_SPACING: float = 8.0
 ## Where the feet go, from the top of a ladder tile, for boots to rest on its rung.
 const RUNG_FEET: float = 3.0
@@ -66,6 +82,27 @@ const STRIKE_SEC: float = 0.1
 ## walking and fighting back.
 const HURT_GAP_SEC: float = 0.6
 
+## Walking off right after a fall still shows this much of the landing.
+const LAND_MIN_SEC: float = 0.16
+## Someone climbing still hangs from the ledge until this far along.
+const CLIMB_ON_TOP: float = 0.77
+## A fighter caught mid-step is drawn in the middle of a block, which may be where
+## his enemy stands. The enemy's picture makes this much room, up to a limit.
+const FIGHT_GAP: float = 12.0
+const FIGHT_PUSH_MAX: float = 10.0
+const FIGHT_PUSH_SPEED: float = 60.0
+## Moving straight down further than this in one frame is landing early, not walking.
+const SNAP_DROP: float = 8.0
+## A knocked down troop flies in an arc this high.
+const KNOCK_ARC: float = 12.0
+## Lying down reaches this much further past his own block, behind and ahead.
+const LYING_REACH_BACK: float = 4.0
+const LYING_REACH_AHEAD: float = 3.0
+## Each troop waits up to this long to react to the result, so nobody is in step.
+const FINALE_WAIT_SEC: float = 0.6
+## Nothing moves once a match is over, so anyone in mid-air is lowered to the ground.
+const FINALE_DROP_SPEED: float = 300.0
+
 @export var sheet: TroopSheet
 
 var animation: StringName = IDLE
@@ -98,6 +135,21 @@ var _ladder_shift: float = 0.0
 var _ladder_opponent: Node2D = null
 var _attack_animation: StringName = ATTACK
 var _last_crowd_x: float = 0.0
+var _falling: bool = false
+## A falling troop is put on the ground up to a block early. The picture covers the
+## rest of the way itself, this far above the troop.
+var _fall_lag: float = 0.0
+var _fall_speed: float = 0.0
+## The part of a knockdown being shown, which goes on by itself if the match ends.
+var _knock_phase: int = 0
+var _knock_time: float = 0.0
+## Keeps two fighters from being drawn on top of each other around a step.
+var _fighting: bool = false
+var _holds_step_origin: bool = false
+var _fight_push: float = 0.0
+var _fight_push_goal: float = 0.0
+var _finale_time: float = -1.0
+var _finale_drop: float = 0.0
 var _shown_frame: int = -1
 var _shown_team: int = GameState.Team.NONE
 
@@ -122,7 +174,8 @@ func advance(delta: float) -> void:
 	_hurt_wait += delta
 	_daze_remaining -= delta
 	_walk_remaining -= delta
-	if not _troop.position.is_equal_approx(_last_position):
+	var moved: bool = not _troop.position.is_equal_approx(_last_position)
+	if moved:
 		_last_move = _troop.position - _last_position
 		_last_position = _troop.position
 		_walk_remaining = WALK_HOLD_SEC
@@ -132,6 +185,17 @@ func advance(delta: float) -> void:
 	_last_crowd_x = crowd.x
 	_track_step(delta)
 	_track_ladder()
+	var landed := _track_fall(moved, delta)
+	_track_knockdown(delta)
+	_track_finale(delta)
+	var was_fighting := _fighting
+	_fighting = _troop.current_status == _troop.TroopStatus.ENGAGING_ENEMY
+	if _fighting and (not was_fighting or _troop.attack_count != _seen_attacks):
+		_make_room_to_fight()
+	elif not _fighting or moved:
+		_holds_step_origin = false
+		_fight_push_goal = 0.0
+	_fight_push = move_toward(_fight_push, _fight_push_goal, FIGHT_PUSH_SPEED * delta)
 	if _troop.attack_count != _seen_attacks:
 		# The first look at a troop only records hits from before it was seen.
 		if _seen_attacks >= 0:
@@ -147,39 +211,63 @@ func advance(delta: float) -> void:
 		_seen_hits = _troop.hit_count
 	if _attacking and _is_attack_over():
 		_attacking = false
-	if not _attacking or not _is_at_ladder():
+	if not _attacking or (_attack_animation in [LADDER_UP, LADDER_DOWN] and not _is_at_ladder()):
 		_ladder_opponent = null
 		_attack_animation = ATTACK
 	_ladder_shift = move_toward(_ladder_shift, _get_ladder_shift_goal(), LADDER_SHIFT_SPEED * delta)
 	var stepping := _step != &"" and not _attacking and _walk_remaining > 0.0
+	if _knock_phase != _troop.KnockPhase.NONE:
+		_attacking = false
+		_hurt_pending = false
 	if _hurt_pending and _hurt_wait > HURT_EXPIRY_SEC:
 		_hurt_pending = false
-	if _hurt_pending and not stepping and not (_attacking and _attack_time < STRIKE_SEC):
+	if _hurt_pending and not stepping and not _is_dropping() and not (_attacking and _attack_time < STRIKE_SEC):
 		_hurt_pending = false
 		_since_hurt = 0.0
-		_play(LADDER_HURT if _on_ladder or _attack_animation != ATTACK else HURT, true)
+		_play(LADDER_HURT if _on_ladder or _attack_animation in [LADDER_UP, LADDER_DOWN] else HURT, true)
 	var hurting := animation == HURT or (animation == LADDER_HURT and _is_at_ladder())
-	if not hurting or animation_time >= sheet.get_length(animation):
+	if _knock_phase != _troop.KnockPhase.NONE:
+		_show_knockdown()
+	elif _finale_time >= _get_finale_wait() and not _is_dropping():
+		_play(CHEER if GameState.match_winner_team == _troop.team else SULK)
+	elif not hurting or animation_time >= sheet.get_length(animation):
 		if _attacking:
 			animation = _attack_animation
 			animation_time = _attack_time
 		elif _on_ladder:
 			_show_climb()
+		elif _is_dropping():
+			_play(FALL)
+		elif landed:
+			_play(LAND, true)
 		elif stepping and _step_on_ladder:
 			_show_ladder_step()
 		elif stepping:
 			animation = _step
 			animation_time = _step_progress * sheet.get_length(_step)
+		elif animation == LAND and animation_time < (LAND_MIN_SEC if _walk_remaining > 0.0 else sheet.get_length(LAND)):
+			pass
 		elif _walk_remaining > 0.0:
 			_play(DAZE if _daze_remaining > 0.0 else WALK)
+		elif _is_entering():
+			animation = ARRIVE
+			animation_time = _troop.arrival_age - _troop.ARRIVAL_HIDDEN_SEC
 		else:
 			_play(IDLE)
 	position = _get_draw_offset()
 	if _is_ladder_animation():
-		var feet := position if animation in [LADDER, LADDER_TOP] else Vector2(0.0, _ladder_shift)
+		var feet := position if animation in [LADDER, LADDER_TOP] \
+			else _get_ladder_feet() - _troop.position + Vector2(0.0, _ladder_shift)
 		_troop.set_visual_offset(feet, LADDER_BAR_BELOW if _attack_animation == LADDER_UP else LADDER_BAR_ABOVE)
 	else:
-		_troop.set_visual_offset(position if _step != &"" else Vector2.ZERO, _get_bar_y())
+		var is_moved: bool = _step != &"" or _knock_phase != _troop.KnockPhase.NONE or _finale_time >= 0.0
+		var feet := position if is_moved else Vector2.ZERO
+		if animation == ATTACK_DOWN:
+			# He is only drawn higher in these frames, to fit the knife below him.
+			feet = get_ground_offset()
+		_troop.set_visual_offset(feet, _get_bar_y())
+	if _knock_phase == _troop.KnockPhase.NONE:
+		position.y -= roundf(_fall_lag)
 	position += crowd
 	_show_frame()
 
@@ -193,7 +281,7 @@ func _get_bar_y() -> float:
 
 ## Step and ladder art only lines up in the middle of a block.
 func needs_exact_spot() -> bool:
-	return _step != &"" or _is_ladder_animation()
+	return _step != &"" or _is_ladder_animation() or _knock_phase != _troop.KnockPhase.NONE
 
 ## Works out from position alone whether the troop is between two stand tiles,
 ## because that is all a client has.
@@ -241,6 +329,97 @@ func _finish_step(delta: float) -> void:
 		_daze_remaining = sheet.get_length(DAZE)
 	_step = &""
 
+## A drop straight down with no ladder is a fall. Returns true when the picture lands.
+func _track_fall(moved: bool, delta: float) -> bool:
+	if _territory == null or not sheet.animations.has(FALL):
+		return false
+	var drop := _last_move.y if moved and absf(_last_move.x) < 0.001 and not _on_ladder else 0.0
+	_fall_speed = minf(_fall_speed + _troop.TROOP_FALL_ACCELERATION * delta, _troop.TROOP_MAX_FALL_SPEED) \
+		if _is_dropping() else 0.0
+	if not _is_grounded():
+		if moved:
+			_falling = drop > 0.001
+		return false
+	var was_dropping := _is_dropping()
+	if (_falling or drop > SNAP_DROP) and drop <= _territory.tile_size * 1.5 \
+			and not _territory.has_ladder(_get_feet_tile()) and not _territory.has_ladder(_get_feet_tile() + Vector2i.DOWN):
+		_fall_lag = drop
+		was_dropping = true
+	_falling = false
+	_fall_lag = maxf(0.0, _fall_lag - _fall_speed * delta)
+	return was_dropping and _fall_lag == 0.0
+
+func _is_dropping() -> bool:
+	return _falling or _fall_lag > 0.0
+
+## Standing on something, or on or at the top of a ladder.
+func _is_grounded() -> bool:
+	if absf(_troop.position.y - roundf(_troop.position.y / _territory.tile_size) * _territory.tile_size) > 0.01:
+		return false
+	var below := _get_feet_tile() + Vector2i.DOWN
+	return _territory.has_ground_at_tile(below) or _territory.has_ladder(below) \
+		or _territory.has_ladder(below + Vector2i.UP) or not _territory.is_tile_in_bounds(below)
+
+## Follows the host through a knockdown. When the match ends the host stops, so the
+## rest plays out here.
+func _track_knockdown(delta: float) -> void:
+	if not sheet.animations.has(KNOCKED):
+		return
+	var phases: Dictionary = _troop.KnockPhase
+	_knock_time += delta
+	var next := _knock_phase
+	if _finale_time < 0.0:
+		next = _troop.knock_phase
+	elif _knock_phase == phases.FLYING and _knock_time >= sheet.get_length(KNOCKED) and _get_finale_drop_goal() == _finale_drop:
+		next = phases.DOWN
+	elif _knock_phase == phases.DOWN and _knock_time >= _troop.KNOCKDOWN_SEC - _troop.GET_UP_SEC:
+		next = phases.RISING
+	elif _knock_phase == phases.RISING and _knock_time >= sheet.get_length(GET_UP):
+		next = phases.NONE
+	if next == _knock_phase:
+		return
+	# Someone already on the ground when first seen has landed long ago.
+	_knock_time = sheet.get_length(SLAM) if next == phases.DOWN and _knock_phase == phases.NONE else 0.0
+	_knock_phase = next
+
+func _show_knockdown() -> void:
+	match _knock_phase:
+		_troop.KnockPhase.FLYING:
+			animation = KNOCKED
+			animation_time = _knock_time
+		_troop.KnockPhase.DOWN:
+			var slam := sheet.get_length(SLAM)
+			animation = SLAM if _knock_time < slam else LIE
+			animation_time = _knock_time if _knock_time < slam else _knock_time - slam
+		_:
+			animation = GET_UP
+			animation_time = _knock_time
+
+func _track_finale(delta: float) -> void:
+	if not GameState.is_match_finished() or _territory == null or not sheet.animations.has(CHEER):
+		return
+	_finale_time = maxf(_finale_time, 0.0) + delta
+	_finale_drop = move_toward(_finale_drop, _get_finale_drop_goal(), FINALE_DROP_SPEED * delta)
+	if _falling and _finale_drop == _get_finale_drop_goal():
+		_falling = false
+
+func _get_finale_wait() -> float:
+	return INF if _finale_time < 0.0 else fposmod(_troop.unit_id * 0.618034, 1.0) * FINALE_WAIT_SEC
+
+## How far below him the ground is, for someone the result caught in mid-air.
+func _get_finale_drop_goal() -> float:
+	if _step != &"" or _on_ladder or _is_grounded():
+		return 0.0
+	var tile := _get_feet_tile()
+	while _territory.is_tile_in_bounds(tile + Vector2i.DOWN) and not _territory.has_ground_at_tile(tile + Vector2i.DOWN):
+		tile += Vector2i.DOWN
+	return (tile.y + 1) * _territory.tile_size - _troop.position.y
+
+func _is_entering() -> bool:
+	return sheet.animations.has(ARRIVE) and _troop.arrival_age >= _troop.ARRIVAL_HIDDEN_SEC \
+		and _troop.arrival_age < _troop.ARRIVAL_HIDDEN_SEC + sheet.get_length(ARRIVE) \
+		and _troop.is_entrance_undisturbed()
+
 ## Ladders move a troop straight up or down inside one column. Standing at the
 ## bottom or on top of one looks like standing anywhere else.
 func _track_ladder() -> void:
@@ -265,9 +444,24 @@ func _get_feet_tile() -> Vector2i:
 func _is_centered_in_column() -> bool:
 	return absf(_troop.position.x - _territory.tile_to_world_center(_get_feet_tile()).x) < 1.0
 
+## Getting on or off at a ledge, but still drawn on the ladder.
+func _is_on_ladder_step() -> bool:
+	if _step == &"" or not _step_on_ladder:
+		return false
+	var ladder_x := _step_origin.x + (0.0 if _step == CLIMB else _step_direction * _territory.tile_size)
+	return absf(_get_ladder_step_spot().x - ladder_x) < 0.01
+
+## Where he is on the ladder. While he gets on or off, his real position cuts across.
+func _get_ladder_feet() -> Vector2:
+	return _get_ladder_step_spot() if _is_on_ladder_step() else _troop.position
+
 ## On a ladder, at its foot or standing on top of it.
 func _is_at_ladder() -> bool:
-	if _territory == null or not _is_centered_in_column():
+	if _territory == null:
+		return false
+	if _is_on_ladder_step():
+		return true
+	if not _is_centered_in_column():
 		return false
 	var tile := _get_feet_tile()
 	return _on_ladder or _territory.has_ladder(tile) or _territory.has_ladder(tile + Vector2i.DOWN)
@@ -311,32 +505,72 @@ func _get_ladder_step_spot() -> Vector2:
 		tile * maxf(_step_progress - across, 0.0) / LADDER_STEP_SHARE
 	)
 
-## Aims up or down when the enemy is above or below on a ladder. Halfway up one, he
-## has nowhere to stand, so he always fights from the ladder.
-func _choose_attack() -> StringName:
-	_ladder_opponent = null
-	if not sheet.animations.has(LADDER_UP) or not _is_at_ladder():
-		return ATTACK
-	var game := get_tree().current_scene
+func _find_enemies() -> Array[Node2D]:
 	var enemies: Array[Node2D] = []
+	var game := get_tree().current_scene
 	if game != null and game.has_method("get_enemies_in_range"):
 		# Clients see the enemy a moment late, so look slightly past its reach.
 		enemies = game.get_enemies_in_range(_troop.team, _troop.position, _troop.attack_range + 4.0)
-	for enemy in enemies:
-		var toward: Vector2 = enemy.position - _troop.position
-		if absf(toward.y) > absf(toward.x):
-			_ladder_opponent = enemy
-			return LADDER_UP if toward.y < 0.0 else LADDER_DOWN
-	if not _on_ladder:
+	return enemies
+
+## Where an enemy's feet are drawn, apart from any room it makes for others.
+func _get_drawn_feet(enemy: Node2D) -> Vector2:
+	var other := enemy.get_node_or_null("Sprite") as TroopSprite
+	return enemy.position + (other.get_ground_offset() if other != null else Vector2.ZERO)
+
+func _make_room_to_fight() -> void:
+	_holds_step_origin = false
+	_fight_push_goal = 0.0
+	var enemies := _find_enemies()
+	if enemies.is_empty() or _territory == null or _step_on_ladder:
+		return
+	var enemy := enemies[0]
+	if _step != &"":
+		_holds_step_origin = _step == CLIMB and _step_progress < CLIMB_ON_TOP \
+			and (enemy.position.x - _troop.position.x) * _step_direction > 0.0
+		return
+	var other := enemy.get_node_or_null("Sprite") as TroopSprite
+	if other == null or other._step == &"":
+		return
+	var gap := _get_drawn_feet(enemy) - _troop.position
+	if absf(gap.y) > 1.0 or absf(gap.x) >= FIGHT_GAP:
+		return
+	var away: float = -_troop.get_facing()
+	var push := minf(FIGHT_GAP - gap.x * _troop.get_facing(), FIGHT_PUSH_MAX) * away
+	# Only onto ground that is there, and not into a wall.
+	var edge := _territory.world_to_tile(_troop.position + Vector2(push + away * 7.0, -1.0))
+	if _territory.has_ground_at_tile(edge + Vector2i.DOWN) and not _territory.has_ground_at_tile(edge):
+		_fight_push_goal = push
+
+## Aims up or down when the enemy is above or below on a ladder, or one block higher
+## or lower. Halfway up a ladder he has nowhere to stand, so he fights from there.
+func _choose_attack() -> StringName:
+	_ladder_opponent = null
+	if _territory == null:
 		return ATTACK
-	return LADDER_DOWN if not enemies.is_empty() and enemies[0].position.y > _troop.position.y else LADDER_UP
+	var enemies := _find_enemies()
+	if sheet.animations.has(LADDER_UP) and _is_at_ladder():
+		var feet := _get_ladder_feet()
+		for enemy in enemies:
+			var toward: Vector2 = enemy.position - feet
+			if absf(toward.y) > absf(toward.x):
+				_ladder_opponent = enemy
+				return LADDER_UP if toward.y < 0.0 else LADDER_DOWN
+		if _on_ladder or _is_on_ladder_step():
+			return LADDER_DOWN if not enemies.is_empty() and enemies[0].position.y > feet.y else LADDER_UP
+	if enemies.is_empty() or not sheet.animations.has(ATTACK_UP):
+		return ATTACK
+	var rise: float = _troop.position.y + get_ground_offset().y - _get_drawn_feet(enemies[0]).y
+	if absf(rise) < _territory.tile_size * 0.4:
+		return ATTACK
+	return ATTACK_UP if rise > 0.0 else ATTACK_DOWN
 
 ## How far to move the picture so both boots rest on a rung, clear of the enemy.
 func _get_ladder_shift_goal() -> float:
-	if _attack_animation == ATTACK or _territory == null:
+	if not _attack_animation in [LADDER_UP, LADDER_DOWN] or _territory == null:
 		return 0.0
-	var feet: float = _troop.position.y
-	var column := _get_feet_tile()
+	var feet := _get_ladder_feet().y
+	var column := _territory.world_to_tile(_get_ladder_feet() - Vector2(0.0, 0.01))
 	if not _territory.has_ladder(column):
 		column += Vector2i.DOWN
 	if not _territory.has_ladder(column):
@@ -376,21 +610,45 @@ func _get_draw_offset() -> Vector2:
 	if on_step and animation == WALK:
 		return _get_ladder_step_spot() - _troop.position
 	if _is_ladder_animation():
-		var fight := Vector2(0.0, _ladder_shift) \
+		var fight: Vector2 = _get_ladder_feet() - _troop.position + Vector2(0.0, _ladder_shift) \
 			+ sheet.get_step_offset(animation, sheet.get_frame(animation, animation_time))
 		if animation == LADDER_HURT:
-			fight.x = roundf(_troop.hit_push * (1.0 - animation_time / sheet.get_length(LADDER_HURT)))
+			fight.x += roundf(_troop.hit_push * (1.0 - animation_time / sheet.get_length(LADDER_HURT)))
 		return fight.round()
 	if animation == CLIMB or animation == ROLL:
 		var drawn := sheet.get_step_offset(animation, sheet.get_frame(animation, animation_time))
 		return _step_origin + Vector2(drawn.x * _step_direction, drawn.y) - _troop.position
+	if _knock_phase != _troop.KnockPhase.NONE:
+		return _get_knocked_offset()
 	var ground := get_ground_offset()
-	if ground == Vector2.ZERO:
+	if _finale_time >= 0.0:
+		ground.y += _finale_drop
+		if _on_ladder:
+			ground.y = _snap_to_rung(_troop.position.y) - _troop.position.y
+	if ground == Vector2.ZERO and animation != ATTACK_UP:
 		ground.x = _get_wall_offset()
+	ground.x += roundf(_fight_push)
 	if animation == HURT:
 		# Knocked back at once, then eased home in whole pixels.
 		ground.x += roundf(_troop.hit_push * (1.0 - animation_time / sheet.get_length(HURT)))
+	elif animation in [ATTACK_UP, ATTACK_DOWN, CHEER, ARRIVE]:
+		var drawn := sheet.get_step_offset(animation, sheet.get_frame(animation, animation_time))
+		ground += Vector2(drawn.x * _troop.get_facing(), drawn.y)
 	return ground
+
+## Through the air in an arc, then flat on the ground and out of any wall beside him.
+func _get_knocked_offset() -> Vector2:
+	if animation == KNOCKED:
+		var flown := minf(1.0, animation_time / sheet.get_length(KNOCKED))
+		return Vector2(0.0, _finale_drop - roundf(KNOCK_ARC * 4.0 * flown * (1.0 - flown)))
+	var ahead: int = _troop.get_facing()
+	var tile := _get_feet_tile()
+	var shift := 0.0
+	if animation != GET_UP and _territory.has_ground_at_tile(tile - Vector2i(ahead, 0)):
+		shift += LYING_REACH_BACK * ahead
+	if animation != GET_UP and _territory.has_ground_at_tile(tile + Vector2i(ahead, 0)):
+		shift -= LYING_REACH_AHEAD * ahead
+	return Vector2(shift, _finale_drop)
 
 ## A troop that stops partway through a step to fight is really inside the
 ## block's corner. This moves its picture to the nearer of the two tiles.
@@ -398,7 +656,7 @@ func get_ground_offset() -> Vector2:
 	if _step == &"":
 		return Vector2.ZERO
 	var spot := _step_origin
-	if _step_progress >= 0.5:
+	if _step_progress >= 0.5 and not _holds_step_origin:
 		var tile := float(_territory.tile_size)
 		spot += Vector2(_step_direction * tile, -tile if _step == CLIMB else tile)
 	return spot - _troop.position

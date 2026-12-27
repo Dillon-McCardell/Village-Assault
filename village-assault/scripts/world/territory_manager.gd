@@ -221,6 +221,64 @@ func get_next_spawn_position_for_team(team: int) -> Vector2:
 	_spawn_offsets[team] = offset + 1
 	return tile_to_world_center(spawn_tile)
 
+## A random spot for a new troop's feet: on the ground between the team's Hall and
+## its edge of the map, at any pixel and not only in the middle of a block, but never
+## exactly where one of `taken` already stands. INF when nothing there is standable.
+func get_arrival_position(team: int, width_tiles: int, height_tiles: int, taken: Array[Vector2] = []) -> Vector2:
+	var hall := get_hall_foundation(team)
+	var first := 0 if team == GameState.Team.LEFT else hall.end.x
+	var end := hall.position.x if team == GameState.Team.LEFT else grid_width
+	var width := maxi(1, width_tiles)
+	var width_px := width * tile_size
+	var floors := PackedInt32Array()
+	for column in range(first, end):
+		floors.append(_find_open_floor(column, maxi(1, height_tiles)))
+	# Someone may have dug here. Holes are a last resort.
+	var spots: Array[Vector2] = []
+	var highest := grid_height
+	for left_px in range(first * tile_size, end * tile_size - width_px + 1):
+		var left_column := left_px / tile_size
+		var columns := (left_px + width_px - 1) / tile_size - left_column + 1
+		var floor_y := floors[left_column - first]
+		if floor_y < 0 or floor_y > highest:
+			continue
+		var is_level := true
+		for column in range(1, columns):
+			is_level = is_level and floors[left_column - first + column] == floor_y
+		if not is_level:
+			continue
+		if floor_y < highest:
+			highest = floor_y
+			spots.clear()
+		spots.append(Vector2(left_px + width_px * 0.5, floor_y * tile_size))
+	if spots.is_empty():
+		# No level ground is wide enough. A wide troop can also stand on an edge.
+		for column in range(first, end - width + 1):
+			for y in range(grid_height):
+				if is_troop_standable_tile(Vector2i(column, y), width, height_tiles):
+					spots.append(troop_stand_tile_to_world_position(Vector2i(column, y), width))
+					break
+		return Vector2.INF if spots.is_empty() else spots.pick_random()
+	var free := spots.filter(func(spot: Vector2) -> bool: return not taken.has(spot))
+	if free.is_empty():
+		# Every pixel is taken, so stand between two of them. With a single spot they
+		# have to share it, and TroopCrowd draws them side by side.
+		if spots.size() == 1:
+			return spots[0]
+		return spots[randi() % (spots.size() - 1)] + Vector2(randf_range(0.05, 0.95), 0.0)
+	return free.pick_random()
+
+## Row of the highest ground in a column with room above it to stand, or -1.
+func _find_open_floor(column: int, height_tiles: int) -> int:
+	for y in range(height_tiles, grid_height):
+		if has_ground_at_tile(Vector2i(column, y)):
+			if is_troop_body_clear(Vector2i(column, y - 1), 1, height_tiles):
+				return y
+	return -1
+
+func is_troop_body_clear(tile_pos: Vector2i, width_tiles: int, height_tiles: int) -> bool:
+	return _is_troop_body_clear_at(tile_pos, width_tiles, height_tiles)
+
 func world_to_tile(world_pos: Vector2) -> Vector2i:
 	return Vector2i(floor(world_pos.x / tile_size), floor(world_pos.y / tile_size))
 

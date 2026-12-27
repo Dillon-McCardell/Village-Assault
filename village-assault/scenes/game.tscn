@@ -14,6 +14,8 @@
 [ext_resource type="Resource" path="res://assets/troops/grunt_lvl1.tres" id="12"]
 [ext_resource type="Script" path="res://scripts/world/ladder_debris.gd" id="13"]
 [ext_resource type="Script" path="res://scripts/combat/troop_crowd.gd" id="14"]
+[ext_resource type="Script" path="res://scripts/combat/summon_smoke.gd" id="15"]
+[ext_resource type="Texture2D" path="res://assets/effects/summon_smoke.png" id="16"]
 
 [node name="Game" type="Node2D"]
 script = ExtResource("1")
@@ -62,6 +64,15 @@ script = ExtResource("14")
 z_index = 29
 script = ExtResource("11")
 sheets = [ExtResource("12")]
+
+[node name="Smoke" type="Node2D" parent="."]
+z_index = 61
+script = ExtResource("15")
+texture = ExtResource("16")
+
+[node name="Back" type="Node2D" parent="Smoke"]
+z_index = 29
+z_as_relative = false
 
 [node name="Arrows" type="Node2D" parent="."]
 z_index = 62

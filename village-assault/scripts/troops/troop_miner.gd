@@ -117,6 +117,10 @@ func _physics_process(delta: float) -> void:
 	if not is_alive():
 		return
 	_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)
+	if _process_knockdown(delta):
+		_refresh_runtime_snapshot()
+		return
+	_arrival_spot = Vector2.INF
 	if _territory_manager == null:
 		_refresh_runtime_snapshot()
 		return
@@ -204,6 +208,14 @@ func get_role_actions() -> Array[Dictionary]:
 			"targeting_mode": "harvest",
 		},
 	]
+
+func _on_knocked_down() -> void:
+	_fall_velocity = 0.0
+	_clear_movement_path()
+
+func _show_picture(shown: bool) -> void:
+	super._show_picture(shown)
+	_top_body.visible = shown
 
 func _on_tactical_order_replaced() -> void:
 	set_miner_job(_make_idle_job())

@@ -74,6 +74,8 @@ frame rate, connection status and a log.
 
 Defense is subtracted from each hit, but every hit does at least 1 damage.
 
+Troops you buy appear in a puff of smoke behind your Village Hall.
+
 ### Orders
 
 - **Move** sends troops to the spot you right click, or as close as they can get. You

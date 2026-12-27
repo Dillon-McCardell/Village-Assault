@@ -138,6 +138,13 @@ sheet plus `_left` or `_right` for the way the picture faces, and `death`. On a 
 the right team is `_left`. `grunt_duel.json` and `grunt_ladder.json` use this. With
 `--screenshot` it captures the first moment of each.
 
+It can also simulate what fighting alone won't cause. `heavy_blows` knocks troops down
+(unit id to direction, 1 or -1), `buy` summons a Grunt for each team named, and `dig`
+removes ground tiles 2.5 s in. Both peers must draw the same number of arrivals in the
+same places. With `reconnect` the client then drops out and returns, and nobody may
+arrive again. `winner` ends the match, after which each peer must show
+`finale_animations`. `grunt_reactions.json` uses all of these.
+
 With `type: "troop_crowd"`, every troop moves to the same `tile`. Once they settle, the
 client disconnects and returns. Both peers must draw the same arrangement before and
 after, with no two troops in the same spot. Use generated terrain here: a rejoining

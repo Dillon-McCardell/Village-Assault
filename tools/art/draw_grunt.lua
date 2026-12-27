@@ -137,7 +137,57 @@ local PARTS = {
   stab_up = { 0, 0, { "..W..", ".WL..", ".WL..", ".WL..", ".WL..", "gGGGg", ".LLS.", ".LSD." } },
   stab_down = { 0, 0, { ".LLS.", ".LSD.", "gGGGg", ".LW..", ".LW..", ".LW..", ".LW..", "..W.." } },
   spark = { 0, 0, { "..G..", "..W..", "GWWWG", "..W..", "..G.." } },
+  -- Knives with a fist around the handle, at other angles.
+  diag_up = { 0, 0, { ".....WW", "....WWL", ".g.WWL.", ".gGWL..", "LLSGg..", "LSD.gg." } },
+  diag_down = { 0, 0, { "LLS.gg.", "LSSGg..", ".gGLW..", ".g.LWW.", "....LWW", ".....LW" } },
+  fwd = { 0, 0, { "...g...", "LLSGWWWW", "LSDGLLL.", "...g..." } },
+  back_up = { 0, 0, { "WW.....", "LWW....", ".LWW.g.", "..LWGg.", "..gGLLS", "...gLSD" } },
+  knife_dropped = { 1, 28, { "...g...", "bbbGWWW", "...gLL." } },
+  leg_back = { 0, 25, { "....bb", "..bbb.", "BBbb..", "BB...." } },
+  leg_out = { 0, 28, { "....BB", "bbbbBB", "bbbbBB" } }, -- sitting, toes up
+  -- Lying on his back, flat on the ground. Only the near leg shows.
+  flat_body = { 14, 24, {
+    ".TTTT...",
+    "TTTTTTM.",
+    "TTGGTTMt",
+    "TTGGTTMt",
+    "TTTTTTMt",
+    "MTTTTMtt",
+    "MMMMMttt" } },
+  flat_breath = { 14, 23, {
+    ".TTTT...",
+    "TTTTTTM.",
+    "TTTTTTMt",
+    "TTGGTTMt",
+    "TTGGTTMt",
+    "TTTTTTMt",
+    "MTTTTMtt",
+    "MMMMMttt" } },
+  flat_leg = { 0, 26, { "...BB.", "...BBB", "bbbBBB", "bbbBB.", "bbbBB." } },
+  flat_toe = { 0, 26, { "......", "...BBB", "bbbBBBB", "bbbBBB", "bbbBB." } }, -- the boot rolls outward
+  leg_high = { 0, 0, { "BBB..", "BBbb.", ".bbb.", ".bbb.", "..bbb", "..bbb", "..bbb" } },
+  leg_mid = { 0, 0, { ".....BB.", "....BBBB", "..bbbBBB", ".bbbbbB.", "bbbbb...", "bbb....." } },
+  flat_arm = { 14, 27, { "MM....", "MMLLS.", ".tLSSD", "..SSDD" } },
+  tear = { 0, 0, { "W", "L" } },
+  tear_side = { 0, 0, { "WL" } },
+  dust_l = { 0, 27, { "..bb.", ".bbbb", "bbbbb", "bbb.b" } },
+  dust_s = { 0, 29, { ".b", "bb" } },
+  slash = { 0, 0, { "WWW....", "..WWW..", "...WWW.", "....WWL", ".....WL", ".....WL", ".....WL", "....WL.", "....L.." } },
+  slash_down = { 0, 0, { "WW....", ".WWW..", "...WW.", "...WWL", "....WL", "....WL", "....L." } },
+  glint = { 0, 0, { "...W...", "...W...", "..WWW..", "WWWWWWW", "..WWW..", "...W...", "...W..." } },
 }
+-- Drawn as they are, without an outline.
+local UNLINED = { tear = true, tear_side = true, dust_l = true, dust_s = true, slash = true, slash_down = true, glint = true }
+-- Faces for louder moments. The "fly" ones show his hair when the helmet lifts off.
+for name, rows in pairs{
+  happy = { "OFFKFFFFKF", "OFKFKFFKFK", "OFFFFFFFFF", ".PKKWKKPP." },
+  yell = { "OFFKFFFFKF", "OFKFKFFKFK", "OFFKKKKFFF", ".PFKPPKFP." },
+  wide = { "OWWWFFFWWW", "OWKWFFFWKW", "OWWWFFFWWW", ".PFFKKKFP." },
+  cry = { "OKFFFFFFFK", "OFKKFFFKKF", "OFFKKKKFFF", ".PFKPPKFP." },
+} do
+  PARTS["face_" .. name] = { 11, 21, rows }
+  PARTS["fly_" .. name] = { 11, 17, { ".O..O..O.O", ".OO.OO.OO.", "OOOOOOOOOB", "OOFOOFFOOB", table.unpack(rows) } }
+end
 local function turned(rows)
   local out = {}
   for y = 1, #rows do
@@ -155,8 +205,8 @@ end
 local OPEN_BELOW = { helmet = true, tunic = true, helmet_back = true, hair_back = true }
 -- "seal" closes gaps in the outline, and "back" layers are arms on the far side of
 -- him, between his chest and a ladder.
-local LAYERS = { "seal", "far boot", "near boot", "off hand", "back arm", "back knife", "tunic", "face", "helmet",
-  "front arm", "knife", "near hand", "ball", "star" }
+local LAYERS = { "under", "seal", "flat", "far boot", "near boot", "off hand", "back arm", "back knife", "tunic", "face",
+  "helmet", "front arm", "knife", "near hand", "flat arm", "ball", "star", "over" }
 
 -- Frame helpers. Each entry is { part, dx, dy, lean }: lean slides the top row
 -- sideways and lower rows proportionally less, which tilts without blurring.
@@ -165,8 +215,8 @@ local function pose(p)
   local hx, hy, hl = bx + (p.hx or 0), by + (p.hy or 0), p.hl or 0
   return {
     ms = p.ms,
-    ["far boot"] = p.no_boots and nil or { p.boot or "boot", 17 + (p.fx or 0), -(p.fy or 0) },
-    ["near boot"] = p.no_boots and nil or { p.boot or "boot", 12 + (p.nx or 0), -(p.ny or 0) },
+    ["far boot"] = not p.no_boots and { p.boot or "boot", 17 + (p.fx or 0), -(p.fy or 0) } or nil,
+    ["near boot"] = not p.no_boots and { p.boot or "boot", 12 + (p.nx or 0), -(p.ny or 0) } or nil,
     ["off hand"] = p.off ~= false and { p.off or "hand", bx + (p.ox or 0), by + (p.oy or 0) } or nil,
     tunic = p.tunic ~= false and { "tunic", bx, by, bl } or nil,
     face = p.face ~= false and { p.face or "face", bx + (p.facex or bl), by + (p.facey or 0) } or nil,
@@ -255,7 +305,7 @@ local function climb(p)
 end
 local function ball(turn, x, y)
   return pose{ ms = 60, at = { x, y }, ball = turn == 0 and "ball" or "ball_" .. turn,
-    no_boots = true, off = false, tunic = false, face = false, helmet = false, knife = false }
+    off = false, tunic = false, face = false, helmet = false, knife = false } -- his boots poke out behind
 end
 local daze = {}
 for i = 1, 6 do
@@ -271,13 +321,13 @@ end
 -- frame whose feet are drawn i px above the bottom of a ladder tile, a boot resting
 -- on a rung has its sole on row 17 + i, give or take a rung, and a hand holding one
 -- is centered on row 19 + i.
-local bent_arm_count = 0
+local bent_arm_count, REACH = 0, 48
 -- An arm from shoulder to elbow to fist. A bare one has no fist, for knife arms.
 local function bent_arm(sx, sy, ex, ey, hx, hy, bare)
   bent_arm_count = bent_arm_count + 1
   local grid = {}
   local function put(x, y, ch)
-    if x < 0 or y < 0 or x >= SIZE or y >= SIZE then return end
+    if x < 0 or y < 0 or x >= REACH or y >= REACH then return end
     grid[y] = grid[y] or {}
     grid[y][x] = ch
   end
@@ -293,9 +343,9 @@ local function bent_arm(sx, sy, ex, ey, hx, hy, bare)
     for r, row in ipairs{ "LLS", "LSS", "SDD" } do for c = 1, 3 do put(hx + c - 2, hy + r - 2, row:sub(c, c)) end end
   end
   local rows = {}
-  for y = 1, SIZE do
+  for y = 1, REACH do
     local row = {}
-    for x = 1, SIZE do row[x] = grid[y - 1] and grid[y - 1][x - 1] or "." end
+    for x = 1, REACH do row[x] = grid[y - 1] and grid[y - 1][x - 1] or "." end
     rows[y] = table.concat(row)
   end
   local name = "bent arm " .. bent_arm_count
@@ -386,6 +436,64 @@ local function ladder_fighter(p)
     face = { p.hair or "hair_back", x, y },
     helmet = { "helmet_back", x + (p.hx or 0), y + (p.hy or 0), p.lean or 0 },
     star = spark }
+end
+
+-- Poses with free arms, for everything he does off the beaten path. L and R are
+-- where his hands go, { x, y } in the frame with an optional elbow, never further
+-- than `reach` from the shoulder. K is the knife in his right hand.
+local GRIP = { stab_up = { -2, -6 }, stab_down = { -2, -1 }, diag_up = { -1, -5 }, diag_down = { -1, -1 }, fwd = { -1, -2 }, back_up = { -5, -5 } }
+local function fig(p)
+  p.knife, p.off = false, false
+  local frame, x, y = pose(p), p.x or 0, p.y or 0
+  local function arm_to(hand, side, shoulder, bare)
+    local dx, dy, reach = hand[1] - shoulder - x, hand[2] - 26 - y, p.reach or 9
+    local far = math.sqrt(dx * dx + dy * dy)
+    if far > reach then
+      hand = { math.floor(shoulder + x + dx * reach / far + 0.5), math.floor(26 + y + dy * reach / far + 0.5) }
+    end
+    local sx = (side < 0 and 11 or 19) + x
+    return bent_arm(sx, 26 + y, hand[3] or math.floor((sx + hand[1]) / 2) + side,
+      hand[4] or math.floor((26 + y + hand[2]) / 2) + 1, hand[1], hand[2], bare), hand
+  end
+  if p.L then frame[p.over_face and "near hand" or "off hand"] = arm_to(p.L, -1, 11) end
+  if p.R then
+    local hand
+    frame["front arm"], hand = arm_to(p.R, 1, 20, p.K)
+    if p.K then frame.knife = { p.K, hand[1] + GRIP[p.K][1], hand[2] + GRIP[p.K][2] } end
+  end
+  if p.near_leg then frame["near boot"] = p.near_leg end
+  if p.far_leg then frame["far boot"] = p.far_leg end
+  -- `turn` lays the whole figure on its back, a quarter turn at a time, and `move`
+  -- slides it into place. `over` and `under` stay upright.
+  frame.turn, frame.move, frame.shift, frame.over, frame.under, frame.sealed = p.turn, p.move, p.shift, p.over, p.under, true
+  return frame
+end
+local function leg(x, y) return { "leg", x, y } end
+local function star(x, y) return { "star", x, y } end
+-- Drawn 4 px back and 8 px up, to fit a knife below the ledge he stands on.
+local function downhill(p) p.shift, p.at = { -4, -8 }, { 4, 8 }; return fig(p) end
+local function sit(p)
+  p.y = p.y or 2
+  p.near_leg, p.far_leg = { "leg_out", 19, 0 }, { "leg_out", 21, -2 }
+  return fig(p)
+end
+local function sob(ms, y, hy, wailing, tears)
+  local over = {}
+  for _, t in ipairs(tears) do over[#over + 1] = { t[3] and "tear_side" or "tear", t[1], t[2] } end
+  return sit{ ms = ms, y = y, hy = hy, hl = wailing and -1 or 0, face = wailing and "face_cry" or "face_pain", over_face = true,
+    L = wailing and { 7, 28 } or { 11, 25, 7, 29 }, R = wailing and { 24, 28 } or { 21, 25, 24, 29 }, under = { { "knife_dropped" } }, over = over }
+end
+-- Flat on the ground: his head is turned on its side and the rest is drawn lying down.
+local function flat(p)
+  local frame = fig{ ms = p.ms, turn = 1, move = { -8, 9 }, y = -3, face = p.face, facex = -1, tunic = false, no_boots = true, hy = p.hy, over = p.over }
+  frame.flat = { p.leg or { "flat_leg", 20, 0 }, { p.body or "flat_body", -1, 0 } }
+  frame.flat_arm = p.arm or { "flat_arm" }
+  return frame
+end
+local dazed = {}
+for i, orbit in ipairs{ { 2, 11, 13, 11 }, { 5, 9, 10, 13 }, { 13, 11, 2, 11 }, { 10, 13, 5, 9 } } do
+  dazed[i] = flat{ ms = 110, face = "face_daze", body = i >= 3 and "flat_breath" or nil, leg = i == 2 and { "flat_toe", 20, 0 } or nil,
+    over = { star(orbit[1], orbit[2]), star(orbit[3], orbit[4]) } }
 end
 
 local ANIMATIONS = {
@@ -489,13 +597,99 @@ local ANIMATIONS = {
     ladder_fighter{ ms = 110, y = 1, lean = -1, knife = { "stab_down", 24, 22, 23, 23 }, spark = { 5, 8, "star" } },
     ladder_fighter{ ms = 80, y = 1, hy = 1, knife = { "stab_down", 24, 21, 23, 23 } },
   } },
+  -- He flails all the way down, and his helmet falls a little slower than he does.
+  { "fall", {
+    fig{ ms = 60, y = -4, face = "fly_wide", hy = -5, hx = 0, L = { 5, 17 }, R = { 24, 19 }, K = "diag_up", near_leg = leg(10, -1), far_leg = leg(18, -3) },
+    fig{ ms = 60, y = -4, face = "fly_wide", hy = -6, hx = 1, hl = 1, L = { 4, 22 }, R = { 25, 16 }, K = "stab_up", near_leg = leg(12, -3), far_leg = leg(17, 0) },
+    fig{ ms = 60, y = -4, face = "fly_wide", hy = -7, hx = 0, L = { 6, 27 }, R = { 24, 17 }, K = "diag_up", near_leg = leg(13, -2), far_leg = leg(16, -1) },
+    fig{ ms = 60, y = -4, face = "fly_wide", hy = -6, hx = -1, hl = -1, L = { 4, 20 }, R = { 24, 24 }, K = "fwd", near_leg = leg(11, 0), far_leg = leg(18, -2) },
+  } },
+  { "land", {
+    fig{ ms = 70, y = 3, face = false, hy = 2, L = { 6, 28 }, R = { 24, 28 }, K = "fwd", nx = -5, fx = 5, over = { { "dust_s", 3, 0 }, { "dust_s", 28, 0 } } },
+    fig{ ms = 90, y = 4, face = false, hy = 2, L = { 6, 29 }, R = { 24, 29 }, K = "fwd", nx = -5, fx = 5, over = { { "dust_l", 0, 0 }, { "dust_l", 27, 0 } } },
+    fig{ ms = 80, y = 1, face = "face_shut", hy = 1, L = { 6, 26 }, R = { 24, 26 }, K = "diag_up", nx = -3, fx = 3, over = { { "dust_s", 0, -1 }, { "dust_s", 30, -1 } } },
+    fig{ ms = 80, y = -1, face = "fly_wide", hy = -4, L = { 7, 23 }, R = { 24, 22 }, K = "stab_up", nx = -1, fx = 1 },
+    fig{ ms = 120, y = 0, face = "face_daze", hy = 2, hx = 1, L = { 8, 27 }, R = { 23, 25 }, K = "stab_up", over = { star(6, 12) } },
+  } },
+  -- At an enemy one block higher or lower, with the frame order and length of "attack".
+  { "attack_up", {
+    fig{ ms = 100, at = { 1, -6 }, y = -3, face = "face_yell", hx = 1, hl = 1, x = 1, lean = 1, L = { 6, 19 }, R = { 24, 18, 24, 22 }, K = "fwd", near_leg = { "leg_back", 9, -1 }, far_leg = leg(17, -1), over = { { "slash", 22, 6 }, { "spark", 25, 15 } } },
+    fig{ ms = 110, at = { 1, -7 }, y = -3, face = "face_yell", hx = 1, hy = 1, hl = 1, x = 1, lean = 1, L = { 6, 17 }, R = { 24, 21, 24, 23 }, K = "diag_down", near_leg = { "leg_back", 9, -1 }, far_leg = leg(17, 0) },
+    fig{ ms = 90, at = { 0, -5 }, face = "face_wide", hy = -2, x = 0, L = { 5, 19 }, R = { 22, 24 }, K = "stab_up", near_leg = leg(12, 0), far_leg = leg(17, 0) },
+    fig{ ms = 130, face = false, y = 3, hy = 1, L = { 6, 28 }, R = { 23, 26 }, K = "stab_up", nx = -4, fx = 3, over = { { "dust_s", 3, 0 } } },
+    fig{ ms = 140, y = 0, face = "face", hy = 1, L = { 8, 27 }, R = { 23, 24 }, K = "stab_up" },
+    fig{ ms = 130, x = -1, lean = -1, hx = -1, hl = -1, y = 0, L = { 7, 27 }, R = { 21, 14, 23, 20 }, K = "back_up", nx = -1 },
+    fig{ ms = 170, x = -1, lean = -1, hx = -1, hl = -1, y = 3, face = "face_pain", L = { 6, 29 }, R = { 21, 16, 23, 22 }, K = "back_up", nx = -3, fx = 2 },
+    fig{ ms = 130, x = -1, lean = -1, hx = -1, hl = -1, y = 4, face = "face_pain", L = { 5, 29 }, R = { 21, 17, 23, 23 }, K = "back_up", nx = -3, fx = 2 },
+  } },
+  { "attack_down", {
+    downhill{ ms = 100, x = 5, y = 3, lean = 2, hx = 2, hy = 1, hl = 1, face = "face_yell", L = { 9, 22 }, R = { 29, 29, 28, 27 }, K = "stab_down", near_leg = { "leg_back", 11, 0 }, far_leg = { "boot", 20, 0 }, over = { { "slash_down", 29, 17 }, { "spark", 27, 34 } } },
+    downhill{ ms = 110, x = 5, y = 3, lean = 2, hx = 3, hy = 2, hl = 1, face = false, L = { 9, 21 }, R = { 29, 30, 28, 28 }, K = "stab_down", near_leg = { "leg_back", 11, -2 }, far_leg = { "boot", 20, 0 } },
+    downhill{ ms = 130, x = 5, y = 1, lean = 1, hx = 3, hy = -1, hl = 1, face = "face_wide", L = { 8, 18 }, R = { 28, 21 }, K = "diag_up", near_leg = { "leg_back", 11, -2 }, far_leg = { "leg", 20, 0 } },
+    downhill{ ms = 120, x = 4, y = 0, lean = 0, hx = 1, hy = -2, face = "face_wide", L = { 6, 26 }, R = { 27, 16 }, K = "stab_up", near_leg = { "leg_back", 10, 0 }, far_leg = { "leg", 19, 0 } },
+    downhill{ ms = 120, x = 1, y = 0, hx = 0, hy = 1, L = { 8, 27 }, R = { 24, 23 }, K = "stab_up", fx = 2 },
+    downhill{ ms = 120, x = 0, y = 0, hy = 1, L = { 9, 21 }, over_face = true, R = { 24, 20 }, K = "stab_up", fx = 1 },
+    downhill{ ms = 140, x = -1, y = -1, lean = -1, hx = -1, hl = -1, L = { 9, 18 }, over_face = true, R = { 22, 15 }, K = "back_up", fx = 1 },
+    downhill{ ms = 160, x = -1, y = -2, lean = -1, hx = -1, hl = -1, L = { 9, 17 }, over_face = true, R = { 21, 13 }, K = "back_up", near_leg = leg(12, 0), far_leg = leg(17, 0) },
+  } },
+  -- The end of the match, behind the result screen.
+  { "cheer", {
+    fig{ ms = 110, y = 2, hy = 1, face = "face_happy", L = { 7, 28 }, R = { 24, 26 }, K = "stab_up", nx = -2, fx = 2 },
+    fig{ ms = 60, at = { 0, -4 }, y = -1, hy = 0, face = "face_yell", L = { 6, 20 }, R = { 25, 19 }, K = "stab_up", near_leg = leg(12, 0), far_leg = leg(17, 0) },
+    fig{ ms = 80, at = { 0, -6 }, y = -3, hy = -1, face = "face_yell", L = { 6, 14, 6, 21 }, R = { 25, 13, 25, 20 }, K = "stab_up", near_leg = leg(10, -1), far_leg = leg(19, -1) },
+    fig{ ms = 110, at = { 0, -7 }, y = -3, hy = -3, face = "fly_yell", L = { 6, 13, 6, 20 }, R = { 25, 12, 25, 20 }, K = "stab_up", near_leg = leg(9, -1), far_leg = leg(20, -1) },
+    fig{ ms = 80, at = { 0, -4 }, y = -3, hy = -3, face = "fly_yell", L = { 6, 14, 6, 20 }, R = { 25, 13, 25, 20 }, K = "stab_up", near_leg = leg(11, 0), far_leg = leg(18, 0) },
+    fig{ ms = 90, y = 2, hy = 1, face = "face_happy", L = { 6, 23 }, R = { 25, 22 }, K = "stab_up", nx = -3, fx = 3, over = { { "dust_s", 4, 0 }, { "dust_s", 27, 0 } } },
+    fig{ ms = 130, y = 0, face = "face_yell", hl = 1, L = { 7, 27 }, R = { 25, 13, 25, 20 }, K = "stab_up" },
+    fig{ ms = 110, y = 1, face = "face_happy", L = { 7, 27 }, R = { 24, 21 }, K = "stab_up" },
+    fig{ ms = 130, y = 0, face = "face_yell", hl = 1, L = { 7, 27 }, R = { 25, 12, 25, 20 }, K = "stab_up" },
+    fig{ ms = 110, y = 1, face = "face_happy", L = { 7, 27 }, R = { 24, 21 }, K = "stab_up" },
+  } },
+  { "sulk", {
+    sob(130, 2, 0, true, { { 7, 23 }, { 24, 23 } }), sob(110, 1, 0, true, { { 7, 22, 1 }, { 24, 22, 1 }, { 8, 26 }, { 24, 26 } }),
+    sob(130, 2, 0, true, { { 5, 24 }, { 27, 24 }, { 8, 23, 1 }, { 23, 23, 1 } }), sob(110, 1, 0, true, { { 4, 27 }, { 28, 27 }, { 7, 22, 1 }, { 24, 22, 1 } }),
+    sob(130, 2, 0, true, { { 5, 25 }, { 27, 25 }, { 8, 23, 1 }, { 23, 23, 1 } }), sob(150, 2, 1, false, { { 4, 28 }, { 28, 28 } }),
+    sob(110, 3, 1, false, {}), sob(150, 2, 1, false, {}), sob(110, 3, 1, false, {}), sob(180, 2, 1, false, {}),
+  } },
+  -- He drops out of the summoning smoke and strikes a pose.
+  { "arrive", {
+    fig{ ms = 60, at = { 0, -9 }, y = -1, hy = -2, face = "face_wide", L = { 6, 17 }, R = { 25, 17 }, K = "stab_up", near_leg = leg(11, -1), far_leg = leg(18, -1) },
+    fig{ ms = 50, at = { 0, -5 }, y = -1, hy = -2, face = "face_wide", L = { 6, 17 }, R = { 25, 17 }, K = "stab_up", near_leg = leg(12, 0), far_leg = leg(17, 0) },
+    fig{ ms = 110, y = 3, hy = 1, face = "face_shut", L = { 6, 29 }, R = { 24, 28 }, K = "stab_up", nx = -4, fx = 4, over = { { "dust_s", 3, 0 }, { "dust_s", 29, 0 } } },
+    fig{ ms = 80, y = -1, hy = 0, face = "face_yell", L = { 9, 27, 6, 24 }, over_face = true, R = { 25, 16, 25, 22 }, K = "stab_up", near_leg = leg(11, 0), far_leg = leg(18, 0) },
+    fig{ ms = 90, y = 0, face = "face_happy", L = { 9, 28, 6, 25 }, over_face = true, R = { 25, 13, 25, 20 }, K = "stab_up", nx = -1, fx = 2, over = { { "spark", 23, 3 } } },
+    fig{ ms = 90, y = 0, face = "face_happy", L = { 9, 28, 6, 25 }, over_face = true, R = { 25, 13, 25, 20 }, K = "stab_up", nx = -1, fx = 2, over = { { "glint", 22, 2 } } },
+    fig{ ms = 200, y = 0, face = "face_happy", L = { 9, 28, 6, 25 }, over_face = true, R = { 25, 13, 25, 20 }, K = "stab_up", nx = -1, fx = 2 },
+  } },
+  -- A heavy blow: through the air, onto his back, dazed, and up again.
+  { "knocked", {
+    fig{ ms = 60, x = -2, y = -3, lean = -2, face = "face_wide", hy = -2, L = { 5, 17 }, R = { 26, 20 }, near_leg = { "leg_out", 17, -1 }, far_leg = { "leg_out", 19, -4 } },
+    fig{ ms = 80, turn = 1, move = { -8, 4 }, face = "face_wide", hy = -1, y = -3, L = { 8, 19 }, R = { 26, 20 }, near_leg = leg(13, 0), far_leg = leg(18, -1) },
+    fig{ ms = 200, turn = 1, move = { -8, 5 }, face = "face_wide", hy = -2, y = -3, L = { 8, 18 }, R = { 26, 18 }, near_leg = leg(12, 0), far_leg = leg(19, -1) },
+  } },
+  { "slam", {
+    flat{ ms = 70, face = "face_wide", hy = -2, leg = { "leg_high", 17, 18 }, arm = bent_arm(15, 25, 14, 22, 15, 20), over = { { "dust_l", 0, 0 }, { "dust_l", 27, 0 } } },
+    flat{ ms = 70, face = "face_pain", hy = -1, leg = { "leg_mid", 18, 23 }, arm = bent_arm(15, 26, 16, 23, 18, 23), over = { { "dust_s", 0, -1 }, { "dust_s", 30, -2 } } },
+    flat{ ms = 80, face = "face_shut", over = { { "dust_s", 0, 0 } } },
+  } },
+  { "lie", dazed },
+  { "get_up", {
+    sit{ ms = 130, x = -2, lean = -1, hx = -1, hl = -1, face = "face_daze", L = { 6, 29 }, R = { 21, 28 }, over = { star(3, 13) } },
+    sit{ ms = 130, face = "face_daze", y = 3, hx = 1, hy = 1, hl = 1, L = { 9, 21, 6, 26 }, over_face = true, R = { 22, 28 }, over = { star(22, 12) } },
+    fig{ ms = 110, y = 3, x = 1, lean = 1, hx = 2, hy = 1, hl = 1, face = "face_shut", L = { 8, 29 }, R = { 23, 29 }, nx = -3, fx = 2 },
+    fig{ ms = 100, y = 1, hx = -1, hl = -1, face = "face_daze", L = { 6, 24 }, R = { 24, 26 }, K = "stab_up", nx = -1, fx = 1, over = { star(6, 12) } },
+    fig{ ms = 100, y = 0, hx = 2, hy = 1, hl = 1, face = "face_daze", L = { 7, 26 }, R = { 24, 24 }, K = "stab_up" },
+    fig{ ms = 80, y = 0, hx = -1, hy = -1, face = "face_shut", L = { 7, 26 }, R = { 23, 25 }, K = "stab_up" },
+  } },
 }
 
-local function draw_part(spec, placed)
+local function draw_part(spec, placed, shift)
   local name, dx, dy, lean = placed[1], placed[2] or 0, placed[3] or 0, placed[4] or 0
+  if shift then dx, dy = dx + shift[1], dy + shift[2] end
   local px, py, rows = table.unpack(PARTS[name])
   local img = Image(spec)
-  local function inside(x, y) return x >= 0 and x < SIZE and y >= 0 and y < GROUND end
+  local floor = (shift or UNLINED[name]) and SIZE or GROUND
+  local function inside(x, y) return x >= 0 and x < SIZE and y >= 0 and y < floor end
   for r, row in ipairs(rows) do
     local slide = lean * (#rows - r) / math.max(1, #rows - 1)
     slide = slide >= 0 and math.floor(slide + 0.5) or -math.floor(-slide + 0.5)
@@ -505,6 +699,7 @@ local function draw_part(spec, placed)
       if ch ~= "." and inside(x, y) then img:drawPixel(x, y, INDEX[ch]) end
     end
   end
+  if UNLINED[name] then return img end
   local lined = img:clone()
   for y = 0, SIZE - 1 do for x = 0, SIZE - 1 do
     if img:getPixel(x, y) == 0 then
@@ -515,7 +710,7 @@ local function draw_part(spec, placed)
     end
   end end
   -- The buck tooth hangs over his chin.
-  if name:sub(1, 4) == "face" then lined:drawPixel(px + dx + 5, py + dy + #rows, INDEX.W) end
+  if name:sub(1, 4) == "face" or name:sub(1, 4) == "fly_" then lined:drawPixel(px + dx + 5, py + dy + #rows, INDEX.W) end
   return lined
 end
 
@@ -557,6 +752,19 @@ local function draw_seal(spec, parts)
   return seal
 end
 
+-- Lays a drawn part on its back, a quarter turn at a time, then slides it.
+local function turned_part(img, turn, move)
+  if not turn then return img end
+  local out = Image(img.spec)
+  for it in img:pixels() do
+    local x, y = it.x, it.y
+    for _ = 1, turn do x, y = y, SIZE - 1 - x end
+    x, y = x + move[1], y + move[2]
+    if it() ~= 0 and x >= 0 and y >= 0 and x < SIZE and y < SIZE then out:drawPixel(x, y, it()) end
+  end
+  return out
+end
+
 local spr = Sprite(SIZE, SIZE, ColorMode.INDEXED)
 local pal = Palette(#COLORS + 1)
 pal:setColor(0, Color{ r = 0, g = 0, b = 0, a = 0 })
@@ -578,19 +786,36 @@ for _, animation in ipairs(ANIMATIONS) do
     if n > 1 then spr:newEmptyFrame(n) end
     spr.frames[n].duration = frame.ms / 1000
     local parts = {}
+    local function draw(layer, places, turn)
+      local cel = Image(spr.spec)
+      for _, place in ipairs(places) do
+        local part = turned_part(draw_part(spr.spec, place, frame.shift), turn and frame.turn, frame.move)
+        for it in part:pixels() do if it() ~= 0 then cel:drawPixel(it.x, it.y, it()) end end
+      end
+      spr:newCel(layers[layer], n, cel, Point(0, 0))
+      return cel
+    end
     for _, name in ipairs(LAYERS) do
-      if frame[name] then
-        parts[#parts + 1] = draw_part(spr.spec, frame[name])
-        spr:newCel(layers[name], n, parts[#parts], Point(0, 0))
+      if name == "under" or name == "over" then
+        if frame[name] then draw(name, frame[name]) end
+      elseif name == "flat" then
+        if frame.flat then parts[#parts + 1] = draw(name, frame.flat) end
+      elseif name == "flat arm" then
+        if frame.flat_arm then parts[#parts + 1] = draw(name, { frame.flat_arm }) end
+      elseif frame[name] then
+        parts[#parts + 1] = draw(name, { frame[name] }, true)
       end
     end
-    if animation[1]:sub(1, 6) == "ladder" then
+    if frame.sealed or animation[1]:sub(1, 6) == "ladder" then
       spr:newCel(layers.seal, n, draw_seal(spr.spec, parts), Point(0, 0))
     end
   end
   local places = {}
+  local moves = false
+  for _, frame in ipairs(animation[2]) do moves = moves or frame.at ~= nil end
   for _, frame in ipairs(animation[2]) do
-    if frame.at then places[#places + 1] = frame.at[1] .. "," .. frame.at[2] end
+    local at = frame.at or { 0, 0 }
+    if moves then places[#places + 1] = at[1] .. "," .. at[2] end
   end
   ranges[#ranges + 1] = { animation[1], first, n, table.concat(places, " ") }
 end

@@ -369,6 +369,11 @@ func _validate_automation(
 			validation_errors.append("troop_animation needs the animations each peer must show")
 		if automation.has("ladders"):
 			_validate_point_list(automation["ladders"], "automation.ladders", width, height, validation_errors)
+		if automation.has("dig"):
+			_validate_point_list(automation["dig"], "automation.dig", width, height, validation_errors)
+		for side: Variant in automation.get("buy", []) + ([automation["winner"]] if automation.has("winner") else []):
+			if side not in ["left", "right"]:
+				validation_errors.append("troop_animation buy and winner must name left or right")
 		return
 	if automation.get("type") == "troop_crowd":
 		if not _is_number_pair(automation.get("tile")):

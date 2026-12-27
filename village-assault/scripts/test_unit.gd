@@ -30,6 +30,25 @@ enum TroopStatus {
 	RETURNING_ORE_TO_BASE,
 }
 
+## A heavy blow sends a troop flying onto its back. FLYING lasts until it is on the
+## ground, however far it falls.
+enum KnockPhase {
+	NONE,
+	FLYING,
+	DOWN,
+	RISING,
+}
+const KNOCKBACK_TILES: int = 2
+const KNOCK_FLIGHT_SEC: float = 0.34
+## From hitting the ground until it is back on its feet. The last part is getting up.
+const KNOCKDOWN_SEC: float = 1.5
+const GET_UP_SEC: float = 0.65
+## Once up, it can't be knocked down again for this long.
+const KNOCKDOWN_RECOVERY_SEC: float = 1.5
+## Summoned troops can't be seen for this long, until the smoke lets go of them.
+const ARRIVAL_HIDDEN_SEC: float = 0.4
+const ARRIVAL_OVER_SEC: float = 2.0
+
 @export var speed: float = 32.0
 @export var stop_range: float = 12.0
 ## Seconds to step up or down one tile. Zero moves at the normal speed. Match
@@ -88,6 +107,11 @@ var _current_health: int = 1
 ## Hits taken so far, and the last one's recoil: pixels, positive to the right.
 @export var hit_count: int = 0
 @export var hit_push: float = 0.0
+@export var knock_phase: KnockPhase = KnockPhase.NONE
+## Seconds since it was summoned from the shop, or INF for a troop that wasn't. It is
+## only sent when the troop first appears on a peer and counts up on its own there, so
+## a player who reconnects doesn't see old arrivals again.
+@export var arrival_age: float = INF
 
 ## Slim enough that bars in a crowd don't merge. The border adds 1 px all around.
 const HEALTH_BAR_WIDTH: float = 12.0
@@ -130,6 +154,14 @@ var _crowd_goal: Vector2 = Vector2.ZERO
 var _troop_occupancy_width_tiles: int = 1
 var _troop_occupancy_height_tiles: int = 1
 var _troop_fall_velocity: float = 0.0
+## A summoned troop stands wherever it arrived, even between two blocks, until it
+## has a reason to move. INF once it has.
+var _arrival_spot: Vector2 = Vector2.INF
+var _arrival_seen: bool = false
+var _knock_remaining: float = 0.0
+var _knock_recovery: float = 0.0
+var _knock_from: Vector2 = Vector2.ZERO
+var _knock_to: Vector2 = Vector2.ZERO
 var _troop_movement_target_tile: Vector2i = TROOP_INVALID_TILE
 var _troop_path_tiles: Array[Vector2i] = []
 var _troop_path_index: int = 0
@@ -164,6 +196,46 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_refresh_health_bar_if_needed()
 	_settle_into_crowd(delta)
+	_advance_arrival(delta)
+
+## Host-only, before the troop enters the scene. Its position is where it stays.
+## `size_tiles` is needed that early to tell whether it can stand there.
+func arrive(size_tiles: Vector2i) -> void:
+	arrival_age = 0.0
+	_troop_occupancy_width_tiles = size_tiles.x
+	_troop_occupancy_height_tiles = size_tiles.y
+	_arrival_spot = position
+
+func _is_holding_arrival_spot() -> bool:
+	return position.is_equal_approx(_arrival_spot)
+
+func _advance_arrival(delta: float) -> void:
+	if arrival_age == INF:
+		return
+	if not _arrival_seen:
+		_arrival_seen = true
+		var scene := get_tree().current_scene
+		var smoke := scene.get_node_or_null("Smoke") as SummonSmoke if scene != null else null
+		if smoke != null and arrival_age < SummonSmoke.LENGTH_SEC:
+			smoke.play(self)
+	arrival_age += delta
+	_show_picture(not is_hidden_by_smoke())
+	if arrival_age > ARRIVAL_OVER_SEC:
+		arrival_age = INF
+
+func is_hidden_by_smoke() -> bool:
+	return arrival_age < ARRIVAL_HIDDEN_SEC and is_entrance_undisturbed()
+
+## An order or a fight cuts the entrance short.
+func is_entrance_undisturbed() -> bool:
+	return attack_count == 0 and hit_count == 0 and knock_phase == KnockPhase.NONE \
+		and current_status in [TroopStatus.IDLE, TroopStatus.DEFENDING]
+
+func _show_picture(shown: bool) -> void:
+	if _sprite != null:
+		_sprite.visible = shown
+	else:
+		_get_body().visible = shown
 
 ## True while the troop's picture may be moved: standing or walking on level
 ## ground. Steps and ladders are drawn for the middle of a block.
@@ -234,8 +306,11 @@ func _physics_process(delta: float) -> void:
 		return
 	_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)
 	_since_fight += delta
+	if _process_knockdown(delta):
+		return
 	_target = _acquire_target(delta)
 	if _target != null:
+		_arrival_spot = Vector2.INF
 		# Losing sight of an enemy for a moment doesn't make it a new fight.
 		if _since_fight > attack_interval:
 			_attack_cooldown = maxf(_attack_cooldown, randf() * first_swing_delay)
@@ -398,6 +473,7 @@ func issue_tactical_order(order: int, target_tile: Vector2i = TROOP_INVALID_TILE
 	current_order = order
 	command_target_tile = target_tile
 	order_revision += 1
+	_arrival_spot = Vector2.INF
 	_troop_movement_target_tile = TROOP_INVALID_TILE
 	_clear_troop_path()
 	_on_tactical_order_replaced()
@@ -492,8 +568,118 @@ func take_damage(amount: int, push: float = 0.0) -> void:
 	if current_health == 0:
 		_die()
 
+## A blow heavy enough to knock the troop off its feet, away from the attacker:
+## `direction` is positive to the right. Several troops can be hit at once. Host-only.
+## Nothing in a normal match does this yet; it is for the Brute's attack.
+func take_heavy_blow(amount: int, direction: float) -> void:
+	if not _has_combat_authority() or not is_alive():
+		return
+	take_damage(amount, signf(direction) * knockback)
+	if not is_alive() or knock_phase != KnockPhase.NONE or _knock_recovery > 0.0 \
+			or is_zero_approx(direction) or _territory_manager == null:
+		return
+	var side := 1 if direction > 0.0 else -1
+	facing = -side
+	_arrival_spot = Vector2.INF
+	_target = null
+	_troop_movement_target_tile = TROOP_INVALID_TILE
+	_troop_fall_velocity = 0.0
+	_clear_troop_path()
+	_on_knocked_down()
+	current_status = TroopStatus.IDLE
+	knock_phase = KnockPhase.FLYING
+	_knock_remaining = KNOCK_FLIGHT_SEC
+	_knock_from = position
+	_knock_to = _find_knockback_spot(side)
+
+## Drops whatever else a kind of troop was busy with. It plans again once it is up.
+func _on_knocked_down() -> void:
+	pass
+
+## Up to two blocks away at the height it was hit, stopping at the first wall or the
+## edge of the map.
+func _find_knockback_spot(side: int) -> Vector2:
+	var tile_size := float(_territory_manager.tile_size)
+	var left := position.x / tile_size - _troop_occupancy_width_tiles * 0.5
+	var row := ceili((position.y - 0.01) / tile_size) - 1
+	var column := roundi(left)
+	var goal := roundi(left + side * KNOCKBACK_TILES)
+	if not is_equal_approx(position.y, (row + 1) * tile_size):
+		# Halfway through a step it is in the corner between two blocks. It lands on
+		# whichever of the two is behind it.
+		column = floori(left + 0.01) if side < 0 else ceili(left - 0.01)
+		if not _is_body_clear(Vector2i(column, row)):
+			row -= 1
+	if not _is_body_clear(Vector2i(column, row)):
+		return position
+	while column != goal and _is_body_clear(Vector2i(column + side, row)):
+		column += side
+	return _territory_manager.troop_stand_tile_to_world_position(Vector2i(column, row), _troop_occupancy_width_tiles)
+
+func _is_body_clear(tile: Vector2i) -> bool:
+	return _territory_manager.is_troop_body_clear(tile, _troop_occupancy_width_tiles, _troop_occupancy_height_tiles)
+
+## Runs instead of everything else the troop does until it is back on its feet, and
+## returns whether it did. Its order stays as it was.
+func _process_knockdown(delta: float) -> bool:
+	if knock_phase == KnockPhase.NONE:
+		_knock_recovery = maxf(0.0, _knock_recovery - delta)
+		return false
+	_knock_remaining -= delta
+	if knock_phase == KnockPhase.FLYING:
+		var flown := clampf(1.0 - _knock_remaining / KNOCK_FLIGHT_SEC, 0.0, 1.0)
+		if position != _knock_to and _troop_fall_velocity == 0.0:
+			position.x = lerpf(_knock_from.x, _knock_to.x, 1.0 - pow(1.0 - flown, 1.5))
+			position.y = lerpf(_knock_from.y, _knock_to.y, minf(1.0, flown * 3.0))
+			if flown < 1.0:
+				return true
+			position = _knock_to
+		if _knock_remaining <= 0.0 and not _fall_to_ground(delta):
+			knock_phase = KnockPhase.DOWN
+			_knock_remaining = KNOCKDOWN_SEC
+		return true
+	if _fall_to_ground(delta):
+		# The ground was dug away under it.
+		knock_phase = KnockPhase.FLYING
+		_knock_to = position
+		_knock_remaining = 0.0
+	elif _knock_remaining <= 0.0:
+		knock_phase = KnockPhase.NONE
+		_knock_recovery = KNOCKDOWN_RECOVERY_SEC
+	elif _knock_remaining <= GET_UP_SEC:
+		knock_phase = KnockPhase.RISING
+	return true
+
+## Falls straight down past any ladder, onto solid ground. False once it is there.
+func _fall_to_ground(delta: float) -> bool:
+	var tile_size := float(_territory_manager.tile_size)
+	var row := floori((position.y + 0.01) / tile_size)
+	if absf(position.y - row * tile_size) <= 0.01 and _is_ground_below(row):
+		_troop_fall_velocity = 0.0
+		return false
+	_troop_fall_velocity = minf(_troop_fall_velocity + TROOP_FALL_ACCELERATION * delta, TROOP_MAX_FALL_SPEED)
+	var next_y := position.y + minf(_troop_fall_velocity * delta, tile_size)
+	var next_floor := (row + 1) * tile_size
+	if next_y >= next_floor and _is_ground_below(row + 1):
+		next_y = next_floor
+	position.y = next_y
+	_knock_to = position
+	return true
+
+func _is_ground_below(row: int) -> bool:
+	if row >= _territory_manager.grid_height:
+		return true
+	var left := roundi(position.x / _territory_manager.tile_size - _troop_occupancy_width_tiles * 0.5)
+	for column in range(left, left + _troop_occupancy_width_tiles):
+		if _territory_manager.has_ground_at_tile(Vector2i(column, row)):
+			return true
+	return false
+
 func _snap_to_ground() -> void:
 	if _territory_manager == null:
+		return
+	if _is_holding_arrival_spot() and _get_troop_exact_stand_tile_from_position() != TROOP_INVALID_TILE:
+		_initialize_defense_anchor_if_needed()
 		return
 	var stand_tile := _territory_manager.get_troop_standable_tile_for_world_position(
 		position,
@@ -750,6 +936,10 @@ func _process_retreat_order(delta: float) -> void:
 func _process_defend_order(delta: float) -> void:
 	if _territory_manager == null:
 		return
+	if _is_holding_arrival_spot():
+		if _get_troop_exact_stand_tile_from_position() != TROOP_INVALID_TILE:
+			return
+		_arrival_spot = Vector2.INF
 	if defense_anchor_tile == TROOP_INVALID_TILE:
 		_set_defense_anchor_from_current_position()
 	var current_tile := _get_current_troop_stand_tile(delta)
@@ -916,6 +1106,8 @@ func _configure_synchronizer() -> void:
 	_add_replicated_property(config, NodePath(":facing"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	_add_replicated_property(config, NodePath(":hit_count"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	_add_replicated_property(config, NodePath(":hit_push"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	_add_replicated_property(config, NodePath(":knock_phase"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	_add_replicated_property(config, NodePath(":arrival_age"), true, SceneReplicationConfig.REPLICATION_MODE_NEVER)
 	synchronizer.replication_config = config
 
 func _add_replicated_property(

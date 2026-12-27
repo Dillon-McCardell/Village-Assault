@@ -307,3 +307,32 @@ func test_someone_killed_on_a_ladder_drops_to_the_ground() -> void:
 	_grunt(LEFT, Vector2i(10, SURFACE - 1), 2).take_damage(1000)
 	remains._process(TICK)
 	assert_float(remains._remains[-1].feet.y).is_equal(SURFACE * 16.0)
+
+## The picture climbs to the top and then walks across, but he really cuts the corner,
+## so partway off he is no longer above the ladder.
+func test_attacked_while_getting_off_a_ladder_he_still_faces_the_rungs() -> void:
+	for side in [1, -1]:
+		var grunt := _grunt(LEFT if side > 0 else RIGHT, Vector2i(COLUMN, SURFACE), 1)
+		var sprite: TroopSprite = grunt.get_node("Sprite")
+		grunt.max_health = 100
+		grunt.current_health = 100
+		grunt.issue_tactical_order(Order.MOVE, Vector2i(COLUMN + side * 2, SURFACE - 1))
+		var ladder_x := (COLUMN + 0.5) * 16.0
+		while absf(grunt.position.x - ladder_x) < 5.0:
+			_tick([grunt])
+		assert_bool(sprite._is_on_ladder_step()).is_true()
+		var enemy := _grunt(RIGHT if side > 0 else LEFT, Vector2i(COLUMN + side, SURFACE - 1), 2)
+		enemy.position.x -= side * 7.0
+		enemy.max_health = 100
+		enemy.current_health = 100
+		_tick([grunt])
+		assert_int(grunt.attack_count).is_equal(1)
+		assert_str(String(sprite.animation)).is_equal("ladder_up")
+		assert_float(grunt.position.x + sprite.position.x).is_equal_approx(ladder_x, 0.6)
+		# Being hit there doesn't turn him around either.
+		grunt.take_damage(1)
+		for _count in range(12):
+			_tick([grunt])
+			assert_array(["ladder_up", "ladder_hurt"]).contains([String(sprite.animation)])
+		grunt.free()
+		enemy.free()
