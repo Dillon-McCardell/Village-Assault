@@ -26,7 +26,7 @@ file unless forced, because that would discard hand edits.
 - One art pixel is one world pixel. The standing body fits the troop's tiles (16×16
   for a Grunt) inside a 32×32 frame. Weapons may stick out.
 - Pixels are fully opaque or fully transparent, with a dark `#241f31` outline.
-- Boots rest on the bottom row in every frame.
+- Boots rest on the bottom row in every frame, except on ladders.
 - Draw the blue team, facing right. The export swaps `#57caff`, `#3b8fd6` and
   `#28569b` for the red team, so use those only for team-colored parts.
 - Tags are `idle`, `walk`, `attack`, `hurt`, `climb`, `roll`, `daze` and `death`. A walk loop covers 32 px at the
@@ -37,6 +37,15 @@ file unless forced, because that would discard hand edits.
   `climb_sec` and `drop_sec` to their lengths. Each tag's user data lists where the feet go in
   each frame as `x,y` pairs from the tile being left (x forward, y down). No pixel may
   overlap the block. `daze` is a walk that plays right after a roll.
+- `ladder` and `ladder_top` show his back, because he faces the rungs. Each has 16
+  frames, one per pixel climbed, and plays backward on the way down. `ladder_top` is the
+  last tile, where there are no rungs left to reach for. The game picks the frame from
+  his height, so a planted hand or boot must drop exactly 1 px per frame. Boots go on the
+  rungs, between the rails.
+- `ladder_up` and `ladder_down` are attacks on someone above or below, with the same
+  frame times as `attack`. `ladder_hurt` matches `hurt`. Boots stay on one rung, in row
+  30, or row 22 for `ladder_down`, which is drawn 8 px higher to fit the knife below him.
+  A sheet without a `ladder` tag keeps walking and attacking normally on ladders.
 
 To add a look, export it, set it as `sheet` on a `TroopSprite` named `Sprite` in the
 troop's scene, and add it to `sheets` on `Remains` in `game.tscn`.

@@ -364,6 +364,11 @@ func _validate_automation(
 			validation_errors.append("automation.expected_arrows must not be negative")
 		return
 	if automation.get("type") == "troop_animation":
+		var animations: Variant = automation.get("animations")
+		if not animations is Array or animations.is_empty():
+			validation_errors.append("troop_animation needs the animations each peer must show")
+		if automation.has("ladders"):
+			_validate_point_list(automation["ladders"], "automation.ladders", width, height, validation_errors)
 		return
 	if automation.get("type") == "miner_ladders":
 		if get_troop_unit_ids(scenario).is_empty():

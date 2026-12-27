@@ -56,5 +56,35 @@ animations = {
 "durations": PackedFloat32Array(0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620),
 "loop": false,
 "offsets": PackedVector2Array()
+},
+"ladder": {
+"first": 74,
+"durations": PackedFloat32Array(0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520),
+"loop": false,
+"offsets": PackedVector2Array(0, 0, 0, -1, 0, -2, 0, -3, 0, -4, 0, -5, 0, -6, 0, -7, 0, -8, 0, -9, 0, -10, 0, -11, 0, -12, 0, -13, 0, -14, 0, -15)
+},
+"ladder_top": {
+"first": 90,
+"durations": PackedFloat32Array(0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520, 0.0520),
+"loop": false,
+"offsets": PackedVector2Array(0, 0, 0, -1, 0, -2, 0, -3, 0, -4, 0, -5, 0, -6, 0, -7, 0, -8, 0, -9, 0, -10, 0, -11, 0, -12, 0, -13, 0, -14, 0, -15)
+},
+"ladder_up": {
+"first": 106,
+"durations": PackedFloat32Array(0.1000, 0.1100, 0.1300, 0.1200, 0.1200, 0.1200, 0.1400, 0.1600),
+"loop": false,
+"offsets": PackedVector2Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+},
+"ladder_down": {
+"first": 114,
+"durations": PackedFloat32Array(0.1000, 0.1100, 0.1300, 0.1200, 0.1200, 0.1200, 0.1400, 0.1600),
+"loop": false,
+"offsets": PackedVector2Array(0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8, 0, 8)
+},
+"ladder_hurt": {
+"first": 122,
+"durations": PackedFloat32Array(0.0800, 0.1100, 0.0800),
+"loop": false,
+"offsets": PackedVector2Array(0, 0, 0, 0, 0, 0)
 }
 }
