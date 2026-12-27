@@ -1,0 +1,25 @@
+{
+  "name": "Two Grunts meet on a ladder, fight, and the winner climbs out",
+  "map": {
+    "width": 64,
+    "height": 24,
+    "seed": 33,
+    "surface_y": 8,
+    "carve": {"rects": [{"position": [30, 8], "size": [1, 6]}, {"position": [27, 13], "size": [3, 1]}]}
+  },
+  "troops": [
+    {"team": "left", "type": "troop_grunt", "tile": [29, 13], "unit_id": 101, "spawn_payload": {"health": 12}},
+    {"team": "right", "type": "troop_grunt", "tile": [31, 7], "unit_id": 102, "spawn_payload": {"health": 5}}
+  ],
+  "camera": {"default": {"tile": [30, 10], "zoom": 4.0}},
+  "automation": {
+    "type": "troop_animation",
+    "ladders": [[30, 13], [30, 12], [30, 11], [30, 10], [30, 9], [30, 8]],
+    "move_to": {"101": [33, 7], "102": [28, 13]},
+    "animations": [
+      "ladder_left", "ladder_right", "ladder_top_left", "ladder_top_right",
+      "ladder_up_right", "ladder_down_left", "ladder_hurt_left", "ladder_hurt_right", "death"
+    ],
+    "timeout_sec": 30
+  }
+}

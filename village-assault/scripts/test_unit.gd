@@ -105,6 +105,7 @@ var _visual_max_health: int = -1
 var _visual_current_health: int = -1
 var _body_width: float = 16.0
 var _visual_offset: Vector2 = Vector2.ZERO
+var _health_bar_shift: Vector2 = Vector2.ZERO
 var _troop_occupancy_width_tiles: int = 1
 var _troop_occupancy_height_tiles: int = 1
 var _troop_fall_velocity: float = 0.0
@@ -503,22 +504,24 @@ func _ensure_health_bar() -> void:
 	if current_body != null and not current_body.polygon.is_empty():
 		_update_health_bar_position(_get_polygon_vertical_bounds(current_body.polygon))
 	else:
-		_health_bar_root.position = Vector2(0.0, -unit_height - HEALTH_BAR_OFFSET) + _visual_offset
+		_health_bar_root.position = Vector2(0.0, -unit_height - HEALTH_BAR_OFFSET) + _visual_offset + _health_bar_shift
 
 func _update_health_bar_position(bounds: Vector2) -> void:
 	if _health_bar_root == null:
 		return
 	var top_y: float = bounds.x - bounds.y
-	_health_bar_root.position = Vector2(0.0, top_y - HEALTH_BAR_OFFSET) + _visual_offset
+	_health_bar_root.position = Vector2(0.0, top_y - HEALTH_BAR_OFFSET) + _visual_offset + _health_bar_shift
 
 ## Keeps the health bar and selection marker over a sprite that is drawn away
 ## from the troop's real position, as it is while stepping between blocks.
-func set_visual_offset(value: Vector2) -> void:
-	if value == _visual_offset:
+## `bar_shift` moves only the health bar, for poses it would cover.
+func set_visual_offset(value: Vector2, bar_shift: Vector2 = Vector2.ZERO) -> void:
+	if value == _visual_offset and bar_shift == _health_bar_shift:
 		return
 	if _health_bar_root != null:
-		_health_bar_root.position += value - _visual_offset
+		_health_bar_root.position += value - _visual_offset + bar_shift - _health_bar_shift
 	_visual_offset = value
+	_health_bar_shift = bar_shift
 	if _selected:
 		queue_redraw()
 

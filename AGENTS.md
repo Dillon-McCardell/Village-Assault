@@ -55,7 +55,9 @@
   state (`attack_count`, `hit_count`, `hit_push`, `facing`, status, position) and never
   affects gameplay. Getting hit must not delay a troop's own attacks.
   Real positions cut diagonally through a block's corner on a step, so the sprite is
-  drawn around it. `climb_sec` and `drop_sec` set how long a step takes. The
+  drawn around it. `climb_sec` and `drop_sec` set how long a step takes. On a ladder
+  the frame comes from height alone, and two troops fighting there are drawn 24 px
+  apart although they really stand within attack range of each other. The
   hidden `Body` polygon still defines footprint, hitbox and click target. Deaths play
   in `TroopRemains`, because the troop itself is freed at once.
 - For multiplayer-spawned troops, prefer scene-owned visual nodes over dynamically

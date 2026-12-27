@@ -98,6 +98,45 @@ local PARTS = {
   knife_back = { 18, 12, {
     "W.....", "LW....", ".LW.g.", "..LG..", "..gLLS", "...LSD", "...MM.", "...MM.", "...Mt.", "...Mt.", "...Mt.", "...Mt.", "...Mt." } },
   knife_flat = { 21, 28, { "...g...", "bbbGWWW", "...gLL." } },
+  -- Seen from behind, facing a ladder.
+  helmet_back = { 10, 17, {
+    "....LLSS....",
+    "..LLLGGSSS..",
+    ".LWWLGGSSSS.",
+    ".LWLLGGSSSD.",
+    "gGGGGGGGGGGg" } },
+  hair_back = { 11, 21, {
+    "OOOOOOOOOB",
+    "OOOOOOOOOB",
+    "POOOOOOOBP",
+    "...PFFP..." } },
+  hair_tall = { 11, 19, { -- when the helmet flies up
+    ".OOOOOOOO.",
+    "OOOOOOOOOB",
+    "OOOOOOOOOB",
+    "OOOOOOOOOB",
+    "POOOOOOOBP",
+    "...PFFP..." } },
+  tunic_back = { 11, 25, {
+    ".TTTTTTTM.",
+    ".TTTTTTTMt",
+    "TTTTTTTTMt",
+    "BBBBBBBBBB",
+    "MTMTMTMTtt" } },
+  tunic_knife = { 11, 25, { -- the knife is tucked in his belt while he climbs
+    ".TTTTTTbb.",
+    ".TTTTGbbMt",
+    "TTTTWGGTMt",
+    "BBBWLSBBBB",
+    "MTWLSTMTtt" } },
+  -- Boots go on the rungs, between the rails.
+  leg_left = { 12, 21, { "bb.", "bb.", "bb.", "bb.", "bb.", "bb.", "bb.", "bb.", "bbb", "BBB" } },
+  leg_right = { 17, 21, { ".bb", ".bb", ".bb", ".bb", ".bb", ".bb", ".bb", ".bb", "bbb", "BBB" } },
+  crouch_left = { 8, 26, { ".bb....", "bbbb...", ".bbbb..", "...bbb.", "....BBB" } },
+  crouch_right = { 17, 26, { "....bb.", "...bbbb", "..bbbb.", ".bbb...", "BBB...." } },
+  stab_up = { 0, 0, { "..W..", ".WL..", ".WL..", ".WL..", ".WL..", "gGGGg", ".LLS.", ".LSD." } },
+  stab_down = { 0, 0, { ".LLS.", ".LSD.", "gGGGg", ".LW..", ".LW..", ".LW..", ".LW..", "..W.." } },
+  spark = { 0, 0, { "..G..", "..W..", "GWWWG", "..W..", "..G.." } },
 }
 local function turned(rows)
   local out = {}
@@ -113,8 +152,11 @@ for quarter = 1, 3 do
   PARTS["ball_" .. quarter] = { 9, 17, turned(PARTS[before][3]) }
 end
 -- The rim sits right on the face and the hem on the boots, with no line between.
-local OPEN_BELOW = { helmet = true, tunic = true }
-local LAYERS = { "far boot", "near boot", "off hand", "tunic", "face", "helmet", "knife", "near hand", "ball", "star" }
+local OPEN_BELOW = { helmet = true, tunic = true, helmet_back = true, hair_back = true }
+-- "seal" closes gaps in the outline, and "back" layers are arms on the far side of
+-- him, between his chest and a ladder.
+local LAYERS = { "seal", "far boot", "near boot", "off hand", "back arm", "back knife", "tunic", "face", "helmet",
+  "front arm", "knife", "near hand", "ball", "star" }
 
 -- Frame helpers. Each entry is { part, dx, dy, lean }: lean slides the top row
 -- sideways and lower rows proportionally less, which tilts without blurring.
@@ -225,6 +267,127 @@ for i = 1, 6 do
   daze[i] = frame
 end
 
+-- Ladders: he faces the rungs, so these show his back. Rungs are 8 px apart. In a
+-- frame whose feet are drawn i px above the bottom of a ladder tile, a boot resting
+-- on a rung has its sole on row 17 + i, give or take a rung, and a hand holding one
+-- is centered on row 19 + i.
+local bent_arm_count = 0
+-- An arm from shoulder to elbow to fist. A bare one has no fist, for knife arms.
+local function bent_arm(sx, sy, ex, ey, hx, hy, bare)
+  bent_arm_count = bent_arm_count + 1
+  local grid = {}
+  local function put(x, y, ch)
+    if x < 0 or y < 0 or x >= SIZE or y >= SIZE then return end
+    grid[y] = grid[y] or {}
+    grid[y][x] = ch
+  end
+  local function line(ax, ay, bx, by)
+    local steps = math.max(math.abs(bx - ax), math.abs(by - ay), 1)
+    for i = 0, steps do
+      local x, y = math.floor(ax + (bx - ax) * i / steps + 0.5), math.floor(ay + (by - ay) * i / steps + 0.5)
+      put(x, y, "M"); put(x + 1, y, "t")
+    end
+  end
+  line(sx, sy, ex, ey); line(ex, ey, hx, hy + 1)
+  if not bare then
+    for r, row in ipairs{ "LLS", "LSS", "SDD" } do for c = 1, 3 do put(hx + c - 2, hy + r - 2, row:sub(c, c)) end end
+  end
+  local rows = {}
+  for y = 1, SIZE do
+    local row = {}
+    for x = 1, SIZE do row[x] = grid[y - 1] and grid[y - 1][x - 1] or "." end
+    rows[y] = table.concat(row)
+  end
+  local name = "bent arm " .. bent_arm_count
+  PARTS[name] = { 0, 0, rows }
+  return { name, 0, 0 }
+end
+-- `out` swings a moving hand wide, clear of his helmet.
+local function left_arm(x, y, hy, out)
+  return bent_arm(11 + x, 26 + y, 7 - out, math.max(22 + y, hy + 1), 8 - out, hy)
+end
+local function right_arm(x, y, hy, out)
+  return bent_arm(19 + x, 26 + y, 22 + out, math.max(22 + y, hy + 1), 22 + out, hy)
+end
+-- A limb's row at frame i of 16. It holds a rung for 8 frames from `start`, sinking
+-- 1 px per frame as he rises, then swings up two rungs. Second result: how wide.
+local function gait(i, start, first)
+  local k = (i - start) % 16
+  if k < 8 then return first + k, 0 end
+  local t = (k - 8) / 8
+  local row = first + 8 - 8 * t * t * (3 - 2 * t) - ((t > 0.6 and t < 0.95) and 1 or 0)
+  return math.floor(row + 0.5), (k == 8 or k == 15) and 1 or 2
+end
+-- A raised leg is hidden by his tunic until a whole boot shows below it.
+local function on_rungs(frame, left, right, hem)
+  frame["far boot"] = left >= hem + 3 and { "leg_left", 0, left - 30 } or nil
+  frame["near boot"] = right >= hem + 3 and { "leg_right", 0, right - 30 } or nil
+end
+
+local LADDER_SWAY = { 0, 0, 1, 1, 1, 1, 1, 0, 0, 0, -1, -1, -1, -1, -1, 0 }
+local LADDER_BOB = { 0, 0, -1, -1, -1, 0, 0, 0, 0, 0, -1, -1, -1, 0, 0, 0 }
+-- One tile, 1 px per frame: two rungs, one for each hand. Backward, he climbs down.
+local ladder = {}
+for i = 0, 15 do
+  local left, left_out = gait(i, 1, 12)
+  local right, right_out = gait(i, 9, 12)
+  local s = LADDER_SWAY[i + 1]
+  local frame = { ms = 52.5, at = { 0, -i },
+    ["off hand"] = left_arm(s, -6, left, left_out),
+    ["back arm"] = right_arm(s, -6, right, right_out),
+    tunic = { "tunic_knife", s, -6 },
+    face = { "hair_back", s, -6 },
+    helmet = { "helmet_back", s, LADDER_BOB[i + 1] - 6, s } }
+  on_rungs(frame, gait(i, 13, 22), gait(i, 5, 22), 23)
+  ladder[i + 1] = frame
+end
+
+-- The last tile. There are no rungs above it, so he pushes down on the top one
+-- until he can step up. { left hand, right hand, left boot, right boot, body }
+local TOP = {
+  { 15, 19, 25, 28, -6 }, { 20, 20, 26, 29, -6 }, { 21, 21, 27, 30, -6 }, { 22, 22, 28, 29, -6 },
+  { 23, 23, 29, 26, -6 }, { 24, 24, 30, 22, -6 }, { 25, 25, 29, 23, -6 }, { 26, 26, 27, 24, -6 },
+  { 27, 27, 24, 25, -6 }, { 28, 28, 23, 26, -5 }, { 28, 28, 23, 27, -5 }, { 27, 28, 24, 28, -4 },
+  { 27, 27, 26, 29, -4 }, { 26, 27, 27, 30, -4 }, { 26, 26, 28, 29, -4 }, { 26, 26, 29, 29, -3 },
+}
+local ladder_top = {}
+for i, p in ipairs(TOP) do
+  local y = p[5]
+  local function side_arm(x, hx, ex, hy)
+    if hy <= 22 + y + 3 then return hx == 8 and left_arm(0, y, hy, i == 1 and 1 or 0) or right_arm(0, y, hy, 0) end
+    return bent_arm(x, 26 + y, ex, math.floor((26 + y + hy) / 2), hx, hy)
+  end
+  local frame = { ms = 52.5, at = { 0, 1 - i },
+    ["off hand"] = side_arm(10, 8, 7, p[1]),
+    ["back arm"] = side_arm(20, 22, 22, p[2]),
+    tunic = { "tunic_knife", 0, y },
+    face = { "hair_back", 0, y },
+    helmet = { "helmet_back", 0, y + ((i >= 5 and i <= 9) and 1 or 0) } }
+  on_rungs(frame, p[3], p[4], 29 + y)
+  ladder_top[i] = frame
+end
+
+-- Fighting from a ladder: one hand holds on and both boots stay on one rung. `at`
+-- makes room in the frame for a knife pointing down.
+local function ladder_fighter(p)
+  local up = p.at and -p.at or 0
+  local x, y = p.x or 0, (p.y or 0) + up - 4
+  local legs = (p.y or 0) >= 1 and "crouch_" or "leg_"
+  local kind, kx, ky, ex, ey = table.unpack(p.knife)
+  local knife = { kind, kx - 2, ky + up - (kind == "stab_up" and 6 or 1) }
+  local arm_part = bent_arm((p.front and 21 or 19) + x, 26 + y, ex, ey + up, kx, ky + up, true)
+  local spark = p.spark and { p.spark[3] or "spark", p.spark[1], p.spark[2] + up } or nil
+  return { ms = p.ms, at = { 0, p.at or 0 },
+    ["far boot"] = { legs .. "left", 0, up }, ["near boot"] = { legs .. "right", 0, up },
+    ["off hand"] = left_arm(x, y, 16 + up, 0),
+    [p.front and "front arm" or "back arm"] = arm_part,
+    [p.front and "knife" or "back knife"] = knife,
+    tunic = { "tunic_back", x, y },
+    face = { p.hair or "hair_back", x, y },
+    helmet = { "helmet_back", x + (p.hx or 0), y + (p.hy or 0), p.lean or 0 },
+    star = spark }
+end
+
 local ANIMATIONS = {
   { "idle", { -- the helmet slides over his eyes and he shoves it back up
     pose{ ms = 420 },
@@ -297,6 +460,35 @@ local ANIMATIONS = {
     pose{ ms = 60, at = { 16, 16 }, face = "face_daze", hx = 1, off = "hand", ox = 1, star = { 14, 11 } },
   } },
   { "daze", daze }, -- the first steps after a roll
+  { "ladder", ladder },
+  { "ladder_top", ladder_top },
+  -- Both start on the hit and share the timing of "attack".
+  { "ladder_up", {
+    ladder_fighter{ ms = 100, y = -3, hy = 1, lean = -1, knife = { "stab_up", 21, 11, 22, 16 }, spark = { 18, 4 } },
+    ladder_fighter{ ms = 110, y = -3, hy = 1, lean = -1, knife = { "stab_up", 21, 10, 22, 16 } },
+    ladder_fighter{ ms = 130, y = -2, hy = 1, lean = -1, knife = { "stab_up", 21, 11, 22, 17 } },
+    ladder_fighter{ ms = 120, y = -1, hy = 1, knife = { "stab_up", 22, 14, 23, 19 } },
+    ladder_fighter{ ms = 120, front = true, knife = { "stab_up", 24, 17, 23, 21 } },
+    ladder_fighter{ ms = 120, front = true, y = 1, knife = { "stab_up", 24, 20, 23, 23 } },
+    ladder_fighter{ ms = 140, front = true, y = 2, lean = 1, knife = { "stab_up", 24, 22, 23, 25 } },
+    ladder_fighter{ ms = 160, front = true, y = 2, hy = 1, lean = 1, knife = { "stab_up", 24, 23, 23, 25 } },
+  } },
+  { "ladder_down", {
+    ladder_fighter{ ms = 100, at = 8, front = true, x = 1, y = 2, hx = 1, lean = 1, knife = { "stab_down", 23, 28, 24, 26 }, spark = { 20, 34 } },
+    ladder_fighter{ ms = 110, at = 8, front = true, x = 1, y = 2, hx = 1, hy = 1, lean = 1, knife = { "stab_down", 23, 29, 24, 26 } },
+    ladder_fighter{ ms = 130, at = 8, front = true, x = 1, y = 2, hx = 1, hy = 1, lean = 1, knife = { "stab_down", 23, 28, 24, 26 } },
+    ladder_fighter{ ms = 120, at = 8, front = true, y = 1, hx = 1, knife = { "stab_down", 23, 25, 23, 24 } },
+    ladder_fighter{ ms = 120, at = 8, knife = { "stab_down", 23, 21, 23, 22 } },
+    ladder_fighter{ ms = 120, at = 8, y = -1, lean = -1, knife = { "stab_down", 24, 16, 20, 21 } },
+    ladder_fighter{ ms = 140, at = 8, y = -1, lean = -1, knife = { "stab_down", 24, 13, 20, 20 } },
+    ladder_fighter{ ms = 160, at = 8, y = -2, lean = -1, knife = { "stab_down", 24, 12, 20, 19 } },
+  } },
+  -- He is jolted against the ladder and his helmet pops up. Same timing as "hurt".
+  { "ladder_hurt", {
+    ladder_fighter{ ms = 80, y = -1, hy = -3, lean = -1, hair = "hair_tall", knife = { "stab_down", 24, 20, 23, 22 }, spark = { 22, 6, "star" } },
+    ladder_fighter{ ms = 110, y = 1, lean = -1, knife = { "stab_down", 24, 22, 23, 23 }, spark = { 5, 8, "star" } },
+    ladder_fighter{ ms = 80, y = 1, hy = 1, knife = { "stab_down", 24, 21, 23, 23 } },
+  } },
 }
 
 local function draw_part(spec, placed)
@@ -327,6 +519,44 @@ local function draw_part(spec, placed)
   return lined
 end
 
+-- Outline pixels for the ladder frames, where parts that open downward can end in
+-- mid-air and overlapping parts can leave pinholes.
+local function draw_seal(spec, parts)
+  local whole, seal = Image(spec), Image(spec)
+  for _, part in ipairs(parts) do
+    for it in part:pixels() do if it() ~= 0 then whole:drawPixel(it.x, it.y, it()) end end
+  end
+  local SIDES = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+  local function at(x, y) return x >= 0 and y >= 0 and x < SIZE and y < SIZE and whole:getPixel(x, y) or 0 end
+  for y = 0, SIZE - 1 do for x = 0, SIZE - 1 do
+    for _, d in ipairs(SIDES) do
+      if at(x, y) == 0 and at(x + d[1], y + d[2]) > INDEX.K then seal:drawPixel(x, y, INDEX.K) end
+    end
+  end end
+  for it in seal:pixels() do if it() ~= 0 then whole:drawPixel(it.x, it.y, INDEX.K) end end
+  local seen = {}
+  for y = 0, SIZE - 1 do for x = 0, SIZE - 1 do
+    if at(x, y) == 0 and not seen[y * SIZE + x] then
+      local open, hole, outside = { { x, y } }, {}, false
+      seen[y * SIZE + x] = true
+      while #open > 0 do
+        local p = table.remove(open)
+        hole[#hole + 1] = p
+        for _, d in ipairs(SIDES) do
+          local nx, ny = p[1] + d[1], p[2] + d[2]
+          if nx < 0 or ny < 0 or nx >= SIZE or ny >= SIZE then outside = true
+          elseif at(nx, ny) == 0 and not seen[ny * SIZE + nx] then
+            seen[ny * SIZE + nx] = true
+            open[#open + 1] = { nx, ny }
+          end
+        end
+      end
+      if not outside and #hole <= 3 then for _, p in ipairs(hole) do seal:drawPixel(p[1], p[2], INDEX.K) end end
+    end
+  end end
+  return seal
+end
+
 local spr = Sprite(SIZE, SIZE, ColorMode.INDEXED)
 local pal = Palette(#COLORS + 1)
 pal:setColor(0, Color{ r = 0, g = 0, b = 0, a = 0 })
@@ -347,8 +577,15 @@ for _, animation in ipairs(ANIMATIONS) do
     n = n + 1
     if n > 1 then spr:newEmptyFrame(n) end
     spr.frames[n].duration = frame.ms / 1000
+    local parts = {}
     for _, name in ipairs(LAYERS) do
-      if frame[name] then spr:newCel(layers[name], n, draw_part(spr.spec, frame[name]), Point(0, 0)) end
+      if frame[name] then
+        parts[#parts + 1] = draw_part(spr.spec, frame[name])
+        spr:newCel(layers[name], n, parts[#parts], Point(0, 0))
+      end
+    end
+    if animation[1]:sub(1, 6) == "ladder" then
+      spr:newCel(layers.seal, n, draw_seal(spr.spec, parts), Point(0, 0))
     end
   end
   local places = {}

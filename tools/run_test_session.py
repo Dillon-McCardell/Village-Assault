@@ -216,11 +216,7 @@ def verify_automation_states(
         verify_army_benchmark_states(states, automation)
         return
     if automation.get("type") == "troop_animation":
-        needed = {"death"} | {
-            f"{name}_{side}"
-            for name in ("walk", "climb", "roll", "attack", "hurt")
-            for side in ("left", "right")
-        }
+        needed = set(automation["animations"])
         for role, state in states.items():
             missing = needed - set(state.get("animations", []))
             if missing:

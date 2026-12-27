@@ -397,7 +397,7 @@ func _drive_custom_session_automation() -> void:
 		_drive_hall_assault(_current_game)
 		return
 	if automation.get("type") == "troop_animation":
-		_drive_troop_animation(_current_game)
+		_drive_troop_animation(_current_game, automation)
 		return
 	if automation.get("type") == "miner_ladders":
 		_drive_miner_ladders(_current_game, automation)
@@ -629,7 +629,7 @@ func _drive_army_benchmark(game: Node, automation: Dictionary) -> void:
 
 ## Both troops advance and fight. Each peer reports every animation it displayed,
 ## so a client that never sees a swing or a death fails.
-func _drive_troop_animation(game: Node) -> void:
+func _drive_troop_animation(game: Node, automation: Dictionary) -> void:
 	if Time.get_ticks_msec() >= _custom_automation_deadline_msec:
 		_custom_automation_complete_sent = true
 		_emit_event("failure", {"message": "Animations not all seen", "seen": _animations_seen.keys()})
@@ -637,14 +637,21 @@ func _drive_troop_animation(game: Node) -> void:
 	if not _custom_automation_command_sent:
 		_custom_automation_command_sent = true
 		if _role == ROLE_HOST:
+			for raw_tile in automation.get("ladders", []):
+				game.territory_manager.place_ladder(Vector2i(raw_tile[0], raw_tile[1]))
+			var targets: Dictionary = automation.get("move_to", {})
 			for unit in game.units_root.get_children():
-				unit.issue_tactical_order(game.TacticalOrder.ADVANCE)
+				var target: Array = targets.get(str(unit.unit_id), [])
+				if target.is_empty():
+					unit.issue_tactical_order(game.TacticalOrder.ADVANCE)
+				else:
+					unit.issue_tactical_order(game.TacticalOrder.MOVE, Vector2i(target[0], target[1]))
 	for unit in game.units_root.get_children():
 		var sprite: TroopSprite = unit.get_node("Sprite")
 		_note_animation("%s_%s" % [sprite.animation, "left" if sprite.flip_h else "right"])
 	if game.get_node("Remains").get_count() > 0:
 		_note_animation("death")
-	for needed in ["death"] + _with_both_facings(["walk", "climb", "roll", "attack", "hurt"]):
+	for needed in automation["animations"]:
 		if not _animations_seen.has(needed):
 			return
 	_custom_automation_complete_sent = true
@@ -718,12 +725,6 @@ func _drive_miner_ladders(game: Node, automation: Dictionary) -> void:
 				"ladders": _tile_array_for_json(ladders),
 			}})
 			_capture_session_screenshot("complete")
-
-func _with_both_facings(animations: Array) -> Array:
-	var names: Array = []
-	for animation_name in animations:
-		names.append_array([animation_name + "_left", animation_name + "_right"])
-	return names
 
 func _note_animation(animation_name: String) -> void:
 	if not _animations_seen.has(animation_name):

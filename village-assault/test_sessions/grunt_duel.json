@@ -6,5 +6,12 @@
     {"team": "right", "type": "troop_grunt", "tile": [36, 8], "unit_id": 102, "spawn_payload": {"health": 4}}
   ],
   "camera": {"default": {"tile": [31, 7], "zoom": 4.0}},
-  "automation": {"type": "troop_animation", "timeout_sec": 30}
+  "automation": {
+    "type": "troop_animation",
+    "animations": [
+      "walk_left", "walk_right", "climb_left", "climb_right", "roll_left", "roll_right",
+      "attack_left", "attack_right", "hurt_left", "hurt_right", "death"
+    ],
+    "timeout_sec": 30
+  }
 }

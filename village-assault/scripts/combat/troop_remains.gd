@@ -9,6 +9,8 @@ extends Node2D
 @export var sheets: Array[TroopSheet] = []
 @export_range(1, 512) var max_remains: int = 64
 @export_range(0.0, 5.0, 0.05) var fade_sec: float = 0.35
+## How fast someone killed on a ladder or in mid-air drops, in px/s².
+@export_range(0.0, 2000.0, 10.0) var fall_gravity: float = 700.0
 
 const DEATH := &"death"
 
@@ -18,6 +20,8 @@ class Remains:
 	var feet: Vector2
 	var facing: int
 	var elapsed: float
+	var floor_y: float
+	var fall_speed: float
 
 var _remains: Array[Remains] = []
 
@@ -54,8 +58,18 @@ func _add(index: int, team: int, feet: Vector2, facing: int) -> void:
 	remains.team = team
 	remains.feet = feet
 	remains.facing = facing
+	remains.floor_y = _find_floor(feet)
 	_remains.append(remains)
 	queue_redraw()
+
+## Height of the ground below, or of the feet if there is none.
+func _find_floor(feet: Vector2) -> float:
+	var territory: TerritoryManager = _game.territory_manager
+	var tile := territory.world_to_tile(feet - Vector2(0.0, 0.01))
+	for y in range(maxi(tile.y, -1) + 1, territory.grid_height):
+		if territory.has_ground_at_tile(Vector2i(tile.x, y)):
+			return maxf(feet.y, float(y * territory.tile_size))
+	return feet.y
 
 func _process(delta: float) -> void:
 	if _remains.is_empty():
@@ -63,6 +77,9 @@ func _process(delta: float) -> void:
 	for index in range(_remains.size() - 1, -1, -1):
 		var remains := _remains[index]
 		remains.elapsed += delta
+		if remains.feet.y < remains.floor_y:
+			remains.fall_speed += fall_gravity * delta
+			remains.feet.y = minf(remains.feet.y + remains.fall_speed * delta, remains.floor_y)
 		if remains.elapsed >= remains.sheet.get_length(DEATH) + fade_sec:
 			_remains.remove_at(index)
 	queue_redraw()
