@@ -663,6 +663,11 @@ func _ensure_top_body() -> void:
 	_top_body.polygon = _top_polygon()
 	_top_body.position = body.position
 
+func _on_crowd_offset_changed() -> void:
+	super._on_crowd_offset_changed()
+	if _top_body != null:
+		_top_body.offset = get_drawn_crowd_offset()
+
 func _update_miner_visuals() -> void:
 	_ensure_top_body()
 	if _top_body == null:

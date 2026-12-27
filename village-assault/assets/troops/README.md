@@ -33,6 +33,8 @@ file unless forced, because that would discard hand edits.
   troop's speed. `attack` starts on the frame that hits and lasts one attack interval,
   ending in the wind-up for the next hit. Keep `hurt` under about 0.3 s. The game adds
   the recoil, so don't draw the troop sliding.
+- The export measures how high the head is in each frame, and the health bar follows it.
+  Keep the head near the middle of the frame.
 - `climb` and `roll` play while stepping up or down one block. Set the troop's
   `climb_sec` and `drop_sec` to their lengths. Each tag's user data lists where the feet go in
   each frame as `x,y` pairs from the tile being left (x forward, y down). No pixel may

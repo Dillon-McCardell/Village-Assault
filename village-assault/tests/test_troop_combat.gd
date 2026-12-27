@@ -26,7 +26,7 @@ const TROOP_SCENES: Dictionary = {
 	"troop_miner": preload("res://scenes/troops/troop_miner.tscn"),
 }
 
-const HEALTH_BAR_WIDTH: float = 20.0
+const HEALTH_BAR_WIDTH: float = 12.0
 const TacticalOrder = preload("res://scripts/test_unit.gd").TacticalOrder
 const TroopStatus = preload("res://scripts/test_unit.gd").TroopStatus
 

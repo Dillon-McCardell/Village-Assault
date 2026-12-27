@@ -1,0 +1,20 @@
+{
+  "name": "Twelve troops gather in one spot, before and after a reconnect",
+  "map": {"width": 64, "height": 32, "seed": 424242},
+  "troops": [
+    {"team": "left", "type": "troop_grunt", "tile": [4, 7], "unit_id": 101, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_grunt", "tile": [5, 7], "unit_id": 102, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_grunt", "tile": [6, 7], "unit_id": 103, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_grunt", "tile": [4, 7], "unit_id": 104, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_grunt", "tile": [5, 7], "unit_id": 105, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_grunt", "tile": [6, 7], "unit_id": 106, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_grunt", "tile": [4, 7], "unit_id": 107, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_grunt", "tile": [5, 7], "unit_id": 108, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_ranger", "tile": [6, 7], "unit_id": 109, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_brute", "tile": [4, 7], "unit_id": 110, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_scout", "tile": [5, 7], "unit_id": 111, "spawn_payload": {"health": 20}},
+    {"team": "left", "type": "troop_miner", "tile": [6, 7], "unit_id": 112, "spawn_payload": {"health": 20}}
+  ],
+  "camera": {"default": {"tile": [7, 6], "zoom": 4.0}},
+  "automation": {"type": "troop_crowd", "tile": [6, 7], "timeout_sec": 30}
+}

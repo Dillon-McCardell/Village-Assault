@@ -34,6 +34,8 @@ func _troop(kind: String, team: int, x: int, id: int = 1) -> Node2D:
 	var feet := territory.stand_tile_to_world_position(Vector2i(x, 8))
 	game.spawn_unit(feet, team, kind, id, game.get_troop_spawn_payload(kind))
 	var troop: Node2D = game.get_unit_by_id(id)
+	# Attack at once, so timings are exact.
+	troop.first_swing_delay = 0.0
 	troop.position = territory.troop_stand_tile_to_world_position(
 		Vector2i(x, 8), troop._troop_occupancy_width_tiles
 	)

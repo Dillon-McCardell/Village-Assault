@@ -36,8 +36,10 @@ const LADDER_FIGHT_GAP: float = 24.0
 const LADDER_SHIFT_SPEED: float = 80.0
 ## He is stretched taller on a ladder, so his health bar moves up. Someone stabbing
 ## upward has it under his boots, clear of the enemy above.
-const LADDER_BAR_ABOVE := Vector2(0.0, -7.0)
-const LADDER_BAR_BELOW := Vector2(0.0, 25.0)
+const LADDER_BAR_ABOVE: float = -27.0
+const LADDER_BAR_BELOW: float = 3.0
+## Raised arms don't lift the health bar more than this above a standing head.
+const MAX_HEAD_BOB: int = 2
 ## Share of a step between a ladder and the ledge beside it that is spent on the
 ## ladder. The rest is walking across its top.
 const LADDER_STEP_SHARE: float = 0.65
@@ -51,6 +53,8 @@ const WALL_CLEARANCE: float = 12.0
 const WALK_LOOP_PX: float = 32.0
 ## Clients receive positions in bursts, so a walk outlasts short gaps.
 const WALK_HOLD_SEC: float = 0.15
+## Shuffling into place in a crowd counts as walking above this speed, in px/s.
+const SHUFFLE_SPEED: float = 12.0
 ## The swing always follows through this far, even if the target just died.
 const FOLLOW_THROUGH_SEC: float = 0.34
 ## How long a finished swing waits for the next hit before relaxing.
@@ -93,6 +97,7 @@ var _on_ladder: bool = false
 var _ladder_shift: float = 0.0
 var _ladder_opponent: Node2D = null
 var _attack_animation: StringName = ATTACK
+var _last_crowd_x: float = 0.0
 var _shown_frame: int = -1
 var _shown_team: int = GameState.Team.NONE
 
@@ -104,8 +109,7 @@ func _ready() -> void:
 	texture = sheet.texture
 	offset = -Vector2(sheet.foot)
 	_last_position = _troop.position
-	# Start out of step, so a crowd doesn't bob in unison.
-	animation_time = float(posmod(hash(_troop.unit_id), 1000)) / 1000.0 * sheet.get_length(IDLE)
+	animation_time = _get_start_time(IDLE)
 	_show_frame()
 
 func _process(delta: float) -> void:
@@ -122,6 +126,10 @@ func advance(delta: float) -> void:
 		_last_move = _troop.position - _last_position
 		_last_position = _troop.position
 		_walk_remaining = WALK_HOLD_SEC
+	var crowd: Vector2 = _troop.get_drawn_crowd_offset()
+	if absf(crowd.x - _last_crowd_x) > SHUFFLE_SPEED * delta:
+		_walk_remaining = maxf(_walk_remaining, WALK_HOLD_SEC)
+	_last_crowd_x = crowd.x
 	_track_step(delta)
 	_track_ladder()
 	if _troop.attack_count != _seen_attacks:
@@ -171,8 +179,21 @@ func advance(delta: float) -> void:
 		var feet := position if animation in [LADDER, LADDER_TOP] else Vector2(0.0, _ladder_shift)
 		_troop.set_visual_offset(feet, LADDER_BAR_BELOW if _attack_animation == LADDER_UP else LADDER_BAR_ABOVE)
 	else:
-		_troop.set_visual_offset(position if _step != &"" else Vector2.ZERO)
+		_troop.set_visual_offset(position if _step != &"" else Vector2.ZERO, _get_bar_y())
+	position += crowd
 	_show_frame()
+
+## Just above the head in the current frame. Rolling keeps it level, because his
+## head goes all the way around.
+func _get_bar_y() -> float:
+	var head := sheet.get_head_height(sheet.get_frame(IDLE, 0.0))
+	if animation in [IDLE, WALK, ATTACK, HURT]:
+		head = mini(sheet.get_head_height(sheet.get_frame(animation, animation_time)), head + MAX_HEAD_BOB)
+	return -float(head) - _troop.HEALTH_BAR_OFFSET
+
+## Step and ladder art only lines up in the middle of a block.
+func needs_exact_spot() -> bool:
+	return _step != &"" or _is_ladder_animation()
 
 ## Works out from position alone whether the troop is between two stand tiles,
 ## because that is all a client has.
@@ -386,12 +407,13 @@ func _get_wall_offset() -> float:
 	if _territory == null:
 		return 0.0
 	var ahead: int = _troop.get_facing()
-	var tile := _territory.world_to_tile(_troop.position - Vector2(0.0, 1.0))
+	var spot := _troop.position + Vector2(_last_crowd_x, -1.0)
+	var tile := _territory.world_to_tile(spot)
 	if not _territory.has_ground_at_tile(tile + Vector2i(ahead, 0)) \
 			or _territory.has_ground_at_tile(tile - Vector2i(ahead, 0)):
 		return 0.0
 	var wall_x := float((tile.x + maxi(ahead, 0)) * _territory.tile_size)
-	return minf(0.0, absf(wall_x - _troop.position.x) - WALL_CLEARANCE) * ahead
+	return minf(0.0, absf(wall_x - spot.x) - WALL_CLEARANCE) * ahead
 
 func _is_attack_over() -> bool:
 	if _attack_time < FOLLOW_THROUGH_SEC:
@@ -404,7 +426,15 @@ func _play(next: StringName, restart: bool = false) -> void:
 	if animation == next and not restart:
 		return
 	animation = next
-	animation_time = 0.0
+	animation_time = _get_start_time(next)
+
+## Every troop idles and walks from its own point in the loop, so a crowd is never
+## in step. Golden ratio steps keep any run of unit ids well apart. Attacks always
+## start at the beginning, because their first frame lands with the damage.
+func _get_start_time(next: StringName) -> float:
+	if next != IDLE and next != WALK:
+		return 0.0
+	return fposmod(_troop.unit_id * 0.618034, 1.0) * sheet.get_length(next)
 
 func _show_frame() -> void:
 	# On a ladder his back is to us, so turning around would only swap his hands.

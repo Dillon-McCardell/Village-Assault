@@ -52,6 +52,8 @@ func _grunt(team: int, tile: Vector2i, id: int) -> Node2D:
 	)
 	var grunt: Node2D = game.get_unit_by_id(id)
 	grunt.set_physics_process(false)
+	# Attack at once, so timings are exact.
+	grunt.first_swing_delay = 0.0
 	grunt.get_node("Sprite").set_process(false)
 	grunt.issue_tactical_order(Order.DEFEND)
 	grunt.get_node("Sprite").advance(TICK)

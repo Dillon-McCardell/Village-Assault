@@ -43,6 +43,19 @@ for _, slice in ipairs(spr.slices) do
 end
 assert(pivot, "the sprite needs a 'body' slice with a pivot at the feet")
 
+-- How high the head is in each frame, for the health bar to follow. Only the
+-- middle columns count, so a raised weapon doesn't push the bar up.
+local heads = {}
+for f = 0, count - 1 do
+  local top = pivot.y
+  for y = 0, pivot.y - 1 do
+    for x = pivot.x - 5, pivot.x + 3 do
+      if top == pivot.y and pc.rgbaA(sheet:getPixel(f * w + x, y)) > 0 then top = y end
+    end
+  end
+  heads[#heads + 1] = tostring(pivot.y - top)
+end
+
 local entries = {}
 for _, tag in ipairs(spr.tags) do
   local times = {}
@@ -69,9 +82,10 @@ script = ExtResource("1")
 texture = ExtResource("2")
 frame_size = Vector2i(%d, %d)
 foot = Vector2i(%d, %d)
+head_heights = PackedInt32Array(%s)
 animations = {
 %s
 }
-]], res, w, h, pivot.x, pivot.y, table.concat(entries, ",\n")))
+]], res, w, h, pivot.x, pivot.y, table.concat(heads, ", "), table.concat(entries, ",\n")))
 file:close()
 print("exported " .. count .. " frames, " .. #spr.tags .. " animations")
