@@ -222,6 +222,16 @@ def verify_automation_states(
             if missing:
                 raise SessionError(f"{role} never showed {sorted(missing)}")
         return
+    if automation.get("type") == "troop_crowd":
+        host, client = states.get("host"), states.get("client")
+        if not host or host != client:
+            raise SessionError(f"Peers drew different crowds: {json.dumps(states, sort_keys=True)}")
+        before = host["before_reconnect"]
+        if before != host["after_reconnect"]:
+            raise SessionError(f"The crowd changed after a reconnect: {json.dumps(host)}")
+        if len({tuple(spot[:2]) for spot in before.values()}) != len(before):
+            raise SessionError(f"Troops share a spot: {json.dumps(before)}")
+        return
     if automation.get("type") == "miner_ladders":
         for role, state in states.items():
             for key in ("ladder_log", "ladders"):

@@ -370,6 +370,10 @@ func _validate_automation(
 		if automation.has("ladders"):
 			_validate_point_list(automation["ladders"], "automation.ladders", width, height, validation_errors)
 		return
+	if automation.get("type") == "troop_crowd":
+		if not _is_number_pair(automation.get("tile")):
+			validation_errors.append("troop_crowd needs the tile everyone goes to")
+		return
 	if automation.get("type") == "miner_ladders":
 		if get_troop_unit_ids(scenario).is_empty():
 			validation_errors.append("miner_ladders needs a miner as its first troop")
@@ -395,7 +399,7 @@ func _validate_automation(
 		return
 	if String(automation.get("type", "")) != "grouped_mining":
 		validation_errors.append(
-			"automation.type must be grouped_mining, hall_assault, troop_animation, miner_ladders, match_lifecycle or army_benchmark"
+			"automation.type must be grouped_mining, hall_assault, troop_animation, miner_ladders, troop_crowd, match_lifecycle or army_benchmark"
 		)
 	var command_role := String(automation.get("command_role", ""))
 	if command_role not in ["host", "client"]:

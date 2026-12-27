@@ -9,6 +9,8 @@ extends Resource
 @export var frame_size: Vector2i = Vector2i(32, 32)
 ## The pixel in each frame that sits at the troop's position, between its feet.
 @export var foot: Vector2i = Vector2i(16, 32)
+## How far each frame's head is above the feet. The health bar follows it.
+@export var head_heights: PackedInt32Array = PackedInt32Array()
 ## name -> { first: int, durations: PackedFloat32Array (seconds), loop: bool,
 ## offsets: PackedVector2Array }. Offsets are only set for steps between blocks:
 ## where the feet are drawn in each frame, from the tile the troop is leaving,
@@ -34,6 +36,9 @@ func get_frame(animation: StringName, time: float) -> int:
 		if remaining < 0.0:
 			return int(data["first"]) + index
 	return int(data["first"]) + durations.size() - 1
+
+func get_head_height(frame: int) -> int:
+	return head_heights[frame] if frame < head_heights.size() else foot.y / 2
 
 func get_step_offset(animation: StringName, frame: int) -> Vector2:
 	var data: Dictionary = animations[animation]

@@ -39,7 +39,7 @@ func leave(troop: Node2D) -> void:
 	if index < 0:
 		push_warning("TroopRemains: %s is missing from sheets" % sprite.sheet.resource_path)
 		return
-	var feet: Vector2 = troop.position + sprite.get_ground_offset()
+	var feet: Vector2 = troop.position + sprite.get_ground_offset() + troop.get_drawn_crowd_offset()
 	_add(index, troop.get_team(), feet, troop.get_facing())
 	if multiplayer.multiplayer_peer != null and multiplayer.is_server() and not multiplayer.get_peers().is_empty():
 		_receive_death.rpc(index, troop.get_team(), feet, troop.get_facing())
@@ -66,7 +66,8 @@ func _add(index: int, team: int, feet: Vector2, facing: int) -> void:
 func _find_floor(feet: Vector2) -> float:
 	var territory: TerritoryManager = _game.territory_manager
 	var tile := territory.world_to_tile(feet - Vector2(0.0, 0.01))
-	for y in range(maxi(tile.y, -1) + 1, territory.grid_height):
+	# In a crowd the feet may be drawn slightly into the ground. They stay there.
+	for y in range(maxi(tile.y, 0), territory.grid_height):
 		if territory.has_ground_at_tile(Vector2i(tile.x, y)):
 			return maxf(feet.y, float(y * territory.tile_size))
 	return feet.y

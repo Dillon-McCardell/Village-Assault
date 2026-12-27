@@ -2327,7 +2327,7 @@ func _get_troops_in_screen_rect(selection_rect: Rect2, single_pick: bool) -> Arr
 				continue
 		matches.append({
 			"unit_id": int(entry.get("unit_id", -1)),
-			"distance": pick_point.distance_squared_to(world_to_screen_position(troop.global_position)),
+			"distance": pick_point.distance_squared_to(world_to_screen_position(troop.global_position + troop.get_drawn_crowd_offset())),
 		})
 	if single_pick and matches.size() > 1:
 		matches.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:

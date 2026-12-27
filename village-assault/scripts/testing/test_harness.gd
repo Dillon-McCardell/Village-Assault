@@ -61,6 +61,10 @@ var _ladder_stage: String = "start"
 var _ladder_stage_msec: int = 0
 var _ladder_target_money: int = 0
 var _ladder_saw_cargo: bool = false
+var _crowd_stage: String = "start"
+var _crowd_settled_since_msec: int = 0
+var _crowd_before_drop: Dictionary = {}
+var _crowd_saw_drop: bool = false
 var _lifecycle_match: int = 0
 var _lifecycle_stage: String = ""
 var _lifecycle_state: Dictionary = {}
@@ -402,6 +406,9 @@ func _drive_custom_session_automation() -> void:
 	if automation.get("type") == "miner_ladders":
 		_drive_miner_ladders(_current_game, automation)
 		return
+	if automation.get("type") == "troop_crowd":
+		_drive_troop_crowd(_current_game, automation)
+		return
 	if automation.get("type") == "army_benchmark":
 		_drive_army_benchmark(_current_game, automation)
 		return
@@ -725,6 +732,67 @@ func _drive_miner_ladders(game: Node, automation: Dictionary) -> void:
 				"ladders": _tile_array_for_json(ladders),
 			}})
 			_capture_session_screenshot("complete")
+
+## Every troop goes to one tile. Once they have settled, the client drops out and
+## returns. Each peer reports where it drew them before and after.
+func _drive_troop_crowd(game: Node, automation: Dictionary) -> void:
+	if Time.get_ticks_msec() >= _custom_automation_deadline_msec:
+		_custom_automation_complete_sent = true
+		_emit_event("failure", {"message": "Crowd scenario stuck in %s" % _crowd_stage, "snapshot": game.get_test_snapshot()})
+		return
+	_custom_automation_command_sent = true
+	match _crowd_stage:
+		"start":
+			_crowd_stage = "await_crowd"
+			if _role == ROLE_HOST:
+				for unit in game.units_root.get_children():
+					unit.issue_tactical_order(game.TacticalOrder.MOVE, Vector2i(automation["tile"][0], automation["tile"][1]))
+		"await_crowd":
+			if not _is_crowd_settled(game, automation):
+				return
+			_crowd_before_drop = _get_crowd_arrangement(game)
+			_capture_session_screenshot("crowd")
+			_crowd_settled_since_msec = 0
+			_crowd_stage = "await_restore"
+			if _role == ROLE_CLIENT:
+				# Late enough for the host to have settled too.
+				await get_tree().create_timer(1.0).timeout
+				NetworkManager.simulate_disconnect()
+				NetworkManager.call_deferred("attempt_reconnect")
+		"await_restore":
+			if _role == ROLE_HOST and not _crowd_saw_drop:
+				_crowd_saw_drop = bool(game.get("_disconnect_suspended"))
+				return
+			if _role == ROLE_CLIENT and not _client_reconnect_succeeded:
+				return
+			if bool(game.get("_disconnect_suspended")) or get_tree().paused or not _is_crowd_settled(game, automation):
+				return
+			_custom_automation_complete_sent = true
+			_emit_event("custom_session_complete", {"state": {
+				"before_reconnect": _crowd_before_drop, "after_reconnect": _get_crowd_arrangement(game),
+			}})
+			_capture_session_screenshot("complete")
+
+## True once nobody has moved for a second, for real or in the picture.
+func _is_crowd_settled(game: Node, automation: Dictionary) -> bool:
+	var units: Array = game.units_root.get_children()
+	var goal_x: float = (float(automation["tile"][0]) + 0.5) * game.territory_manager.tile_size
+	var settled := units.size() == (_session_config["troops"] as Array).size()
+	for unit in units:
+		settled = settled and unit.crowd_offset == unit._crowd_goal and absf(unit.position.x - goal_x) <= 8.0 \
+			and unit.current_order == TACTICAL_ORDER_DEFEND
+	if not settled:
+		_crowd_settled_since_msec = 0
+	elif _crowd_settled_since_msec == 0:
+		_crowd_settled_since_msec = Time.get_ticks_msec()
+	return settled and Time.get_ticks_msec() - _crowd_settled_since_msec >= 1000
+
+func _get_crowd_arrangement(game: Node) -> Dictionary:
+	var arrangement := {}
+	for unit in game.units_root.get_children():
+		var spot: Vector2 = unit.position + unit.get_drawn_crowd_offset()
+		arrangement[str(unit.unit_id)] = [snappedf(spot.x, 0.1), snappedf(spot.y, 0.1), unit.z_index]
+	return arrangement
 
 func _note_animation(animation_name: String) -> void:
 	if not _animations_seen.has(animation_name):

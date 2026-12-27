@@ -44,6 +44,8 @@ func _troop(kind: String, team: int, tile: Vector2i, id: int, order: int = Order
 	)
 	var troop: Node2D = game.get_unit_by_id(id)
 	troop.set_physics_process(false)
+	# Attack at once, so timings are exact.
+	troop.first_swing_delay = 0.0
 	troop.position = territory.troop_stand_tile_to_world_position(tile, troop._troop_occupancy_width_tiles)
 	troop.issue_tactical_order(order)
 	return troop

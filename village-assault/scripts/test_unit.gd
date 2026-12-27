@@ -5,6 +5,10 @@ const TROOP_INVALID_TILE := Vector2i(-1, -1)
 const TROOP_FALL_ACCELERATION: float = 900.0
 const TROOP_MAX_FALL_SPEED: float = 400.0
 const DEFEND_PURSUIT_RADIUS: float = 64.0
+## How fast pictures shuffle into their places in a crowd, in px/s.
+const CROWD_SETTLE_SPEED: float = 32.0
+const CROWD_RETURN_SPEED: float = 96.0
+const CROWD_DEPTH_SPEED: float = 12.0
 
 enum TacticalOrder {
 	MOVE,
@@ -35,6 +39,9 @@ enum TroopStatus {
 @export var unit_height: float = 16.0
 @export var attack_range: float = 12.0
 @export var attack_interval: float = 1.0
+## The first attack of each fight waits a random moment up to this long, so a
+## group doesn't strike in unison.
+@export_range(0.0, 5.0, 0.05) var first_swing_delay: float = 0.5
 @export var item_id: String = ""
 @export var unit_id: int = -1
 var _team: int = GameState.Team.NONE
@@ -82,9 +89,12 @@ var _current_health: int = 1
 @export var hit_count: int = 0
 @export var hit_push: float = 0.0
 
-const HEALTH_BAR_WIDTH: float = 20.0
-const HEALTH_BAR_HEIGHT: float = 4.0
-const HEALTH_BAR_OFFSET: float = 6.0
+## Slim enough that bars in a crowd don't merge. The border adds 1 px all around.
+const HEALTH_BAR_WIDTH: float = 12.0
+const HEALTH_BAR_HEIGHT: float = 2.0
+const HEALTH_BAR_OFFSET: float = 4.0
+## Above every troop in a crowd, whose depth stays below this (see TroopCrowd).
+const HEALTH_BAR_Z_INDEX: int = 15
 const HEALTH_BAR_BORDER_COLOR := Color(0.06, 0.06, 0.06, 0.95)
 const HEALTH_BAR_BACKGROUND_COLOR := Color(0.18, 0.18, 0.18, 0.9)
 const HEALTH_BAR_FILL_HIGH := Color(0.2, 0.82, 0.34, 1.0)
@@ -95,6 +105,8 @@ var synchronizer: MultiplayerSynchronizer = null
 
 var _target: Node2D
 var _attack_cooldown: float = 0.0
+## Seconds since it last had a target.
+var _since_fight: float = INF
 var _territory_manager: TerritoryManager
 var _world_rect: Rect2
 @onready var _health_bar_root: Node2D = $HealthBar
@@ -105,7 +117,16 @@ var _visual_max_health: int = -1
 var _visual_current_health: int = -1
 var _body_width: float = 16.0
 var _visual_offset: Vector2 = Vector2.ZERO
-var _health_bar_shift: Vector2 = Vector2.ZERO
+## Height of the health bar relative to the feet.
+var _health_bar_y: float = -20.0
+## Share of its speed a troop walks at. The host's TroopCrowd lowers it while the
+## troop is bunched up behind another.
+var march_pace: float = 1.0
+## Where the troop is drawn in a crowd, relative to its real position, and where
+## it is headed. Pictures only.
+var crowd_offset: Vector2 = Vector2.ZERO
+var _crowd_goal: Vector2 = Vector2.ZERO
+@onready var _sprite: Node2D = get_node_or_null("Sprite")
 var _troop_occupancy_width_tiles: int = 1
 var _troop_occupancy_height_tiles: int = 1
 var _troop_fall_velocity: float = 0.0
@@ -124,6 +145,8 @@ func prepare_for_network_spawn() -> void:
 
 func _ready() -> void:
 	_ensure_health_bar()
+	if _health_bar_root != null:
+		_health_bar_root.z_index = HEALTH_BAR_Z_INDEX
 	if multiplayer.multiplayer_peer != null:
 		set_multiplayer_authority(1, true)
 	add_to_group("troops")
@@ -138,8 +161,52 @@ func _ready() -> void:
 	_update_color()
 	_refresh_health_bar()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_refresh_health_bar_if_needed()
+	_settle_into_crowd(delta)
+
+## True while the troop's picture may be moved: standing or walking on level
+## ground. Steps and ladders are drawn for the middle of a block.
+func can_stand_aside() -> bool:
+	if _territory_manager == null:
+		return false
+	var tile_size := float(_territory_manager.tile_size)
+	if absf(position.y - roundf(position.y / tile_size) * tile_size) > 0.01:
+		return false
+	if _sprite != null and _sprite.needs_exact_spot():
+		return false
+	return _territory_manager.has_ground_at_tile(_territory_manager.world_to_tile(position + Vector2(0.0, 1.0)))
+
+func is_marching() -> bool:
+	return current_status in [TroopStatus.MOVING, TroopStatus.ADVANCING, TroopStatus.RETREATING] \
+		or (current_status == TroopStatus.DEFENDING and facing != 0)
+
+func set_crowd_goal(offset_x: float, offset_y: float, depth: int) -> void:
+	_crowd_goal = Vector2(offset_x, offset_y)
+	z_index = depth
+	if _health_bar_root != null:
+		# Climbers follow each other closely, and their bars would hide them.
+		_health_bar_root.z_index = 0 if _sprite != null and _sprite.needs_exact_spot() else HEALTH_BAR_Z_INDEX
+
+func _settle_into_crowd(delta: float) -> void:
+	if crowd_offset == _crowd_goal:
+		return
+	# Off level ground the picture has to line up again quickly.
+	var pace := CROWD_SETTLE_SPEED if _crowd_goal != Vector2.ZERO else CROWD_RETURN_SPEED
+	crowd_offset.x = move_toward(crowd_offset.x, _crowd_goal.x, pace * delta)
+	crowd_offset.y = move_toward(crowd_offset.y, _crowd_goal.y, CROWD_DEPTH_SPEED * delta)
+	_on_crowd_offset_changed()
+
+func _on_crowd_offset_changed() -> void:
+	var current_body := _get_body()
+	if current_body != null:
+		current_body.offset = get_drawn_crowd_offset()
+	_place_health_bar()
+	if _selected:
+		queue_redraw()
+
+func get_drawn_crowd_offset() -> Vector2:
+	return Vector2(crowd_offset.x, roundf(crowd_offset.y))
 
 ## Keep the game's combat spatial index current. Fires for every position
 ## change, including direct teleports, but only reports bucket crossings.
@@ -166,8 +233,13 @@ func _physics_process(delta: float) -> void:
 	if not is_alive():
 		return
 	_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)
+	_since_fight += delta
 	_target = _acquire_target(delta)
 	if _target != null:
+		# Losing sight of an enemy for a moment doesn't make it a new fight.
+		if _since_fight > attack_interval:
+			_attack_cooldown = maxf(_attack_cooldown, randf() * first_swing_delay)
+		_since_fight = 0.0
 		current_status = TroopStatus.ENGAGING_ENEMY
 		_face_toward(_target.position.x - position.x)
 		_attack_target()
@@ -504,24 +576,26 @@ func _ensure_health_bar() -> void:
 	if current_body != null and not current_body.polygon.is_empty():
 		_update_health_bar_position(_get_polygon_vertical_bounds(current_body.polygon))
 	else:
-		_health_bar_root.position = Vector2(0.0, -unit_height - HEALTH_BAR_OFFSET) + _visual_offset + _health_bar_shift
+		_health_bar_y = -unit_height - HEALTH_BAR_OFFSET
+		_place_health_bar()
 
 func _update_health_bar_position(bounds: Vector2) -> void:
-	if _health_bar_root == null:
-		return
-	var top_y: float = bounds.x - bounds.y
-	_health_bar_root.position = Vector2(0.0, top_y - HEALTH_BAR_OFFSET) + _visual_offset + _health_bar_shift
+	_health_bar_y = bounds.x - bounds.y - HEALTH_BAR_OFFSET
+	_place_health_bar()
+
+func _place_health_bar() -> void:
+	if _health_bar_root != null:
+		_health_bar_root.position = Vector2(0.0, _health_bar_y) + _visual_offset + get_drawn_crowd_offset()
 
 ## Keeps the health bar and selection marker over a sprite that is drawn away
 ## from the troop's real position, as it is while stepping between blocks.
-## `bar_shift` moves only the health bar, for poses it would cover.
-func set_visual_offset(value: Vector2, bar_shift: Vector2 = Vector2.ZERO) -> void:
-	if value == _visual_offset and bar_shift == _health_bar_shift:
+## `bar_y` is the bar's height relative to the drawn feet, so it follows the head.
+func set_visual_offset(value: Vector2, bar_y: float) -> void:
+	if value == _visual_offset and bar_y == _health_bar_y:
 		return
-	if _health_bar_root != null:
-		_health_bar_root.position += value - _visual_offset + bar_shift - _health_bar_shift
 	_visual_offset = value
-	_health_bar_shift = bar_shift
+	_health_bar_y = bar_y
+	_place_health_bar()
 	if _selected:
 		queue_redraw()
 
@@ -759,7 +833,7 @@ func _follow_troop_ground_target(target_tile: Vector2i, delta: float) -> void:
 		return
 	_troop_movement_target_tile = target_tile
 	var target_world := _territory_manager.troop_stand_tile_to_world_position(target_tile, _troop_occupancy_width_tiles)
-	var move_step := speed * delta
+	var move_step := speed * march_pace * delta
 	var step_sec := climb_sec if target_world.y < position.y - 0.01 else drop_sec
 	if step_sec > 0.0 and absf(target_world.y - position.y) > 0.01:
 		move_step = _territory_manager.tile_size * delta / step_sec

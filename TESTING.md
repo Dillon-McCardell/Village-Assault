@@ -20,7 +20,7 @@ It runs every automated suite sequentially:
 - reconnect harness `game_reconnect`
 - reconnect harness `lobby_reconnect`
 - two-player scenarios: grouped mining, Village Hall assault, Ranger arrows, Grunt
-  animation on blocks and ladders, Miner ladders, match lifecycle and a 200-troop battle
+  animation on blocks and ladders, a crowd in one spot, Miner ladders, match lifecycle and a 200-troop battle
 - admission and repeated reconnect stability harness (two cycles)
 
 Prefer this command for future Codex verification unless you are intentionally

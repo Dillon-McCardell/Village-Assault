@@ -138,6 +138,11 @@ sheet plus `_left` or `_right` for the way the picture faces, and `death`. On a 
 the right team is `_left`. `grunt_duel.json` and `grunt_ladder.json` use this. With
 `--screenshot` it captures the first moment of each.
 
+With `type: "troop_crowd"`, every troop moves to the same `tile`. Once they settle, the
+client disconnects and returns. Both peers must draw the same arrangement before and
+after, with no two troops in the same spot. Use generated terrain here: a rejoining
+client rebuilds the map from its seed, not from the scenario's own layout.
+
 With `type: "army_benchmark"`, the host spawns `per_side` troops for each team (a
 mix of Grunts, Brutes, Rangers and Scouts) on Advance. Each peer waits until it
 sees every troop, then `warmup_sec`, then records real frame times for

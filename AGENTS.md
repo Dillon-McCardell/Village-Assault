@@ -60,6 +60,14 @@
   apart although they really stand within attack range of each other. The
   hidden `Body` polygon still defines footprint, hitbox and click target. Deaths play
   in `TroopRemains`, because the troop itself is freed at once.
+- `TroopCrowd` (`Crowd` in `game.tscn`) decides where troops sharing a spot are drawn:
+  about 6 px apart, or bunched behind the front one within `fight_width` when an enemy
+  is near. Only pictures move (`crowd_offset`), so everyone in reach still attacks.
+  Both peers derive it from positions and unit ids. Clicks, health bars and remains
+  follow the picture; combat and arrows use the real position. Walkers really are
+  spaced out, through `march_pace` on the host, so they take steps and ladders in
+  turn. Crowd depth and health bars use z 30-59, below arrows. Tests that need exact
+  attack timing set `first_swing_delay` to 0.
 - For multiplayer-spawned troops, prefer scene-owned visual nodes over dynamically
   created runtime children. Both peers then instantiate the same node tree before
   replicated state begins updating.
