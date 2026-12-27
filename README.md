@@ -22,6 +22,14 @@ toward the opposing village.
 - Combat using each troop's health, damage, defense, attack interval, and range.
 - Mid-game disconnect handling with automatic reconnection and state restoration.
 
+## Play
+
+Download the Windows installer or Mac disk image from
+[Releases](https://github.com/Dillon-McCardell/Village-Assault/releases/latest). The
+release page explains the warning shown on first launch.
+
+The rest of this page is for working on the game.
+
 ## Requirements
 
 - [Godot 4.5 or newer](https://godotengine.org/download)
@@ -191,10 +199,20 @@ details are documented in [TESTING.md](./TESTING.md), while deterministic scenar
 authoring is documented in
 [village-assault/test_sessions/README.md](./village-assault/test_sessions/README.md).
 
+## Releases
+
+`./tools/build_release.py --version 0.1.0` builds both installers into `dist/` on a
+Mac. It needs Godot's export templates and `brew install makensis`.
+
+To release, push a version tag such as `v0.1.0` or `v0.1.0-alpha`. GitHub Actions builds the
+installers, installs and plays them on Windows and Mac machines, and drafts a
+release. Check the draft, then publish it. Players then see a Download button in the
+main menu.
+
 ## Current Limitations
 
 - Matches currently support exactly two players.
-- The Settings screens are placeholders.
 - Troops use multiplayer scene replication for spawn, despawn, and reconnect visibility;
   unavailable defense and turret purchases are disabled without charging money.
-- Development builds expose the debug console, test spawn button, and F9 network toggle.
+- Joining needs the host's IP address. Finding games by name is planned in #57.
+- The F9 network toggle works only when running from source.

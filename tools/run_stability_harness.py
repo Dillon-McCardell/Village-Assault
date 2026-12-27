@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from run_test_session import (
-    ROOT_DIR, SessionError, choose_free_port, launch_process, make_artifacts_dir,
+    PROJECT_DIR, ROOT_DIR, SessionError, choose_free_port, launch_process, make_artifacts_dir,
     read_events, resolve_godot_binary, terminate_processes, wait_for_event,
 )
 from runtime_logs import unexpected_runtime_errors
@@ -34,7 +34,8 @@ def main() -> int:
     network_samples = []
 
     def launch(role: str, identifier: str = run_id):
-        process = launch_process(role=role, godot_bin=godot, scenario_path=scenario_path,
+        process = launch_process(role=role, launch_command=[godot, "--path", str(PROJECT_DIR)],
+                                 scenario_path=scenario_path,
                                  player_count=2, artifacts_dir=artifacts,
                                  run_id=identifier, port=port, headless=True)
         processes.append(process)

@@ -34,6 +34,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("scenario", help="Path to a custom test-session JSON file.")
     parser.add_argument("--players", type=int, choices=[1, 2], default=1)
     parser.add_argument("--godot-bin", help="Path to the Godot executable.")
+    parser.add_argument(
+        "--app",
+        help="Run a built game instead of the project: the executable from "
+        "tools/build_release.py --with-test-harness.",
+    )
     parser.add_argument("--artifacts-dir", help="Directory for event and process logs.")
     parser.add_argument("--timeout-sec", type=float, default=DEFAULT_TIMEOUT_SEC)
     parser.add_argument("--headless", action="store_true")
@@ -104,7 +109,7 @@ def make_artifacts_dir(explicit_dir: str | None) -> Path:
 def launch_process(
     *,
     role: str,
-    godot_bin: str,
+    launch_command: list[str],
     scenario_path: Path,
     player_count: int,
     artifacts_dir: Path,
@@ -115,7 +120,7 @@ def launch_process(
 ) -> subprocess.Popen[Any]:
     stdout_path = artifacts_dir / f"{run_id}_{role}.stdout.log"
     stderr_path = artifacts_dir / f"{run_id}_{role}.stderr.log"
-    command = [godot_bin]
+    command = list(launch_command)
     if headless:
         command.append("--headless")
     else:
@@ -123,8 +128,6 @@ def launch_process(
         command.extend(["--position", f"{x_position},60"])
     command.extend(
         [
-            "--path",
-            str(PROJECT_DIR),
             "--",
             "--test-mode",
             "--test-role",
@@ -364,14 +367,20 @@ def main() -> int:
             raise SessionError("--run-automation requires an automation object in the scenario.")
         if args.screenshot and args.headless:
             raise SessionError("--screenshot requires a rendered window; drop --headless.")
-        godot_bin = resolve_godot_binary(args.godot_bin)
+        if args.app:
+            app = Path(args.app).expanduser().resolve()
+            if not app.is_file():
+                raise SessionError(f"No built game at {app}")
+            launch_command = [str(app)]
+        else:
+            launch_command = [resolve_godot_binary(args.godot_bin), "--path", str(PROJECT_DIR)]
         artifacts_dir = make_artifacts_dir(args.artifacts_dir)
         port = choose_free_port()
         run_id = time.strftime("session_%Y%m%d_%H%M%S")
 
         host = launch_process(
             role="host",
-            godot_bin=godot_bin,
+            launch_command=launch_command,
             scenario_path=scenario_path,
             player_count=args.players,
             artifacts_dir=artifacts_dir,
@@ -394,7 +403,7 @@ def main() -> int:
         if args.players == 2:
             client = launch_process(
                 role="client",
-                godot_bin=godot_bin,
+                launch_command=launch_command,
                 scenario_path=scenario_path,
                 player_count=args.players,
                 artifacts_dir=artifacts_dir,
