@@ -53,6 +53,13 @@ const ARMY_BENCHMARK_KINDS: Array[String] = [
 ]
 const ARMY_BENCHMARK_FIRST_UNIT_ID: int = 5000
 var _arrow_log: Array[String] = []
+const DIG_DELAY_SEC: float = 2.5
+var _animation_stage: String = "watch"
+## Where each arrival's smoke was drawn, before and after the reconnect.
+var _smoke_seen: Dictionary = {}
+var _smoke_before_return: Array = []
+var _animation_saw_drop: bool = false
+var _animations_before_return: Array = []
 var _animations_seen: Dictionary = {}
 ## Ladders placed and fallen, in the order this peer saw them.
 var _ladder_log: Array[String] = []
@@ -639,33 +646,86 @@ func _drive_army_benchmark(game: Node, automation: Dictionary) -> void:
 func _drive_troop_animation(game: Node, automation: Dictionary) -> void:
 	if Time.get_ticks_msec() >= _custom_automation_deadline_msec:
 		_custom_automation_complete_sent = true
-		_emit_event("failure", {"message": "Animations not all seen", "seen": _animations_seen.keys()})
+		_emit_event("failure", {"message": "Animations not all seen in %s" % _animation_stage, "seen": _animations_seen.keys()})
 		return
 	if not _custom_automation_command_sent:
 		_custom_automation_command_sent = true
 		if _role == ROLE_HOST:
-			for raw_tile in automation.get("ladders", []):
-				game.territory_manager.place_ladder(Vector2i(raw_tile[0], raw_tile[1]))
-			var targets: Dictionary = automation.get("move_to", {})
-			for unit in game.units_root.get_children():
-				var target: Array = targets.get(str(unit.unit_id), [])
-				if target.is_empty():
-					unit.issue_tactical_order(game.TacticalOrder.ADVANCE)
-				else:
-					unit.issue_tactical_order(game.TacticalOrder.MOVE, Vector2i(target[0], target[1]))
+			_start_troop_animation(game, automation)
 	for unit in game.units_root.get_children():
 		var sprite: TroopSprite = unit.get_node("Sprite")
-		_note_animation("%s_%s" % [sprite.animation, "left" if sprite.flip_h else "right"])
+		if sprite.visible:
+			_note_animation("%s_%s" % [sprite.animation, "left" if sprite.flip_h else "right"])
 	if game.get_node("Remains").get_count() > 0:
 		_note_animation("death")
-	for needed in automation["animations"]:
-		if not _animations_seen.has(needed):
-			return
-	_custom_automation_complete_sent = true
-	var seen: Array = _animations_seen.keys()
-	seen.sort()
-	_emit_event("custom_session_complete", {"state": {"animations": seen}})
-	_capture_session_screenshot("complete")
+	for puff in game.get_node("Smoke")._puffs:
+		_smoke_seen[puff] = [roundi(puff.feet.x), roundi(puff.feet.y)]
+	match _animation_stage:
+		"watch":
+			if not _has_seen_animations(automation["animations"]):
+				return
+			_animations_before_return = _animations_seen.keys()
+			_smoke_before_return = _smoke_seen.values()
+			_smoke_seen.clear()
+			_animation_stage = "finale"
+			if automation.get("reconnect", false):
+				_animation_stage = "await_return"
+				if _role == ROLE_CLIENT:
+					# Late enough for the host to have seen everything too.
+					await get_tree().create_timer(1.0).timeout
+					NetworkManager.simulate_disconnect()
+					NetworkManager.call_deferred("attempt_reconnect")
+		"await_return":
+			if _role == ROLE_HOST and not _animation_saw_drop:
+				_animation_saw_drop = bool(game.get("_disconnect_suspended"))
+				return
+			if _role == ROLE_CLIENT and not _client_reconnect_succeeded:
+				return
+			if bool(game.get("_disconnect_suspended")) or get_tree().paused or game.units_root.get_child_count() == 0:
+				return
+			_animations_seen.clear()
+			_animation_stage = "settle"
+			# Time for anything that wrongly starts over to show up.
+			await get_tree().create_timer(1.0).timeout
+			_animation_stage = "finale"
+			if _role == ROLE_HOST and automation.has("winner"):
+				var winner := GameState.Team.LEFT if automation["winner"] == "left" else GameState.Team.RIGHT
+				GameState.set_match_state(GameState.MatchPhase.FINISHED, winner)
+		"finale":
+			if not _has_seen_animations(automation.get("finale_animations", [])):
+				return
+			_custom_automation_complete_sent = true
+			_animations_before_return.sort()
+			var seen: Array = _animations_seen.keys()
+			seen.sort()
+			_emit_event("custom_session_complete", {"state": {"animations": _animations_before_return, "finale_animations": seen,
+				"smoke": _smoke_before_return, "finale_smoke": _smoke_seen.values()}})
+			_capture_session_screenshot("complete")
+
+func _has_seen_animations(needed: Array) -> bool:
+	return needed.all(func(animation_name: String) -> bool: return _animations_seen.has(animation_name))
+
+## Host-only: sets off everything the scenario asks for.
+func _start_troop_animation(game: Node, automation: Dictionary) -> void:
+	for raw_tile in automation.get("ladders", []):
+		game.territory_manager.place_ladder(Vector2i(raw_tile[0], raw_tile[1]))
+	var targets: Dictionary = automation.get("move_to", {})
+	var blows: Dictionary = automation.get("heavy_blows", {})
+	for unit in game.units_root.get_children():
+		var target: Array = targets.get(str(unit.unit_id), [])
+		if target.is_empty():
+			unit.issue_tactical_order(game.TacticalOrder.ADVANCE)
+		else:
+			unit.issue_tactical_order(game.TacticalOrder.MOVE, Vector2i(target[0], target[1]))
+		if blows.has(str(unit.unit_id)):
+			unit.take_heavy_blow(1, float(blows[str(unit.unit_id)]))
+	for side: String in automation.get("buy", []):
+		var team := GameState.Team.LEFT if side == "left" else GameState.Team.RIGHT
+		GameState.enqueue_spawn({"item_id": "troop_grunt", "team": team})
+	# Falls are short, so nothing else should be starting at the same time.
+	await get_tree().create_timer(DIG_DELAY_SEC).timeout
+	for raw_tile in automation.get("dig", []):
+		game.territory_manager.apply_tile_damage(Vector2i(raw_tile[0], raw_tile[1]), 10000)
 
 ## The first troop harvests the scenario's ore and brings one load home. Then the
 ## client drops out, the host changes some ladders, and the client returns. Each

@@ -96,6 +96,8 @@ var _match_ready_retry_remaining: float = 0.0
 const MATCH_READY_RETRY_INTERVAL_SEC: float = 0.5
 
 const TROOP_CATEGORY: String = "Troops"
+## item_id -> Vector2i, filled in as they are bought.
+var _troop_sizes: Dictionary = {}
 var _troop_scenes: Dictionary = {
 	"troop_grunt":  preload("res://scenes/troops/troop_grunt.tscn"),
 	"troop_ranger": preload("res://scenes/troops/troop_ranger.tscn"),
@@ -612,7 +614,7 @@ func _process_spawn_queue() -> void:
 		DebugConsole.log_msg("DISCARD: team is NONE")
 		return
 	var team: int = request["team"]
-	var pos: Vector2 = territory_manager.get_next_spawn_position_for_team(team)
+	var pos := _choose_arrival_position(team, request.get("item_id", ""))
 	if not territory_manager.is_world_pos_in_team_territory(pos, team):
 		_refund_spawn_request(request)
 		DebugConsole.log_msg("DISCARD: pos %s not in territory for team %d" % [str(pos), team])
@@ -630,7 +632,32 @@ func _process_spawn_queue() -> void:
 	if request["item_id"] == "troop_miner":
 		spawn_payload["miner_top_color"] = _generate_miner_top_color()
 	DebugConsole.log_msg("Spawning %s at %s team %d" % [request["item_id"], str(pos), team])
-	spawn_unit(pos, team, request["item_id"], _next_available_unit_id(), spawn_payload)
+	spawn_unit(pos, team, request["item_id"], _next_available_unit_id(), spawn_payload, true)
+
+## Troops from the shop are summoned behind their own Hall.
+func _choose_arrival_position(team: int, item_id: String) -> Vector2:
+	var taken: Array[Vector2] = []
+	for troop in units_root.get_children():
+		if troop is Node2D and not troop.is_queued_for_deletion():
+			taken.append(troop.position)
+	var size := _get_troop_size_tiles(item_id)
+	var spot := territory_manager.get_arrival_position(team, size.x, size.y, taken)
+	# If there is nowhere left to stand, it drops in wherever its column has ground.
+	return spot if spot.is_finite() else territory_manager.get_next_spawn_position_for_team(team)
+
+## Tiles a kind of troop takes up, from its scene's Body polygon.
+func _get_troop_size_tiles(item_id: String) -> Vector2i:
+	if not _troop_sizes.has(item_id):
+		var scene: PackedScene = _troop_scenes.get(item_id)
+		if scene == null:
+			return Vector2i.ONE
+		var troop := scene.instantiate()
+		var bounds := Rect2()
+		for point in (troop.get_node("Body") as Polygon2D).polygon:
+			bounds = bounds.expand(point)
+		troop.free()
+		_troop_sizes[item_id] = Vector2i((bounds.size / territory_manager.tile_size).ceil()).max(Vector2i.ONE)
+	return _troop_sizes[item_id]
 
 func _refund_spawn_request(request: Dictionary) -> void:
 	var peer_id := int(request.get("peer_id", 0))
@@ -638,12 +665,17 @@ func _refund_spawn_request(request: Dictionary) -> void:
 	if price > 0 and GameState.get_team_for_peer(peer_id) != GameState.Team.NONE:
 		GameState.set_money_for_peer(peer_id, GameState.get_money_for_peer(peer_id) + price)
 
-func spawn_unit(pos: Vector2, team: int, item_id: String, unit_id: int, spawn_payload: Dictionary) -> void:
+## `summoned` troops appear in a puff of smoke and stay exactly where they are put.
+func spawn_unit(
+	pos: Vector2, team: int, item_id: String, unit_id: int, spawn_payload: Dictionary, summoned: bool = false
+) -> void:
 	var scene: PackedScene = _troop_scenes.get(item_id)
 	if scene == null:
 		return
 	var unit := scene.instantiate() as Node2D
 	_initialize_spawned_unit(unit, pos, team, item_id, unit_id, spawn_payload)
+	if summoned:
+		unit.arrive(_get_troop_size_tiles(item_id))
 	units_root.add_child(unit)
 	if unit.has_method("_snap_to_ground"):
 		unit._snap_to_ground()

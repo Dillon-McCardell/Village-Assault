@@ -1,0 +1,37 @@
+{
+  "name": "Grunts arrive, fall, fight on a slope, get knocked down, and see the result",
+  "map": {
+    "width": 64,
+    "height": 24,
+    "seed": 33,
+    "surface_y": 9,
+    "fill": {"tiles": [[29, 8], [30, 8], [31, 8], [24, 4], [36, 4]]}
+  },
+  "troops": [
+    {"team": "left", "type": "troop_grunt", "tile": [27, 8], "unit_id": 101, "spawn_payload": {"health": 60}},
+    {"team": "right", "type": "troop_grunt", "tile": [29, 7], "unit_id": 102, "spawn_payload": {"health": 60}},
+    {"team": "left", "type": "troop_grunt", "tile": [24, 3], "unit_id": 103},
+    {"team": "right", "type": "troop_grunt", "tile": [36, 3], "unit_id": 104},
+    {"team": "left", "type": "troop_grunt", "tile": [21, 8], "unit_id": 105, "spawn_payload": {"health": 60}},
+    {"team": "right", "type": "troop_grunt", "tile": [39, 8], "unit_id": 106, "spawn_payload": {"health": 60}}
+  ],
+  "camera": {"default": {"tile": [30, 6], "zoom": 3.0}},
+  "automation": {
+    "type": "troop_animation",
+    "move_to": {
+      "102": [29, 7], "103": [24, 8], "104": [36, 8], "105": [21, 8], "106": [39, 8]
+    },
+    "dig": [[24, 4], [36, 4]],
+    "heavy_blows": {"105": -1, "106": 1},
+    "buy": ["left", "right"],
+    "reconnect": true,
+    "winner": "left",
+    "animations": [
+      "arrive_right", "arrive_left", "fall_right", "fall_left", "land_right", "land_left",
+      "attack_up_right", "attack_down_left", "knocked_right", "knocked_left",
+      "slam_right", "slam_left", "lie_right", "lie_left", "get_up_right", "get_up_left"
+    ],
+    "finale_animations": ["cheer_right", "sulk_left"],
+    "timeout_sec": 30
+  }
+}

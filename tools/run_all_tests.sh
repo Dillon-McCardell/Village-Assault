@@ -94,7 +94,7 @@ printf '\n==> Running reconnect harness: lobby_reconnect\n'
     "${HARNESS_ARGS[@]}"
 )
 
-for scenario in grouped_mining_multiplayer hall_assault ranger_volley grunt_duel grunt_ladder troop_crowd miner_ladders match_lifecycle army_benchmark; do
+for scenario in grouped_mining_multiplayer hall_assault ranger_volley grunt_duel grunt_ladder grunt_reactions troop_crowd miner_ladders match_lifecycle army_benchmark; do
   printf '\n==> Running multiplayer scenario: %s\n' "$scenario"
   python3 "$ROOT_DIR/tools/run_test_session.py" \
     "$PROJECT_DIR/test_sessions/$scenario.json" \

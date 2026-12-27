@@ -60,6 +60,17 @@
   apart although they really stand within attack range of each other. The
   hidden `Body` polygon still defines footprint, hitbox and click target. Deaths play
   in `TroopRemains`, because the troop itself is freed at once.
+- `take_heavy_blow()` knocks a troop back two blocks and down for 1.5 s. The host runs it
+  in `_process_knockdown()`, before anything else a troop does, and only `knock_phase`
+  and the position are replicated. Nothing in a normal match calls it yet (#62). A kind
+  of troop with work of its own drops it in `_on_knocked_down()`, and one with its own
+  `_physics_process` must call `_process_knockdown()` first.
+- Purchases arrive behind their Hall at any pixel (`get_arrival_position()`) and stay
+  there until they have a reason to move. `arrival_age` is sent only when a troop first
+  appears on a peer, so `SummonSmoke` never replays old arrivals. Troops spawned any
+  other way use `get_next_spawn_position_for_team()` and appear at once.
+- The simulation stops when a match ends, so `TroopSprite` finishes falls and knockdowns
+  by itself before anyone cheers or sulks.
 - `TroopCrowd` (`Crowd` in `game.tscn`) decides where troops sharing a spot are drawn:
   about 6 px apart, or bunched behind the front one within `fight_width` when an enemy
   is near. Only pictures move (`crowd_offset`), so everyone in reach still attacks.

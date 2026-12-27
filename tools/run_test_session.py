@@ -221,6 +221,18 @@ def verify_automation_states(
             missing = needed - set(state.get("animations", []))
             if missing:
                 raise SessionError(f"{role} never showed {sorted(missing)}")
+            finale = set(state.get("finale_animations", []))
+            missing = set(automation.get("finale_animations", [])) - finale
+            if missing:
+                raise SessionError(f"{role} never showed {sorted(missing)} after the result")
+            replayed = [name for name in finale if name.startswith("arrive")]
+            if replayed or state.get("finale_smoke"):
+                raise SessionError(f"{role} saw old troops arrive again: {state}")
+        smoke = {role: sorted(state.get("smoke", [])) for role, state in states.items()}
+        if any(len(spots) != len(automation.get("buy", [])) for spots in smoke.values()) or len(
+            {json.dumps(spots) for spots in smoke.values()}
+        ) != 1:
+            raise SessionError(f"Troops did not arrive alike for everyone: {smoke}")
         return
     if automation.get("type") == "troop_crowd":
         host, client = states.get("host"), states.get("client")

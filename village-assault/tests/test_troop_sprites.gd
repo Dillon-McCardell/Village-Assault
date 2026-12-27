@@ -395,3 +395,272 @@ func test_enemy_deaths_stay_hidden_in_fog() -> void:
 	assert_float(game.get_fog_alpha_at(spot, RIGHT)).is_equal(0.0)
 	assert_float(game.get_fog_alpha_at(spot, LEFT)).is_equal(1.0)
 	assert_float(game.get_fog_alpha_at(territory.tile_to_world_center(Vector2i(20, 11)), RIGHT)).is_equal(1.0)
+
+# --- Reactions ---
+
+const REACTIONS: Array[StringName] = [
+	&"fall", &"land", &"attack_up", &"attack_down", &"cheer", &"sulk", &"arrive", &"knocked", &"slam", &"lie", &"get_up",
+]
+
+func _sprite(grunt: Node2D) -> TroopSprite:
+	return grunt.get_node("Sprite")
+
+## Runs the troops and returns every animation the first one showed, in order.
+func _watch(grunts: Array, seconds: float) -> Array[String]:
+	var seen: Array[String] = []
+	for _tick in range(roundi(seconds / TICK)):
+		_step(grunts, TICK)
+		if is_instance_valid(grunts[0]) and (seen.is_empty() or seen[-1] != String(_sprite(grunts[0]).animation)):
+			seen.append(String(_sprite(grunts[0]).animation))
+	return seen
+
+func _finish_match(winner: int) -> void:
+	GameState.set_match_state(GameState.MatchPhase.FINISHED, winner)
+
+func _set_heights(columns: Dictionary) -> void:
+	var heights: Array[int] = []
+	for x in range(64):
+		heights.append(columns.get(x, 12))
+	territory.apply_test_terrain_layout(heights, [] as Array[Vector2i], [] as Array[Vector2i])
+
+func test_the_grunt_has_art_for_every_reaction() -> void:
+	var sheet: TroopSheet = load(SHEET_DIR + "grunt_lvl1.tres")
+	for animation in REACTIONS:
+		assert_bool(sheet.animations.has(animation)).override_failure_message(String(animation)).is_true()
+	for animation: StringName in [&"attack_up", &"attack_down"]:
+		assert_float(sheet.get_length(animation)).is_equal_approx(sheet.get_length(&"attack"), 0.001)
+	# The host decides how long he is down, and the art has to fit.
+	var script: GDScript = load("res://scripts/test_unit.gd")
+	var constants := script.get_script_constant_map()
+	assert_float(sheet.get_length(&"knocked")).is_equal_approx(constants["KNOCK_FLIGHT_SEC"], 0.001)
+	assert_float(sheet.get_length(&"get_up")).is_equal_approx(constants["GET_UP_SEC"], 0.001)
+
+## A hole wide enough that nobody is helped onto the ledge beside it.
+func _pit(middle: int, floor_y: int) -> Dictionary:
+	var columns := {}
+	for x in range(middle - 2, middle + 3):
+		columns[x] = floor_y
+	return columns
+
+func test_a_fall_shows_the_drop_and_then_the_landing() -> void:
+	for depth in [1, 2, 6]:
+		_set_heights(_pit(20, 12 + depth))
+		var grunt := _grunt(LEFT, 20, 1)
+		grunt.position.y = 12.0 * 16.0
+		_sprite(grunt).advance(TICK)
+		var drawn: Array[float] = []
+		var seen: Array[String] = []
+		for _tick in range(90):
+			_step([grunt], TICK)
+			drawn.append(grunt.position.y + _sprite(grunt).position.y)
+			if seen.is_empty() or seen[-1] != String(_sprite(grunt).animation):
+				seen.append(String(_sprite(grunt).animation))
+		assert_array(seen).override_failure_message("%d blocks: %s" % [depth, seen]).is_equal(["fall", "land", "idle"])
+		# The picture never jumps, even though the troop is put on the ground early.
+		for index in range(1, drawn.size()):
+			assert_float(drawn[index] - drawn[index - 1]).is_between(0.0, 9.0)
+		grunt.free()
+
+func test_an_order_does_not_wait_for_the_landing() -> void:
+	_set_heights(_pit(21, 14))
+	var grunt := _grunt(LEFT, 21, 1)
+	grunt.position.y = 12.0 * 16.0
+	grunt.issue_tactical_order(Order.MOVE, Vector2i(23, 13))
+	_step([grunt], 0.32)
+	var x: float = grunt.position.x
+	_step([grunt], 0.1)
+	assert_float(grunt.position.x).is_greater(x + 2.0)
+	_step([grunt], 0.2)
+	assert_str(String(_sprite(grunt).animation)).is_equal("walk")
+
+func test_teleporting_onto_the_ground_is_not_a_landing() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	grunt.position.y -= 40.0
+	_sprite(grunt).advance(TICK)
+	grunt.position.y += 40.0
+	_sprite(grunt).advance(TICK)
+	assert_str(String(_sprite(grunt).animation)).is_not_equal("land")
+
+func test_fights_between_blocks_aim_up_and_down_for_both_teams() -> void:
+	for blue_is_low in [true, false]:
+		var low_columns := {}
+		for x in range(20, 40):
+			low_columns[x] = 11 if blue_is_low else 13
+		_set_heights(low_columns)
+		var blue := _grunt(LEFT, 17, 1, Order.ADVANCE)
+		var red := _grunt(RIGHT, 22, 2, Order.ADVANCE)
+		red.position.y = low_columns[22] * 16.0
+		for grunt in [blue, red]:
+			grunt.max_health = 1000
+			grunt.current_health = 1000
+		var animations := {blue: {}, red: {}}
+		for _tick in range(roundi(6.0 / TICK)):
+			_step([blue, red], TICK)
+			for grunt in animations:
+				if grunt.attack_count > 1:
+					animations[grunt][String(_sprite(grunt).animation)] = true
+		# On a slope they stop halfway through a step, so this only holds if they did.
+		if absf(blue.position.y - red.position.y) > 4.0:
+			assert_array(animations[blue].keys()).contains(["attack_up" if blue_is_low else "attack_down"])
+			assert_array(animations[red].keys()).contains(["attack_down" if blue_is_low else "attack_up"])
+			assert_array(animations[blue].keys()).not_contains(["attack"])
+			assert_array(animations[red].keys()).not_contains(["attack"])
+		else:
+			assert_bool(true).override_failure_message("they met on level ground").is_false()
+		blue.free()
+		red.free()
+
+func test_wherever_two_grunts_meet_around_a_step_they_are_drawn_apart() -> void:
+	var slopes := 0
+	for start in range(12):
+		var columns := {}
+		for x in range(20, 40):
+			columns[x] = 11
+		_set_heights(columns)
+		var blue := _grunt(LEFT, 15, 1, Order.ADVANCE)
+		var red := _grunt(RIGHT, 24, 2, Order.ADVANCE)
+		blue.position.x += start * 6.0
+		for grunt in [blue, red]:
+			grunt.max_health = 1000
+			grunt.current_health = 1000
+		for _tick in range(400):
+			_step([blue, red], TICK)
+			if blue.attack_count > 1 and red.attack_count > 1:
+				break
+		_step([blue, red], 0.5)
+		var feet: Array[Vector2] = []
+		for grunt in [blue, red]:
+			feet.append(grunt.position + _sprite(grunt).get_ground_offset() + Vector2(_sprite(grunt)._fight_push, 0.0))
+		assert_float(absf(feet[0].x - feet[1].x)).override_failure_message(
+			"start %d: %s, really at %s and %s" % [start, feet, blue.position, red.position]
+		).is_between(9.0, 24.0)
+		assert_float(feet[0].x).is_less(feet[1].x)
+		if absf(feet[0].y - feet[1].y) > 1.0:
+			slopes += 1
+			assert_str(String(_sprite(blue)._attack_animation)).is_equal("attack_up")
+			assert_str(String(_sprite(red)._attack_animation)).is_equal("attack_down")
+		else:
+			assert_str(String(_sprite(blue)._attack_animation)).is_equal("attack")
+			assert_str(String(_sprite(red)._attack_animation)).is_equal("attack")
+		blue.free()
+		red.free()
+	assert_int(slopes).is_greater(2)
+
+func test_level_fights_still_stab_straight_ahead() -> void:
+	var blue := _grunt(LEFT, 20, 1)
+	var red := _grunt(RIGHT, 21, 2)
+	red.position.x -= 6.0
+	for grunt in [blue, red]:
+		grunt.max_health = 100
+		grunt.current_health = 100
+	var seen := _watch([blue, red], 3.0)
+	assert_array(seen).contains(["attack"])
+	assert_array(seen).not_contains(["attack_up", "attack_down"])
+
+func test_a_knockdown_plays_through_and_lies_flat() -> void:
+	var grunt := _grunt(LEFT, 20, 1)
+	grunt.max_health = 100
+	grunt.current_health = 100
+	_step([grunt], 0.1)
+	grunt.take_heavy_blow(1, -1.0)
+	grunt.issue_tactical_order(Order.DEFEND)
+	var seen := _watch([grunt], 0.6)
+	assert_array(seen).is_equal(["knocked", "slam", "lie"])
+	assert_vector(_sprite(grunt).position).is_equal(Vector2.ZERO)
+	assert_array(_watch([grunt], 0.7)).is_equal(["lie", "get_up"])
+
+func test_someone_already_down_when_first_seen_does_not_fall_again() -> void:
+	# What a player who reconnects sees.
+	var grunt := _grunt(LEFT, 20, 1)
+	grunt.knock_phase = grunt.KnockPhase.DOWN
+	_sprite(grunt).advance(TICK)
+	assert_str(String(_sprite(grunt).animation)).is_equal("lie")
+
+func test_lying_down_stays_out_of_a_wall() -> void:
+	# He is thrown left with a wall behind him.
+	_set_heights({18: 10})
+	var grunt := _grunt(LEFT, 19, 1)
+	grunt.max_health = 100
+	grunt.current_health = 100
+	grunt.take_heavy_blow(1, -1.0)
+	_step([grunt], 0.8)
+	var sprite := _sprite(grunt)
+	assert_str(String(sprite.animation)).is_equal("lie")
+	var frame := sprite.sheet.texture.get_image().get_region(Rect2i(sprite.region_rect))
+	var used := frame.get_used_rect()
+	assert_float(grunt.position.x + sprite.position.x - 16.0 + used.position.x + 3.0).is_greater_equal(19.0 * 16.0)
+
+func test_winners_cheer_losers_sulk_and_a_draw_is_the_same_for_both() -> void:
+	for winner in [LEFT, RIGHT, GameState.Team.NONE]:
+		var blue := _grunt(LEFT, 20, 1)
+		var red := _grunt(RIGHT, 40, 2)
+		_step([blue, red], 0.2)
+		_finish_match(winner)
+		_step([blue, red], 1.0)
+		assert_str(String(_sprite(blue).animation)).is_equal("cheer" if winner == LEFT else "sulk")
+		assert_str(String(_sprite(red).animation)).is_equal("cheer" if winner == RIGHT else "sulk")
+		# It keeps going for as long as the result is up.
+		_step([blue, red], 5.0)
+		assert_str(String(_sprite(blue).animation)).is_equal("cheer" if winner == LEFT else "sulk")
+		blue.free()
+		red.free()
+		GameState.set_match_state(GameState.MatchPhase.ACTIVE, GameState.Team.NONE)
+
+func test_a_crowd_does_not_cheer_in_step() -> void:
+	var grunts: Array = []
+	for id in range(1, 7):
+		grunts.append(_grunt(LEFT, 20, id))
+	_step(grunts, 0.2)
+	_finish_match(LEFT)
+	_step(grunts, 2.0)
+	var frames: Dictionary = {}
+	for grunt in grunts:
+		frames[_sprite(grunt).animation_time] = true
+	assert_int(frames.size()).is_equal(6)
+
+func test_the_result_reaches_grunts_in_odd_places() -> void:
+	# Mid-step, falling, thrown through the air, lying down and on a ladder. The
+	# simulation has stopped, so each picture has to settle on its own.
+	var columns := {20: 11, 21: 11, 50: 17}
+	columns.merge(_pit(30, 17))
+	columns.merge(_pit(40, 17))
+	_set_heights(columns)
+	for y in range(12, 17):
+		territory.place_ladder(Vector2i(50, y))
+	var stepping := _grunt(LEFT, 19, 1)
+	stepping.issue_tactical_order(Order.MOVE, Vector2i(21, 10))
+	var falling := _grunt(LEFT, 30, 2)
+	falling.position = Vector2(30.5 * 16.0, 12.0 * 16.0)
+	var flying := _grunt(LEFT, 38, 3)
+	var lying := _grunt(LEFT, 45, 4)
+	var climbing := _grunt(LEFT, 50, 5)
+	climbing.position = territory.stand_tile_to_world_position(Vector2i(50, 16))
+	climbing.issue_tactical_order(Order.MOVE, Vector2i(50, 11))
+	for grunt in [flying, lying]:
+		grunt.max_health = 100
+		grunt.current_health = 100
+	lying.take_heavy_blow(1, 1.0)
+	_step([lying], 0.6)
+	_step([stepping, climbing], 0.6)
+	flying.take_heavy_blow(1, 1.0)
+	_step([flying, falling], 0.15)
+	var all := [stepping, falling, flying, lying, climbing]
+	_step(all, TICK)
+	assert_bool(_sprite(stepping)._step != &"").is_true()
+	assert_str(String(_sprite(falling).animation)).is_equal("fall")
+	assert_str(String(_sprite(flying).animation)).is_equal("knocked")
+	assert_str(String(_sprite(climbing).animation)).is_equal("ladder")
+	_finish_match(LEFT)
+	_step(all, 4.0)
+	for grunt in all:
+		var sprite := _sprite(grunt)
+		assert_str(String(sprite.animation)).override_failure_message("unit %d" % grunt.unit_id).is_equal("cheer")
+		sprite.animation_time = 0.0
+		var feet: Vector2 = grunt.position + sprite._get_draw_offset()
+		if grunt == climbing:
+			assert_float(fposmod(feet.y, 8.0)).is_equal(3.0)
+			continue
+		var ground := territory.world_to_tile(feet + Vector2(0.0, 1.0))
+		assert_float(feet.y).override_failure_message("unit %d at %s" % [grunt.unit_id, feet]).is_equal(ground.y * 16.0)
+		assert_bool(territory.has_ground_at_tile(ground)).is_true()
+		assert_bool(territory.has_ground_at_tile(ground + Vector2i.UP)).is_false()
