@@ -1,32 +1,122 @@
 # Village Assault
 
-Village Assault is a two-player, side-view strategy game built with Godot 4 and
-GDScript. Each player develops one side of a procedurally generated battlefield,
-commands troop formations, excavates underground routes, harvests gold, and pushes
-toward the opposing village.
+Village Assault is a two-player strategy game seen from the side, built with Godot 4.
+Recruit an army, tunnel under the battlefield for gold, and tear down the enemy's
+Village Hall before they tear down yours.
 
-![Troop shop and command toolbar](./docs/images/troop-shop-and-commands.jpeg)
+![Grunts fighting under a hill while arrows fly, with the troop shop open](./docs/images/battle-and-shop.png)
+
+It's an early alpha. A full match works from the lobby to the rematch, and the art is
+still going in: the Grunt is finished, and the other troops are plain blocks for now.
 
 ## Gameplay Highlights
 
-- Host-authoritative two-player multiplayer over ENet.
-- Seeded, block-based terrain with configurable map dimensions.
-- Five troop types: Grunt, Ranger, Brute, Scout, and Miner.
-- Click and drag troop selection with type filters and per-unit rosters.
-- Move, Advance, Defend, and Retreat tactical orders.
-- Footprint-aware movement across tunnels, climbs, and drops.
-- Miner jobs for excavating terrain and harvesting discovered gold.
-- Team-specific fog of war driven by troop vision and underground connectivity.
-- Shop categories for troops, defenses, and turrets.
-- Damageable Village Halls with shared health indicators for both teams.
-- Combat using each troop's health, damage, defense, attack interval, and range.
-- Mid-game disconnect handling with automatic reconnection and state restoration.
+- Two players, each on their own computer, or two windows on one.
+- A new battlefield every time you host, with hills, overhangs, caves and hidden gold.
+- Five troops: Grunt, Ranger, Brute, Scout and Miner.
+- Four orders for any group of troops: Move, Advance, Defend and Retreat.
+- Rangers shoot arrows that arc over hills, but only at enemies your team can see.
+- Miners dig tunnels, haul gold home and build ladders wherever they need one.
+- Fog of war hides whatever your troops can't see, above and below ground.
+- Destroy the enemy Hall to win, then vote for a rematch.
+- If a player's connection drops, the match pauses and picks up where it left off.
 
 ## Play
 
 Download the Windows installer or Mac disk image from
 [Releases](https://github.com/Dillon-McCardell/Village-Assault/releases/latest). The
-release page explains the warning shown on first launch.
+release page explains the warning shown on first launch. When a newer version is out,
+the main menu shows a **Download version** button.
+
+![Main menu](./docs/images/main-menu.png)
+
+1. One player selects **Host**, picks a map size and whether to use fog of war, then
+   selects **Start Hosting**. Maps go from 64×20 to 128×60 blocks.
+2. The other player selects **Join** and enters the host's IP address. Both computers
+   need to be on the same network. For two windows on one computer, keep `127.0.0.1`.
+3. Once both players are in the lobby, the host selects **Start Game**.
+4. Open the **Shop** and buy troops. They defend where they appear until you give them
+   an order.
+
+If joining fails, check that the host's firewall allows Village Assault. It uses UDP
+port 12345.
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Left click | Select a troop |
+| Left drag | Select every troop in a box |
+| Shift + left click or drag | Add or remove troops from the selection |
+| Right click | Send the selected troops there, while Move is the chosen order |
+| Right drag, WASD or arrow keys | Move the camera |
+| Mouse wheel, Q/E, + or - | Zoom |
+| Order buttons | Move, Advance, Defend or Retreat |
+| Troop buttons and arrow | Command one troop type, or pick individual troops |
+| Role | Give Miners a Dig or Harvest job |
+| Escape | Pause or resume for both players |
+| F11 | Full screen |
+
+**Settings**, in the main and pause menus, has full screen and a debug overlay with the
+frame rate, connection status and a log.
+
+## How to Play
+
+### Troops
+
+| Troop | Cost | Health | Damage | Defense | Good at |
+|---|---|---|---|---|---|
+| Grunt | $10 | 10 | 1 | 0 | Being cheap and brave |
+| Scout | $12 | 25 | 2 | 0 | Seeing farther than anyone else |
+| Ranger | $15 | 40 | 3 | 5 | Shooting from 10 blocks away |
+| Brute | $25 | 150 | 6 | 20 | Taking hits. It's two blocks wide and tall, so it needs bigger tunnels |
+| Miner | $70 | 5 | 1 | 0 | Digging and hauling gold. Up to 6 per team |
+
+Defense is subtracted from each hit, but every hit does at least 1 damage.
+
+### Orders
+
+- **Move** sends troops to the spot you right click, or as close as they can get. You
+  can only send them through tunnels you've explored. A green check means the order was
+  accepted, and a red X means they'll keep doing what they were doing.
+- **Advance** marches toward the enemy and fights anyone in the way, then the Hall.
+- **Defend** holds a position and fights enemies that come near.
+- **Retreat** runs home without stopping to fight.
+
+### Gold, Tunnels and Ladders
+
+![Miners in a tunnel and a cave, with a Grunt climbing the ladder between them](./docs/images/mine-and-ladder.png)
+
+You start with $100 and earn $1 every 10 seconds. The real money is underground: each
+load of gold a Miner brings home is worth $20.
+
+Select Miners, open **Role** and choose **Dig** or **Harvest**. Click or drag over the
+blocks you want, then confirm. Dig has to start from open ground or a tunnel, and
+Harvest needs gold you've already found. Several Miners split a job between them. Turn
+on **Auto-harvest first ore found** to have a digging Miner switch to the first gold it
+uncovers.
+
+Miners build ladders when they can't walk out of a hole. Any troop that fits can
+climb them, and so can your enemies. A ladder that no longer leads anywhere falls apart.
+
+![Two Grunts meet on a ladder and stab at each other until one falls](./docs/images/ladder-duel.gif)
+
+### Winning
+
+Each team's Hall has 1,000 health, shown in the upper right. Send troops with
+**Advance** and they'll attack it once no enemies are in the way. Miners don't attack
+buildings, and nobody can dig out the ground under a Hall.
+
+The match ends when a Hall falls. If both fall at the same moment, it's a draw. When
+both players choose **Rematch**, a new match starts on the same map. Either player can
+return to the lobby instead.
+
+### Losing Connection
+
+- If the player who joined drops out, the match pauses. They can join again from the
+  main menu and get their team, money and troops back.
+- If the host drops out, the other player's game keeps trying to reconnect every five
+  seconds.
 
 The rest of this page is for working on the game.
 
@@ -35,6 +125,7 @@ The rest of this page is for working on the game.
 - [Godot 4.5 or newer](https://godotengine.org/download)
 - Standard Godot build; .NET is not required.
 - Python 3 for the multiplayer test harnesses.
+- [Aseprite](https://www.aseprite.org), only to change the troop or ladder art.
 
 ## Run the Game
 
@@ -61,129 +152,52 @@ GODOT_BIN=/path/to/Godot ./tools/run_local_multiplayer.sh
 The local multiplayer launcher opens two independent windows at the main menu. Use the
 normal Host and Join controls to exercise the complete flow manually.
 
-## Start a Match
-
-![Village Assault Host and Join menu](./docs/images/main-menu.jpeg)
-
-1. Player one selects **Host**, chooses the map size, and starts hosting.
-2. Player two selects **Join** and enters the host address. Local sessions default to
-   `127.0.0.1`.
-3. Both players enter the lobby. The host selects **Start Game** when both sides are
-   connected.
-4. Purchase troops from the in-game shop. New troops begin in Defend mode until they
-   receive another order.
-
-## Controls
-
-| Input | Action |
-|---|---|
-| Left click a troop | Select the nearest friendly troop |
-| Left drag | Box-select friendly troops |
-| Shift + left click/drag | Add or remove troops from the current selection |
-| Right click | Move active troops when Move is the selected tactical order |
-| Right drag | Pan the camera |
-| WASD or arrow keys | Pan the camera |
-| Mouse wheel, Q/E, + or - | Zoom the camera |
-| Command toolbar | Select Move, Advance, Defend, or Retreat |
-| Type filter / disclosure | Activate a troop type or open its per-unit roster |
-| Role menu | Assign troop-specific jobs such as Dig or Harvest |
-| Escape | Pause or resume the match |
-| F9 | Simulate a disconnect or reconnect in development builds |
-
-### Tactical Orders
-
-- **Move** sends the active selection toward a right-clicked tile. Click open space or
-  the floor beneath it. Tunnels must be explored first. A green check means the host
-  accepted the order. Troops stop at the nearest reachable stand tile if they cannot
-  reach the exact point. A red X means the previous order stays in effect. The debug
-  console records the reason for a rejected order.
-- **Advance** pushes troops toward the enemy side and allows them to engage targets.
-- **Defend** holds the current position while retaining combat behavior.
-- **Retreat** disengages troops and routes them toward a valid stand tile at their base.
-
-### Assault a Village Hall
-
-Each team starts with a 1,000 HP Hall on its flat starting pad. The upper-right
-panel shows both teams' Hall health. The three surface blocks beneath each Hall
-are protected and show a red X in a Dig selection. Troops can cross the building,
-return home and deposit gold there.
-
-Send combat troops forward with **Advance**. They fight enemy troops in range
-first, then attack the opposing Hall from supported ground with a clear shot.
-Miners do not attack buildings. A destroyed Hall becomes rubble. Matches currently
-continue after destruction while victory and rematches await issue #34.
-
-### Mining and Fog of War
-
-![Selected miner exploring a cavern](./docs/images/miner-command-cavern.jpeg)
-
-Select one or more miners, open **Role**, and choose **Dig** or **Harvest**. Click or drag
-over target tiles, then confirm the job. Dig targets must connect to exposed underground
-air. Harvest targets must be discovered ore. Miners can partition grouped work, reveal
-terrain around themselves, return harvested gold to their base, and resume their queued
-job when appropriate.
-
-Fog is tracked separately for each team. Current troop vision reveals nearby connected
-space, while previously explored terrain remains partially visible after troops leave.
-
-## Combat and Economy
-
-Players earn passive income and additional money from mined gold. Shop purchases use the
-item's configured cost and spawn troops on the authoritative host. Opposing troops stop
-when in range, exchange attacks using their configured stats, and resume their tactical
-behavior after combat ends.
-
-The development-only **Spawn Test Unit** button creates a free local grunt without
-deducting money. It is intended for debugging combat and replication, not normal play.
-
-## Disconnect and Pause Behavior
-
-- If the client disconnects during a match, the host pauses and waits for reconnection.
-  The client can rejoin from the main menu and recover its team, money, scene, terrain,
-  and troop visibility.
-- If the host disconnects, the client displays a notification and retries the last host
-  address every five seconds.
-- **Escape** pauses the match for both players. The pausing player receives the pause
-  controls; the remote player sees a read-only paused state.
-
 ## Project Layout
 
 ```text
-village-assault/
-  scenes/
-    boot_menu.tscn       Host/Join menu
-    lobby.tscn           Pre-game lobby
-    game.tscn            Main game scene
-    troops/              Troop scenes and scene-owned visuals
-    ui/                   Reusable game UI scenes
+village-assault/          The Godot project
+  assets/                 Troop, terrain and UI art, with a README in each folder
+  scenes/                 Main menu, lobby, game, troops and overlays
   scripts/
-    game_state.gd         Teams, money, spawn queue, and reconnect state
-    game.gd               Selection, commands, spawning, and game orchestration
-    network/              ENet hosting, joining, and reconnection
-    structures/           Structure health, ownership and Village Hall visuals
-    troops/               Combat, tactical movement, and miner behavior
-    ui/                   Shop, command, mining, pause, and disconnect UI
-    world/                Terrain, ore, fog, and pathfinding
-    testing/              Deterministic multiplayer test-session support
-  test_sessions/          Reusable JSON gameplay scenarios
-  tests/                  GdUnit4 unit, scene, and integration coverage
+    game.gd               Selection, orders, spawning and match flow
+    game_state.gd         Teams, money, match phase and reconnect state
+    test_unit.gd          What every troop shares: orders, movement and combat
+    network/              Hosting, joining and reconnecting
+    troops/               Each troop type, vision and sprites
+    combat/               Arrows and fallen troops
+    structures/           Village Halls
+    world/                Terrain, ore, fog, pathfinding and ladders
+    ui/                   Shop, orders, mining, pause and result screens
+    shop/                 Prices and stats
+    settings/, camera/    Player preferences and the camera
+    testing/              Support for scripted test sessions
+    tools/                Generators for the UI art and app icon
+  test_sessions/          Scripted gameplay scenarios (JSON)
+  tests/                  GdUnit4 tests
 tools/
-  run_all_tests.sh        Complete automated verification
+  run_all_tests.sh        Every automated test
   run_local_multiplayer.sh
-                          Two main-menu windows for manual testing
-  run_reconnect_harness.py
-                          Host/client reconnect acceptance harness
-  run_test_session.py     Deterministic visual and multiplayer scenarios
+                          Two windows at the main menu for manual testing
+  run_test_session.py     Plays a scripted scenario with one or two players
+  build_troop_art.sh      Exports the troop art from Aseprite
+  build_release.py        Builds the installers
+art/                      Concept art
 ```
 
-Four autoloads are registered in `project.godot`:
+The host decides everything that affects the match. The other player's game shows the
+state it receives.
+
+`project.godot` registers five autoloads:
 
 | Autoload | Purpose |
 |---|---|
-| `NetworkManager` | ENet peer creation, host/join, disconnect, and reconnection |
-| `GameState` | Authoritative teams, money, world settings, spawn queue, and reconnect state |
-| `DebugConsole` | In-game development logging below the gameplay viewport |
-| `TestHarness` | Deterministic scene and multiplayer orchestration for automated sessions |
+| `NetworkManager` | Hosting, joining, disconnects and reconnection |
+| `GameState` | Teams, money, world settings, match phase and reconnect state |
+| `UserSettings` | Full screen and debug overlay preferences |
+| `DebugConsole` | The log in the debug overlay |
+| `TestHarness` | Runs scripted sessions for automated tests |
+
+[AGENTS.md](./AGENTS.md) explains the rules each system depends on.
 
 ## Testing
 
@@ -193,11 +207,17 @@ Run the canonical verification command from the repository root:
 GODOT_BIN=/path/to/Godot ./tools/run_all_tests.sh
 ```
 
-It runs the complete GdUnit4 suite, game and lobby reconnect harnesses, two-peer
-mining and Hall assault scenarios, and repeated reconnect checks sequentially. Focused test commands and harness
-details are documented in [TESTING.md](./TESTING.md), while deterministic scenario
-authoring is documented in
-[village-assault/test_sessions/README.md](./village-assault/test_sessions/README.md).
+It runs the GdUnit4 suite, then reconnect checks and scripted two-player matches that
+cover mining, Hall attacks, arrows, Grunt animation, ladders, rematches and a battle
+with 200 troops. Commits run it too once Git hooks are on:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+See [TESTING.md](./TESTING.md) for running one suite at a time, and
+[village-assault/test_sessions/README.md](./village-assault/test_sessions/README.md) for
+writing scenarios.
 
 ## Releases
 
@@ -211,8 +231,11 @@ main menu.
 
 ## Current Limitations
 
-- Matches currently support exactly two players.
-- Troops use multiplayer scene replication for spawn, despawn, and reconnect visibility;
-  unavailable defense and turret purchases are disabled without charging money.
-- Joining needs the host's IP address. Finding games by name is planned in #57.
-- The F9 network toggle works only when running from source.
+- Matches need exactly two players, and there's no computer opponent.
+- Joining needs the host's IP address. Finding games by name and playing over the
+  internet are planned in [#57](https://github.com/Dillon-McCardell/Village-Assault/issues/57).
+- Defenses and turrets are in the shop but can't be bought yet.
+- Only the Grunt has finished art, and there's no sound.
+
+The [roadmap](https://github.com/Dillon-McCardell/Village-Assault/issues/41) shows what's
+next.
