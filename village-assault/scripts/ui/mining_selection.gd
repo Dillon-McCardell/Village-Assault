@@ -95,11 +95,9 @@ func toggle_dig(tile: Vector2i) -> bool:
 func toggle_ore(tile: Vector2i) -> bool:
 	if state != State.SELECTING_HARVEST:
 		return false
-	if not _territory.is_ore_tile(tile):
-		DebugConsole.log_msg("MiningJob: reject harvest tile=%s reason=not_ore" % str(tile))
-		return false
 	if not _territory.is_ore_revealed_to_team(tile, GameState.local_team):
-		DebugConsole.log_msg("MiningJob: reject harvest tile=%s reason=hidden" % str(tile))
+		# The same words for hidden gold, or the log would give it away.
+		DebugConsole.log_msg("MiningJob: reject harvest tile=%s reason=no_known_gold" % str(tile))
 		return false
 	if not ore_tiles.erase(tile):
 		ore_tiles[tile] = true
@@ -129,14 +127,12 @@ func end_stroke() -> void:
 	_stroke_tiles.clear()
 	_stroke_marks = null
 
-## A hidden cave can be marked like solid ground, so that clicking doesn't give it away.
-## Once the player has explored it, it is ordinary air and there is nothing to dig.
-func drop_explored_caves() -> void:
+## Hidden gold and caves can be marked like soil, so that clicking doesn't give them away.
+## Once the player has explored them, they are not something to dig.
+func drop_explored() -> void:
 	if state != State.SELECTING_DIG:
 		return
-	var explored := dig_tiles.keys().filter(
-		func(tile: Vector2i) -> bool: return not _can_mark(tile) and not _territory.has_ground_at_tile(tile)
-	)
+	var explored := dig_tiles.keys().filter(func(tile: Vector2i) -> bool: return not _can_mark(tile))
 	if explored.is_empty():
 		return
 	for tile: Vector2i in explored:

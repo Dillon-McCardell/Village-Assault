@@ -68,7 +68,8 @@ func _fill(layer: int, tiles: Dictionary, color: Color, mask: Mask) -> void:
 	_tile_map.clear_layer(layer)
 	_tile_map.set_layer_modulate(layer, color)
 	for tile: Vector2i in tiles:
-		if _territory.has_ground_at_tile(tile):
+		# Marks on a hidden cave stay, or the gap would show where it is.
+		if _territory.has_ground_at_tile(tile) or _territory.is_dig_selectable_tile(tile, GameState.local_team):
 			_tile_map.set_cell(layer, tile, TILE_SOURCE, Vector2i(mask, 0))
 
 func _draw() -> void:

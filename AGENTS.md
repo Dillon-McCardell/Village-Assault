@@ -67,8 +67,9 @@
   `waits_to_build`) and `attack_count`, which each mining hit raises like an attack. On a
   job he moves straight up and then across (or across and then down), not diagonally, so
   it tracks those steps itself.
-- A dig job that only gold blocks puts a Miner in `NEEDS_ATTENTION`. It must be gold his
-  team has found, or the mark would give hidden gold away. With `auto_harvest` on, which
+- A dig job that only gold keeps from finishing puts a Miner in `NEEDS_ATTENTION`: gold he
+  was told to dig, or gold in the way of the rest. It must be gold his team has found, or
+  the mark would give hidden gold away. With `auto_harvest` on, which
   is a setting of the Miner and not of the job, he harvests that gold instead.
 - `DigEffects` draws loose pieces in front of the troops and above the fog, so it only
   makes and draws them where this player can see. Otherwise they show how deep a dark
@@ -236,6 +237,12 @@
   versions would get different maps.
 - The host owns what each team has explored. Each peer works out current vision and draws
   its own fog mask (`FogOfWar`).
+- Nothing may tell a player what is in ground they haven't explored. Any answer to an
+  order (marks, red tiles, refusals, who gets which tile, the debug log) must treat
+  hidden soil, gold and caves alike. Ask `is_dig_selectable_tile()`,
+  `is_ore_revealed_to_team()` and `fog.is_hidden_from_team()`, not the terrain itself.
+  `test_hidden_ground.gd` compares every answer; add new kinds of orders to `_probe()`.
+- Gold counts as found once its team has explored it or dug next to it.
 - Keep excavation state separate from harvesting state: terrain health, underground
   air, ore health, ore reveal state, and overlays have distinct lifecycles.
 - Add TileMap gameplay layers with explicit TileMap and layer z-index/modulate settings.

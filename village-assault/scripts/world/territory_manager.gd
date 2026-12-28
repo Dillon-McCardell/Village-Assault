@@ -186,8 +186,12 @@ func is_ore_tile(tile_pos: Vector2i) -> bool:
 func is_mineable_terrain_tile(tile_pos: Vector2i) -> bool:
 	return has_ground_at_tile(tile_pos) and not is_ore_tile(tile_pos) and not is_protected_terrain_tile(tile_pos)
 
+## Whether `team` may order this dug. Everything it hasn't explored counts as plain soil.
 func is_dig_selectable_tile(tile_pos: Vector2i, team: int) -> bool:
-	return is_mineable_terrain_tile(tile_pos) or fog.is_hidden_cave_air_tile_for_team(tile_pos, team)
+	if is_mineable_terrain_tile(tile_pos):
+		return true
+	return is_tile_in_bounds(tile_pos) and not is_protected_terrain_tile(tile_pos) \
+		and fog.is_hidden_from_team(tile_pos, team) and not is_ore_revealed_to_team(tile_pos, team)
 
 func is_bedrock_tile(tile: Vector2i) -> bool:
 	return tile.y == grid_height - 1 and is_tile_in_bounds(tile)
@@ -311,9 +315,12 @@ func get_ore_health(tile_pos: Vector2i) -> int:
 func get_dig_marks() -> Dictionary:
 	return _dig_marks
 
+## Gold counts as found once the team has explored it or a Miner has dug next to it.
 func is_ore_revealed_to_team(tile_pos: Vector2i, team: int) -> bool:
+	if not is_ore_tile(tile_pos) or team == GameState.Team.NONE:
+		return false
 	var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
-	return team_lookup.has(tile_pos)
+	return team_lookup.has(tile_pos) or not fog.is_hidden_from_team(tile_pos, team)
 
 func get_destroyed_terrain_tiles() -> Array[Vector2i]:
 	return _in_reading_order(tile_map.get_used_cells(UNDERGROUND_LAYER))
@@ -655,8 +662,13 @@ func find_nearest_miner_work(start: Vector2i, targets: Array[Vector2i]) -> Dicti
 	return _get_miner_navigator().find_nearest_work(start, _get_miner_work_stands(targets))
 
 ## Travel cost from `start` to each target, leaving out any without a route.
-func get_miner_work_costs(start: Vector2i, targets: Array[Vector2i]) -> Dictionary:
-	return _get_miner_navigator().find_work_costs(start, _get_miner_work_stands(targets))
+## `team` plans from the ground it knows, so the answer can't hint at hidden caves.
+func get_miner_work_costs(start: Vector2i, targets: Array[Vector2i], team: int = GameState.Team.NONE) -> Dictionary:
+	var stands := _get_miner_work_stands(targets)
+	for stand: Vector2i in stands.keys():
+		if fog.is_hidden_from_team(stand, team):
+			stands.erase(stand)
+	return _get_miner_navigator().find_work_costs(start, stands)
 
 var miner_path_search_count: int:
 	get:
@@ -934,20 +946,22 @@ func deplete_ore_tile(tile_pos: Vector2i) -> void:
 	fog.refresh_around(tile_pos)
 
 func reveal_ore_from_exposed_tile(tile_pos: Vector2i, team: int) -> Array[Vector2i]:
-	var newly_revealed: Array[Vector2i] = []
+	return reveal_ore(get_orthogonal_neighbors(tile_pos), team)
+
+## Host-only. Marks the gold among `tiles` as found by `team`. Returns what was new.
+func reveal_ore(tiles: Array[Vector2i], team: int) -> Array[Vector2i]:
 	var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
-	for neighbor in get_orthogonal_neighbors(tile_pos):
-		if not is_ore_tile(neighbor):
-			continue
-		if team_lookup.has(neighbor):
-			continue
-		team_lookup[neighbor] = true
-		newly_revealed.append(neighbor)
-	_revealed_ore_tiles_by_team[team] = team_lookup
-	if not newly_revealed.is_empty():
-		DebugConsole.log_msg("OreReveal: team=%d tiles=%s" % [team, str(newly_revealed)])
-		changed.emit({"revealed_ore": {team: newly_revealed}}, GameState.Team.NONE)
-	return newly_revealed
+	var found: Array[Vector2i] = tiles.filter(
+		func(tile: Vector2i) -> bool: return is_ore_tile(tile) and not team_lookup.has(tile)
+	)
+	if found.is_empty():
+		return found
+	reveal_ore_tiles_for_team(team, found)
+	# The host's log must not tell it what the other team found.
+	if team == GameState.local_team:
+		DebugConsole.log_msg("OreReveal: team=%d tiles=%s" % [team, str(found)])
+	changed.emit({"revealed_ore": {team: found}}, GameState.Team.NONE)
+	return found
 
 func reveal_ore_tiles_for_team(team: int, tiles: Array) -> void:
 	var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})

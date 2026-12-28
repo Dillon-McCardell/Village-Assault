@@ -18,7 +18,7 @@ enum MinerRuntimeState {
 	RETURNING_TO_BASE,
 	## No way to any of the tiles left in his job.
 	BLOCKED,
-	## The same, because of gold he could reach. Only the player can decide about that.
+	## Only gold he could reach keeps him from finishing. The player has to decide about that.
 	NEEDS_ATTENTION,
 }
 
@@ -227,10 +227,10 @@ func _process_dig_job(delta: float, current_stand_tile: Vector2i) -> void:
 	if _path_retry_remaining > 0.0:
 		return
 	var next_target: Dictionary = {}
-	if _current_target_tile in dig_tiles and not _path_tiles.is_empty():
+	if _current_target_tile in dig_tiles and _can_dig(_current_target_tile) and not _path_tiles.is_empty():
 		next_target = {"tile": _current_target_tile, "path": _path_tiles}
 	else:
-		next_target = _choose_reachable_dig_target(current_stand_tile, dig_tiles)
+		next_target = _choose_reachable_dig_target(current_stand_tile, dig_tiles.filter(_can_dig))
 	if next_target.is_empty():
 		_path_retry_remaining = NAVIGATION_RETRY_INTERVAL_SEC
 		var gold := _find_gold_in_the_way(current_stand_tile, dig_tiles)
@@ -244,6 +244,11 @@ func _process_dig_job(delta: float, current_stand_tile: Vector2i) -> void:
 	var target_tile: Vector2i = next_target["tile"]
 	var target_path: Array[Vector2i] = next_target["path"]
 	if _follow_or_prepare_path(target_tile, target_path, delta, MinerRuntimeState.MOVING_TO_DIG_TARGET):
+		return
+	if _territory_manager.is_ore_tile(target_tile):
+		# He was told to dig this in the dark. Up close he sees that it's gold.
+		_territory_manager.reveal_ore([target_tile], team)
+		_clear_movement_path()
 		return
 	if _attack_cooldown > 0.0 or tile_damage <= 0 or _must_hold_last_hit(
 		target_tile, _territory_manager.get_tile_health(target_tile) <= tile_damage
@@ -271,10 +276,13 @@ func _strike(tile: Vector2i, stand_tile: Vector2i) -> void:
 	_face_toward(float(tile.x - stand_tile.x))
 	attack_count += 1
 
-## The nearest gold that keeps him from the rest of his job, if he can reach any: gold his
-## team knows about, touching what is left to dig or more of the same gold.
+func _can_dig(tile: Vector2i) -> bool:
+	return not _territory_manager.is_ore_revealed_to_team(tile, team)
+
+## The nearest gold that keeps him from finishing his job, if he can reach any: gold his
+## team knows about, among what is left to dig, touching it, or more of the same gold.
 func _find_gold_in_the_way(stand_tile: Vector2i, dig_tiles: Array[Vector2i]) -> Vector2i:
-	var gold: Array[Vector2i] = []
+	var gold: Array[Vector2i] = dig_tiles.filter(func(tile: Vector2i) -> bool: return not _can_dig(tile))
 	var seen := _build_lookup(dig_tiles)
 	var open: Array[Vector2i] = dig_tiles.duplicate()
 	var next := 0
@@ -484,9 +492,12 @@ func _debug_fall_started_if_needed() -> void:
 func _prune_completed_dig_tiles() -> void:
 	# Keep hidden cave air queued like ordinary work; drop it the moment the
 	# owning team explores it, so the miner continues with the remaining tiles.
+	# Gold stays, because he has to do something about it at the end.
 	var remaining: Array[Vector2i] = []
 	for tile in _typed_vector_array(_job_payload.get("dig_tiles", [])):
-		if _territory_manager != null and _territory_manager.is_dig_selectable_tile(tile, team):
+		if _territory_manager != null and (
+			_territory_manager.is_dig_selectable_tile(tile, team) or not _can_dig(tile)
+		):
 			remaining.append(tile)
 	if remaining.size() == _typed_vector_array(_job_payload.get("dig_tiles", [])).size():
 		return

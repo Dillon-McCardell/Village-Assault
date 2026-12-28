@@ -137,11 +137,11 @@ func test_an_explored_cave_drops_out_of_the_marks() -> void:
 	selection.begin([1] as Array[int], State.SELECTING_DIG)
 	assert_bool(selection.toggle_dig(cave)).is_true()
 	assert_bool(selection.toggle_dig(cave + Vector2i.DOWN)).is_true()
-	selection.drop_explored_caves()
+	selection.drop_explored()
 	assert_int(selection.dig_tiles.size()).is_equal(2)
 
 	territory.fog.reveal_fog_tiles_for_team(LEFT, [cave])
-	selection.drop_explored_caves()
+	selection.drop_explored()
 	assert_array(selection.dig_tiles.keys()).contains_exactly([cave + Vector2i.DOWN])
 
 ## The overlay layers are slow to rebuild and draw() runs every tick.
