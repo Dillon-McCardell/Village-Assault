@@ -364,7 +364,7 @@ func _prepare_stability_state(game: Node) -> void:
 	ore_tiles.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
 	if ore_tiles.size() >= 2:
 		territory.reveal_ore_tiles_for_team(GameState.Team.RIGHT, [ore_tiles[0], ore_tiles[1]])
-		game._on_ore_revealed_for_team(GameState.Team.RIGHT, [ore_tiles[0], ore_tiles[1]])
+		territory.changed.emit({"revealed_ore": {GameState.Team.RIGHT: [ore_tiles[0], ore_tiles[1]]}}, GameState.Team.NONE)
 		territory.apply_ore_damage(ore_tiles[1], 10000)
 		var miner: Node = game.get_unit_by_id(201)
 		var targets: Array[Vector2i] = [ore_tiles[0]]
@@ -375,7 +375,7 @@ func _prepare_stability_state(game: Node) -> void:
 		miner._refresh_runtime_snapshot()
 	var tile := Vector2i(30, territory.get_surface_tile_y_at_x(30.0 * territory.tile_size))
 	territory.destroy_tile(tile)
-	territory.reveal_fog_circle_for_team(GameState.Team.RIGHT, tile, 5.0)
+	territory.fog.reveal_fog_circle_for_team(GameState.Team.RIGHT, tile, 5.0)
 	var left: Node2D = game.get_unit_by_id(101)
 	var right: Node2D = game.get_unit_by_id(102)
 	left.position = territory.get_base_anchor_world(0)

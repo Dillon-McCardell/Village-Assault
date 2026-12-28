@@ -21,6 +21,7 @@ const Hall = preload("res://scripts/structures/village_hall.gd")
 @onready var spawn_button: Button = $CanvasLayer/UI/SpawnButton
 @onready var status_label: Label = $CanvasLayer/UI/StatusLabel
 @onready var territory_manager: TerritoryManager = $TerritoryManager
+@onready var terrain_sync: TerrainSync = $TerrainSync
 @onready var move_feedback: Node2D = $MoveFeedback
 var _last_move_click_world: Variant = null
 @onready var camera: Camera2D = $Camera2D
@@ -139,12 +140,7 @@ func _ready() -> void:
 
 	GameState.peer_disconnected_graceful.connect(_on_peer_disconnected_graceful)
 	GameState.peer_reconnected.connect(_on_peer_reconnected)
-	territory_manager.tile_destroyed.connect(_on_territory_tile_destroyed)
-	territory_manager.ladder_placed.connect(_on_territory_ladder_placed)
-	territory_manager.ladders_fell.connect(_on_territory_ladders_fell)
-	territory_manager.ore_revealed_for_team.connect(_on_ore_revealed_for_team)
-	territory_manager.ore_depleted.connect(_on_ore_depleted)
-	territory_manager.fog_revealed_for_team.connect(_on_fog_revealed_for_team)
+	territory_manager.explored.connect(_on_explored)
 
 	NetworkManager.server_disconnected.connect(_on_server_disconnected_game)
 	NetworkManager.reconnect_succeeded.connect(_on_reconnect_succeeded_game)
@@ -175,8 +171,8 @@ func _ready() -> void:
 		camera.zoom_changed.connect(_on_camera_zoom_changed)
 	_update_status()
 	_update_camera_limits()
-	territory_manager.set_fog_of_war_enabled(GameState.fog_of_war_enabled)
-	territory_manager.set_fog_local_team(GameState.local_team)
+	territory_manager.fog.set_fog_of_war_enabled(GameState.fog_of_war_enabled)
+	territory_manager.fog.set_fog_local_team(GameState.local_team)
 	_draw_mining_selection()
 	_use_monospace_console_font()
 	DebugConsole.set_label(debug_overlay)
@@ -472,21 +468,21 @@ func _refresh_debug_info() -> void:
 
 func _on_local_state_updated(_team: int, _money: int) -> void:
 	_update_status()
-	territory_manager.set_fog_local_team(_team)
+	territory_manager.fog.set_fog_local_team(_team)
 	team_vision.refresh_now()
 	if _team != GameState.Team.NONE and (not _camera_anchor_initialized or _team != _anchored_team):
 		_update_camera_anchor()
 
 func _on_world_settings_updated(_map_width: int, _map_height: int, _map_seed: int) -> void:
 	_update_camera_limits()
-	territory_manager.set_fog_of_war_enabled(GameState.fog_of_war_enabled)
-	territory_manager.set_fog_local_team(GameState.local_team)
+	territory_manager.fog.set_fog_of_war_enabled(GameState.fog_of_war_enabled)
+	territory_manager.fog.set_fog_local_team(GameState.local_team)
 	if GameState.local_team != GameState.Team.NONE and not _camera_anchor_initialized:
 		_update_camera_anchor()
 	_draw_mining_selection()
 
 func _on_fog_settings_updated(fog_enabled: bool) -> void:
-	territory_manager.set_fog_of_war_enabled(fog_enabled)
+	territory_manager.fog.set_fog_of_war_enabled(fog_enabled)
 	team_vision.refresh_now()
 
 func _on_camera_zoom_changed() -> void:
@@ -619,45 +615,13 @@ func issue_troop_order_for_units(unit_ids: Array, order: int, target_world: Vari
 	_request_issue_troop_order.rpc_id(1, unit_ids, order, target_tile)
 	return true
 
-func _on_territory_tile_destroyed(tile_pos: Vector2i) -> void:
-	if not _is_multiplayer_server():
-		return
-	_sync_destroyed_tile.rpc(tile_pos.x, tile_pos.y)
-
-func _on_territory_ladder_placed(tile_pos: Vector2i) -> void:
-	if not _is_multiplayer_server():
-		return
-	_sync_placed_ladder.rpc(tile_pos)
-
-func _on_territory_ladders_fell(tiles: Array[Vector2i]) -> void:
-	if _is_multiplayer_server():
-		_sync_fallen_ladders.rpc(tiles)
+func _on_explored(team: int) -> void:
+	if team == GameState.local_team:
+		mining_selection.drop_explored_caves()
 
 func _process_loose_ladders(delta: float) -> void:
 	if GameState.is_match_active() and (multiplayer.multiplayer_peer == null or _is_multiplayer_server()):
 		territory_manager.update_loose_ladders(delta, units_root.get_children())
-
-func _on_ore_revealed_for_team(team: int, tiles: Array) -> void:
-	if not _is_multiplayer_server():
-		return
-	_sync_revealed_ore.rpc(team, tiles)
-
-func _on_ore_depleted(tile_pos: Vector2i) -> void:
-	if not _is_multiplayer_server():
-		return
-	_sync_depleted_ore.rpc(tile_pos.x, tile_pos.y)
-
-func _on_fog_revealed_for_team(team: int, tiles: Array, circles: Array = []) -> void:
-	if team == GameState.local_team:
-		mining_selection.drop_explored_caves()
-	if not _is_multiplayer_server():
-		return
-	var peer_id := GameState.get_peer_id_for_team(team)
-	if peer_id <= 0:
-		return
-	if peer_id == _get_local_peer_id_or_default(1):
-		return
-	_sync_revealed_fog.rpc_id(peer_id, team, tiles, circles)
 
 func _sync_world_state_to_peer(peer_id: int) -> void:
 	if not _is_multiplayer_server() or territory_manager == null or peer_id <= 0:
@@ -668,79 +632,7 @@ func _sync_world_state_to_peer(peer_id: int) -> void:
 	# alongside stale full-health Halls.
 	GameState.send_match_state_to(peer_id)
 	arrows.send_state_to(peer_id)
-	var destroyed_tiles := territory_manager.get_destroyed_terrain_tiles()
-	var depleted_ore_tiles := territory_manager.get_depleted_ore_tiles()
-	var revealed_snapshot := territory_manager.get_revealed_ore_snapshot()
-	var revealed_fog_snapshot := territory_manager.get_revealed_fog_snapshot_for_team(
-		GameState.get_team_for_peer(peer_id)
-	)
-	DebugConsole.log_msg("MiningRPC: replay_world_state peer=%d destroyed=%d depleted_ore=%d" % [
-		peer_id,
-		destroyed_tiles.size(),
-		depleted_ore_tiles.size(),
-	])
-	_sync_world_state_snapshot.rpc_id(
-		peer_id,
-		destroyed_tiles,
-		depleted_ore_tiles,
-		revealed_snapshot,
-		revealed_fog_snapshot,
-		territory_manager.get_ladder_tiles()
-	)
-
-@rpc("authority", "reliable")
-func _sync_placed_ladder(tile_pos: Vector2i) -> void:
-	if territory_manager != null:
-		territory_manager.apply_ladder(tile_pos)
-
-@rpc("authority", "reliable")
-func _sync_fallen_ladders(tiles: Array) -> void:
-	if territory_manager != null:
-		territory_manager.remove_ladders(MinerJobs.to_tiles(tiles))
-
-@rpc("authority", "reliable", "call_local")
-func _sync_destroyed_tile(tile_x: int, tile_y: int) -> void:
-	if territory_manager == null:
-		return
-	territory_manager.destroy_tile(Vector2i(tile_x, tile_y))
-
-@rpc("authority", "reliable", "call_local")
-func _sync_revealed_ore(team: int, tiles: Array) -> void:
-	if territory_manager == null:
-		return
-	territory_manager.reveal_ore_tiles_for_team(team, MinerJobs.to_tiles(tiles))
-
-@rpc("authority", "reliable", "call_local")
-func _sync_revealed_fog(team: int, tiles: Array, circles: Array = []) -> void:
-	if territory_manager == null:
-		return
-	territory_manager.apply_revealed_fog_delta_for_team(team, MinerJobs.to_tiles(tiles), circles)
-	if team == GameState.local_team:
-		mining_selection.drop_explored_caves()
-
-@rpc("authority", "reliable", "call_local")
-func _sync_depleted_ore(tile_x: int, tile_y: int) -> void:
-	if territory_manager == null:
-		return
-	territory_manager.deplete_ore_tile(Vector2i(tile_x, tile_y))
-
-@rpc("authority", "reliable")
-func _sync_world_state_snapshot(
-	destroyed_tiles: Array,
-	depleted_ore_tiles: Array,
-	revealed_snapshot: Dictionary,
-	revealed_fog_snapshot: Dictionary = {},
-	ladder_tiles: Array = []
-) -> void:
-	if territory_manager == null:
-		return
-	territory_manager.apply_world_state_snapshot(
-		destroyed_tiles,
-		depleted_ore_tiles,
-		revealed_snapshot,
-		revealed_fog_snapshot,
-		ladder_tiles
-	)
+	terrain_sync.send_state_to(peer_id)
 
 @rpc("any_peer", "reliable")
 func _request_assign_miner_group_job(
@@ -818,7 +710,7 @@ func _troop_order_rejection(unit_ids: Array, order: int, target: Vector2i, reque
 		if not territory_manager.is_tile_in_bounds(target):
 			return "blocked or outside map"
 		if territory_manager.move_target_requires_exploration(target) \
-			and not territory_manager.is_fog_revealed_to_team(target, requester_team):
+			and not territory_manager.fog.is_fog_revealed_to_team(target, requester_team):
 			return "unexplored tunnel"
 	for raw_id in unit_ids:
 		var troop := get_unit_by_id(int(raw_id))
@@ -1152,7 +1044,7 @@ func get_test_snapshot() -> Dictionary:
 		"depleted_ore_tiles": territory_manager.get_depleted_ore_tiles() if territory_manager != null else [],
 		"ladder_tiles": territory_manager.get_ladder_tiles() if territory_manager != null else [],
 		"revealed_ore_snapshot": territory_manager.get_revealed_ore_snapshot() if territory_manager != null else {},
-		"revealed_fog_snapshot": territory_manager.get_revealed_fog_snapshot() if territory_manager != null else {},
+		"revealed_fog_snapshot": territory_manager.fog.get_revealed_fog_snapshot() if territory_manager != null else {},
 	}
 
 func open_miner_picker(miners: Variant = null) -> void:

@@ -3,11 +3,14 @@ class_name TerritoryManager
 
 signal terrain_rebuilt
 signal tile_destroyed(tile_pos: Vector2i)
-signal ore_revealed_for_team(team: int, tiles: Array)
 signal ore_depleted(tile_pos: Vector2i)
 signal ladder_placed(tile_pos: Vector2i)
 signal ladders_fell(tiles: Array[Vector2i])
-signal fog_revealed_for_team(team: int, tiles: Array, circles: Array)
+## Something the other player's copy needs to know, as described at apply_changes().
+## `team` is Team.NONE for everyone, or the only team that may know. TerrainSync sends it.
+signal changed(changes: Dictionary, team: int)
+## `team` explored more, on either peer.
+signal explored(team: int)
 
 @export var grid_width: int = 64
 @export var grid_height: int = 20
@@ -42,7 +45,7 @@ var _ladder_tiles: Dictionary = {}
 var _ladder_upkeep := LadderUpkeep.new(self)
 ## Marks for mining orders. MiningSelection draws them.
 var mining_overlay: MiningOverlay
-## Fog of war. New code should call this directly.
+## What each team has explored and sees. See FogOfWar.
 var fog := FogOfWar.new(self)
 var _miner_navigator := MinerNavigator.new()
 var _miner_navigator_stale: bool = true
@@ -77,7 +80,7 @@ func _ready() -> void:
 	if tile_map.tile_set == null:
 		tile_map.tile_set = TerrainTiles.create_tile_set(tile_size)
 		tile_map.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	fog.fog_revealed_for_team.connect(fog_revealed_for_team.emit)
+	fog.fog_revealed_for_team.connect(_on_fog_revealed)
 	mining_overlay = MiningOverlay.new(self)
 	add_child(mining_overlay)
 	_build_terrain()
@@ -171,9 +174,6 @@ func tile_to_world_center(tile_pos: Vector2i) -> Vector2:
 func get_gold_tiles() -> Dictionary:
 	return _gold_tiles.duplicate()
 
-func has_gold_at_tile(tile_pos: Vector2i) -> bool:
-	return _gold_tiles.has(tile_pos)
-
 func is_ore_tile(tile_pos: Vector2i) -> bool:
 	return _gold_tiles.has(tile_pos)
 
@@ -181,7 +181,7 @@ func is_mineable_terrain_tile(tile_pos: Vector2i) -> bool:
 	return has_ground_at_tile(tile_pos) and not is_ore_tile(tile_pos) and not is_protected_terrain_tile(tile_pos)
 
 func is_dig_selectable_tile(tile_pos: Vector2i, team: int) -> bool:
-	return is_mineable_terrain_tile(tile_pos) or is_hidden_cave_air_tile_for_team(tile_pos, team)
+	return is_mineable_terrain_tile(tile_pos) or fog.is_hidden_cave_air_tile_for_team(tile_pos, team)
 
 func is_bedrock_tile(tile: Vector2i) -> bool:
 	return tile.y == grid_height - 1 and is_tile_in_bounds(tile)
@@ -305,33 +305,11 @@ func is_ore_revealed_to_team(tile_pos: Vector2i, team: int) -> bool:
 	var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
 	return team_lookup.has(tile_pos)
 
-func get_revealed_ore_tiles_for_team(team: int) -> Dictionary:
-	var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
-	return team_lookup.duplicate(true)
-
 func get_destroyed_terrain_tiles() -> Array[Vector2i]:
-	var destroyed_tiles: Array[Vector2i] = []
-	for raw_tile in tile_map.get_used_cells(UNDERGROUND_LAYER):
-		var tile: Vector2i = raw_tile
-		destroyed_tiles.append(tile)
-	destroyed_tiles.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		if a.y == b.y:
-			return a.x < b.x
-		return a.y < b.y
-	)
-	return destroyed_tiles
+	return _in_reading_order(tile_map.get_used_cells(UNDERGROUND_LAYER))
 
 func get_depleted_ore_tiles() -> Array[Vector2i]:
-	var depleted_tiles: Array[Vector2i] = []
-	for raw_tile in _depleted_ore_tiles.keys():
-		var tile: Vector2i = raw_tile
-		depleted_tiles.append(tile)
-	depleted_tiles.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		if a.y == b.y:
-			return a.x < b.x
-		return a.y < b.y
-	)
-	return depleted_tiles
+	return _in_reading_order(_depleted_ore_tiles.keys())
 
 func get_ladder_tiles() -> Array[Vector2i]:
 	var tiles: Array[Vector2i] = []
@@ -372,6 +350,7 @@ func apply_ladder(tile_pos: Vector2i) -> void:
 		_miner_navigator.set_ladder(tile_pos, true)
 	_ladder_upkeep.note_change(tile_pos)
 	ladder_placed.emit(tile_pos)
+	changed.emit({"ladders_added": [tile_pos]}, GameState.Team.NONE)
 
 func remove_ladders(tiles: Array[Vector2i]) -> void:
 	var fallen: Array[Vector2i] = []
@@ -385,6 +364,7 @@ func remove_ladders(tiles: Array[Vector2i]) -> void:
 		fallen.append(tile)
 	if not fallen.is_empty():
 		ladders_fell.emit(fallen)
+		changed.emit({"ladders_removed": fallen}, GameState.Team.NONE)
 
 ## Host-only. Drops ladders that have led nowhere for a while with nobody on them.
 func update_loose_ladders(delta: float, troops: Array[Node]) -> void:
@@ -393,101 +373,57 @@ func update_loose_ladders(delta: float, troops: Array[Node]) -> void:
 
 func get_revealed_ore_snapshot() -> Dictionary:
 	var snapshot: Dictionary = {}
-	for raw_team in _revealed_ore_tiles_by_team.keys():
-		var team := int(raw_team)
-		var ordered_tiles: Array[Vector2i] = []
-		for raw_tile in (_revealed_ore_tiles_by_team.get(team, {}) as Dictionary).keys():
-			var tile: Vector2i = raw_tile
-			ordered_tiles.append(tile)
-		ordered_tiles.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-			if a.y == b.y:
-				return a.x < b.x
-			return a.y < b.y
-		)
-		snapshot[team] = ordered_tiles
+	for team: int in _revealed_ore_tiles_by_team:
+		snapshot[team] = _in_reading_order(_revealed_ore_tiles_by_team[team].keys())
 	return snapshot
 
-func apply_world_state_snapshot(
-	destroyed_tiles: Array,
-	depleted_ore_tiles: Array,
-	revealed_snapshot: Dictionary,
-	revealed_fog_snapshot: Dictionary = {},
-	ladder_tiles: Array = []
-) -> void:
-	# Depletion must be classified before generic destruction removes ore identity.
-	for raw_tile in depleted_ore_tiles:
-		if raw_tile is Vector2i:
-			deplete_ore_tile(raw_tile)
-	for raw_tile in destroyed_tiles:
-		if raw_tile is Vector2i:
-			destroy_tile(raw_tile)
-	remove_ladders(get_ladder_tiles().filter(
-		func(tile: Vector2i) -> bool: return not ladder_tiles.has(tile)
-	))
-	for raw_tile in ladder_tiles:
-		if raw_tile is Vector2i:
-			apply_ladder(raw_tile)
-	for raw_team in revealed_snapshot.keys():
-		var team := int(raw_team)
-		reveal_ore_tiles_for_team(team, revealed_snapshot.get(raw_team, []))
-	for raw_team in revealed_fog_snapshot.keys():
-		var team := int(raw_team)
-		fog.apply_revealed_fog_snapshot_for_team(team, revealed_fog_snapshot.get(raw_team, []))
+func _in_reading_order(tiles: Array) -> Array[Vector2i]:
+	var ordered: Array[Vector2i] = []
+	ordered.assign(tiles)
+	ordered.sort_custom(_is_tile_before)
+	return ordered
 
-# Fog of war lives in FogOfWar. These keep callers that already ask the territory
-# working; new code should use `fog` directly.
+## Everything `team`'s player needs after a reconnect. It starts from a map freshly built
+## from the seed, so only what changed since is here.
+func get_state(team: int) -> Dictionary:
+	return {
+		"used_up_ore": get_depleted_ore_tiles(),
+		"dug": get_destroyed_terrain_tiles(),
+		"ladders": get_ladder_tiles(),
+		"revealed_ore": get_revealed_ore_snapshot(),
+		"fog": fog.get_revealed_fog_snapshot_for_team(team),
+	}
 
-func is_fog_revealed_to_team(tile_pos: Vector2i, team: int) -> bool:
-	return fog.is_fog_revealed_to_team(tile_pos, team)
+## Makes this peer's terrain match what the host sent, whether one change or a full state:
+## - `used_up_ore`, `dug`: tiles that opened.
+## - `ladders_added`, `ladders_removed`: tiles. `ladders` instead lists all there are.
+## - `revealed_ore`: tiles by team.
+## - `fog`: by team, see FogOfWar.apply_revealed_fog_snapshot_for_team().
+## To add a kind of change, handle it here, report it through `changed` and, if it lasts,
+## add it to get_state().
+func apply_changes(changes: Dictionary) -> void:
+	# Used-up ore first: digging the same tile would forget that it was ore.
+	for tile: Vector2i in changes.get("used_up_ore", []):
+		deplete_ore_tile(tile)
+	for tile: Vector2i in changes.get("dug", []):
+		destroy_tile(tile)
+	var ladders: Array = changes.get("ladders", [])
+	if changes.has("ladders"):
+		remove_ladders(get_ladder_tiles().filter(func(tile: Vector2i) -> bool: return not ladders.has(tile)))
+	remove_ladders(Array(changes.get("ladders_removed", []), TYPE_VECTOR2I, &"", null))
+	for tile: Vector2i in ladders + changes.get("ladders_added", []):
+		apply_ladder(tile)
+	var ore: Dictionary = changes.get("revealed_ore", {})
+	for team: int in ore:
+		reveal_ore_tiles_for_team(team, ore[team])
+	var seen: Dictionary = changes.get("fog", {})
+	for team: int in seen:
+		fog.apply_revealed_fog_snapshot_for_team(team, seen[team])
+		explored.emit(team)
 
-func is_hidden_cave_air_tile_for_team(tile_pos: Vector2i, team: int) -> bool:
-	return fog.is_hidden_cave_air_tile_for_team(tile_pos, team)
-
-func get_fog_alpha_at_world_position(world_pos: Vector2, team: int) -> float:
-	return fog.get_fog_alpha_at_world_position(world_pos, team)
-
-func get_current_fog_visibility_at_world_position(world_pos: Vector2, team: int) -> float:
-	return fog.get_current_fog_visibility_at_world_position(world_pos, team)
-
-func get_fog_visibility_from_sources(world_pos: Vector2, sources: Array) -> float:
-	return fog.get_fog_visibility_from_sources(world_pos, sources)
-
-func normalize_fog_sources(sources: Array) -> Array:
-	return fog.normalize_fog_sources(sources)
-
-func set_fog_local_team(team: int) -> void:
-	fog.set_fog_local_team(team)
-
-func set_fog_of_war_enabled(enabled: bool) -> void:
-	fog.set_fog_of_war_enabled(enabled)
-
-func set_current_fog_vision_sources_for_team(team: int, sources: Array) -> void:
-	fog.set_current_fog_vision_sources_for_team(team, sources)
-
-func reveal_fog_circle_for_team(
-	team: int,
-	center_tile: Vector2i,
-	radius_tiles: float = FogOfWar.FOG_REVEAL_RADIUS_TILES
-) -> Array[Vector2i]:
-	return fog.reveal_fog_circle_for_team(team, center_tile, radius_tiles)
-
-func reveal_fog_from_source_for_team(team: int, raw_source: Dictionary) -> Array[Vector2i]:
-	return fog.reveal_fog_from_source_for_team(team, raw_source)
-
-func reveal_fog_tiles_for_team(team: int, tiles: Array) -> Array[Vector2i]:
-	return fog.reveal_fog_tiles_for_team(team, tiles)
-
-func apply_revealed_fog_tiles_for_team(team: int, tiles: Array) -> Array[Vector2i]:
-	return fog.apply_revealed_fog_tiles_for_team(team, tiles)
-
-func apply_revealed_fog_delta_for_team(team: int, tiles: Array, circles: Array = []) -> Array[Vector2i]:
-	return fog.apply_revealed_fog_delta_for_team(team, tiles, circles)
-
-func get_revealed_fog_snapshot() -> Dictionary:
-	return fog.get_revealed_fog_snapshot()
-
-func get_revealed_fog_snapshot_for_team(team: int) -> Dictionary:
-	return fog.get_revealed_fog_snapshot_for_team(team)
+func _on_fog_revealed(team: int, tiles: Array, circles: Array) -> void:
+	explored.emit(team)
+	changed.emit({"fog": {team: {"tiles": tiles, "circles": circles}}}, team)
 
 func get_invalid_mining_selection_tiles(selected_tiles: Dictionary, team: int = GameState.Team.NONE) -> Dictionary:
 	var valid_tiles := _get_air_connected_selected_tiles(selected_tiles, team)
@@ -497,38 +433,6 @@ func get_invalid_mining_selection_tiles(selected_tiles: Dictionary, team: int = 
 		if not valid_tiles.has(tile):
 			invalid_tiles[tile] = true
 	return invalid_tiles
-
-func find_path_to_any_walkable_tile(start_tile: Vector2i, goal_tiles: Array[Vector2i]) -> Array[Vector2i]:
-	if not is_walkable_air_tile(start_tile):
-		return []
-	if goal_tiles.is_empty():
-		return []
-	var goal_lookup: Dictionary = {}
-	for tile in goal_tiles:
-		if is_walkable_air_tile(tile):
-			goal_lookup[tile] = true
-	if goal_lookup.is_empty():
-		return []
-	if goal_lookup.has(start_tile):
-		return [start_tile]
-	var frontier: Array[Vector2i] = [start_tile]
-	var visited: Dictionary = {start_tile: true}
-	var previous: Dictionary = {}
-	var frontier_index := 0
-	while frontier_index < frontier.size():
-		var current: Vector2i = frontier[frontier_index]
-		frontier_index += 1
-		for neighbor in get_orthogonal_neighbors(current):
-			if not is_walkable_air_tile(neighbor):
-				continue
-			if visited.has(neighbor):
-				continue
-			visited[neighbor] = true
-			previous[neighbor] = current
-			if goal_lookup.has(neighbor):
-				return _reconstruct_path(previous, start_tile, neighbor)
-			frontier.append(neighbor)
-	return []
 
 func get_orthogonal_neighbors(tile: Vector2i) -> Array[Vector2i]:
 	var neighbors: Array[Vector2i] = []
@@ -542,13 +446,6 @@ func get_orthogonal_neighbors(tile: Vector2i) -> Array[Vector2i]:
 		if is_tile_in_bounds(candidate):
 			neighbors.append(candidate)
 	return neighbors
-
-func get_adjacent_walkable_tiles(tile: Vector2i) -> Array[Vector2i]:
-	var walkable: Array[Vector2i] = []
-	for neighbor in get_orthogonal_neighbors(tile):
-		if is_walkable_air_tile(neighbor):
-			walkable.append(neighbor)
-	return walkable
 
 func get_miner_attack_tiles(tile: Vector2i) -> Array[Vector2i]:
 	var attack_tiles: Array[Vector2i] = []
@@ -730,21 +627,6 @@ func get_miner_landing_tile(feet: Vector2, fall_distance: float) -> Vector2i:
 			return stand
 	return Vector2i(-1, -1)
 
-func get_air_tile_for_world_position(world_pos: Vector2) -> Vector2i:
-	var tile := world_to_tile(world_pos)
-	if is_walkable_air_tile(tile):
-		return tile
-	var above := tile + Vector2i.UP
-	if is_walkable_air_tile(above):
-		return above
-	var below := tile + Vector2i.DOWN
-	if is_walkable_air_tile(below):
-		return below
-	for neighbor in get_orthogonal_neighbors(tile):
-		if is_walkable_air_tile(neighbor):
-			return neighbor
-	return above
-
 ## Miner routes may include ladders that aren't built yet. They use the fewest new
 ## ladders, then the fewest steps. get_ladder_needed_for_step() says when to build.
 func find_miner_path(start_tile: Vector2i, goal_tiles: Array[Vector2i]) -> Array[Vector2i]:
@@ -895,20 +777,6 @@ func get_troop_ladder_advance_target(
 		return Vector2i(-1, -1)
 	return tile + Vector2i.UP
 
-func find_nearest_reachable_troop_tile(
-	start_tile: Vector2i,
-	preferred_goal: Vector2i,
-	width_tiles: int,
-	height_tiles: int
-) -> Vector2i:
-	var path := find_troop_path_to_nearest_reachable(
-		start_tile,
-		preferred_goal,
-		width_tiles,
-		height_tiles
-	)
-	return path[path.size() - 1] if not path.is_empty() else Vector2i(-1, -1)
-
 func apply_tile_damage(tile_pos: Vector2i, amount: int) -> bool:
 	if amount <= 0 or not is_mineable_terrain_tile(tile_pos):
 		return false
@@ -922,22 +790,28 @@ func apply_tile_damage(tile_pos: Vector2i, amount: int) -> bool:
 func destroy_tile(tile_pos: Vector2i) -> void:
 	if not has_ground_at_tile(tile_pos) or is_protected_terrain_tile(tile_pos):
 		return
+	_open_tile(tile_pos)
+	tile_destroyed.emit(tile_pos)
+	changed.emit({"dug": [tile_pos]}, GameState.Team.NONE)
+	fog.refresh_around(tile_pos)
+
+## Turns ground into open air, and tells everything that remembers the terrain.
+func _open_tile(tile_pos: Vector2i) -> void:
 	tile_map.erase_cell(TERRAIN_LAYER, tile_pos)
 	tile_map.erase_cell(RESOURCE_LAYER, tile_pos)
 	_set_excavation_background(tile_pos)
-	_gold_tiles.erase(tile_pos)
+	_forget_ore(tile_pos)
 	_tile_health.erase(tile_pos)
-	_ore_health.erase(tile_pos)
-	for team in _revealed_ore_tiles_by_team.keys():
-		var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
-		team_lookup.erase(tile_pos)
-		_revealed_ore_tiles_by_team[team] = team_lookup
 	fog.forget_terrain()
 	if not _miner_navigator_stale:
 		_miner_navigator.open_tile(tile_pos)
 	_ladder_upkeep.note_change(tile_pos)
-	tile_destroyed.emit(tile_pos)
-	fog.refresh_around(tile_pos)
+
+func _forget_ore(tile_pos: Vector2i) -> void:
+	_gold_tiles.erase(tile_pos)
+	_ore_health.erase(tile_pos)
+	for team: int in _revealed_ore_tiles_by_team:
+		_revealed_ore_tiles_by_team[team].erase(tile_pos)
 
 func _set_excavation_background(tile: Vector2i) -> void:
 	# Keep the excavation in snapshots, but don't leave floating cave walls in the
@@ -979,9 +853,8 @@ func apply_test_terrain_layout(
 		tile_map.erase_cell(TERRAIN_LAYER, tile)
 		tile_map.erase_cell(RESOURCE_LAYER, tile)
 		_set_excavation_background(tile)
-		_gold_tiles.erase(tile)
+		_forget_ore(tile)
 		_tile_health.erase(tile)
-		_ore_health.erase(tile)
 		_depleted_ore_tiles.erase(tile)
 	for tile in filled_tiles:
 		if not is_tile_in_bounds(tile) or is_bedrock_tile(tile):
@@ -992,14 +865,9 @@ func apply_test_terrain_layout(
 		tile_map.erase_cell(UNDERGROUND_LAYER, tile)
 		tile_map.erase_cell(LADDER_LAYER, tile)
 		_ladder_tiles.erase(tile)
-		_gold_tiles.erase(tile)
+		_forget_ore(tile)
 		_tile_health[tile] = TILE_HEALTH_DEFAULT
-		_ore_health.erase(tile)
 		_depleted_ore_tiles.erase(tile)
-		for team in _revealed_ore_tiles_by_team.keys():
-			var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
-			team_lookup.erase(tile)
-			_revealed_ore_tiles_by_team[team] = team_lookup
 	fog.forget_terrain()
 	_invalidate_miner_navigation()
 	mining_overlay.clear()
@@ -1027,22 +895,10 @@ func apply_ore_damage(tile_pos: Vector2i, amount: int) -> bool:
 func deplete_ore_tile(tile_pos: Vector2i) -> void:
 	if not is_ore_tile(tile_pos) or is_bedrock_tile(tile_pos):
 		return
-	tile_map.erase_cell(TERRAIN_LAYER, tile_pos)
-	tile_map.erase_cell(RESOURCE_LAYER, tile_pos)
-	_set_excavation_background(tile_pos)
-	_gold_tiles.erase(tile_pos)
-	_ore_health.erase(tile_pos)
-	_tile_health.erase(tile_pos)
 	_depleted_ore_tiles[tile_pos] = true
-	for team in _revealed_ore_tiles_by_team.keys():
-		var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
-		team_lookup.erase(tile_pos)
-		_revealed_ore_tiles_by_team[team] = team_lookup
-	fog.forget_terrain()
-	if not _miner_navigator_stale:
-		_miner_navigator.open_tile(tile_pos)
-	_ladder_upkeep.note_change(tile_pos)
+	_open_tile(tile_pos)
 	ore_depleted.emit(tile_pos)
+	changed.emit({"used_up_ore": [tile_pos]}, GameState.Team.NONE)
 	fog.refresh_around(tile_pos)
 
 func reveal_ore_from_exposed_tile(tile_pos: Vector2i, team: int) -> Array[Vector2i]:
@@ -1058,7 +914,7 @@ func reveal_ore_from_exposed_tile(tile_pos: Vector2i, team: int) -> Array[Vector
 	_revealed_ore_tiles_by_team[team] = team_lookup
 	if not newly_revealed.is_empty():
 		DebugConsole.log_msg("OreReveal: team=%d tiles=%s" % [team, str(newly_revealed)])
-		ore_revealed_for_team.emit(team, newly_revealed.duplicate())
+		changed.emit({"revealed_ore": {team: newly_revealed}}, GameState.Team.NONE)
 	return newly_revealed
 
 func reveal_ore_tiles_for_team(team: int, tiles: Array) -> void:
@@ -1098,10 +954,6 @@ func get_world_pixel_rect() -> Rect2:
 func get_surface_tile_y_at_x(world_x: float) -> int:
 	var tile_x: int = int(clamp(int(floor(world_x / tile_size)), 0, grid_width - 1))
 	return _get_surface_height(tile_x)
-
-func get_surface_world_y_at_x(world_x: float, unit_half_height: float) -> float:
-	var surface_tile_y: int = get_surface_tile_y_at_x(world_x)
-	return (surface_tile_y * tile_size) - unit_half_height
 
 func _get_team_bounds(team: int) -> Rect2i:
 	var left_width: int = int(max(1, int(round(grid_width * left_territory_ratio))))
@@ -1232,7 +1084,7 @@ func _get_air_connected_selected_tiles(selected_tiles: Dictionary, team: int = G
 		if not is_dig_selectable_tile(tile, team):
 			continue
 		for neighbor in get_orthogonal_neighbors(tile):
-			if is_walkable_air_tile(neighbor) and not is_hidden_cave_air_tile_for_team(neighbor, team):
+			if is_walkable_air_tile(neighbor) and not fog.is_hidden_cave_air_tile_for_team(neighbor, team):
 				connected[tile] = true
 				frontier.append(tile)
 				break

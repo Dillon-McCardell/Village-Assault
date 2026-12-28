@@ -50,7 +50,6 @@ const ARRIVAL_HIDDEN_SEC: float = 0.4
 const ARRIVAL_OVER_SEC: float = 2.0
 
 @export var speed: float = 32.0
-@export var stop_range: float = 12.0
 ## Seconds to step up or down one tile. Zero moves at the normal speed. Match
 ## these to the length of the troop's `climb` and `roll` animations.
 @export_range(0.0, 5.0, 0.01) var climb_sec: float = 0.0
@@ -585,15 +584,6 @@ func issue_tactical_order(order: int, target_tile: Vector2i = TROOP_INVALID_TILE
 		_:
 			_set_defense_anchor_from_current_position()
 			current_status = TroopStatus.DEFENDING
-
-func get_command_state() -> Dictionary:
-	return {
-		"current_order": current_order,
-		"target_tile": command_target_tile,
-		"defense_anchor": defense_anchor_tile,
-		"order_revision": order_revision,
-		"current_status": current_status,
-	}
 
 func get_role_actions() -> Array[Dictionary]:
 	return []

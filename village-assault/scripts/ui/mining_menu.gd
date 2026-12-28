@@ -19,7 +19,6 @@ const CONFIRM_GLYPH: String = "Confirm"
 const CANCEL_GLYPH: String = ""
 const DEFAULT_FONT_COLOR: Color = Color8(246, 231, 193)
 const CONFIRM_FONT_COLOR: Color = Color8(170, 230, 120)
-const CANCEL_FONT_COLOR: Color = Color(0.95, 0.35, 0.35, 1)
 const PREVIEW_BASE_COLOR: Color = Color(0.54, 0.34, 0.14, 1.0)
 
 var _origin_button: Button

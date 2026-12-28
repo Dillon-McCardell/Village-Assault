@@ -425,12 +425,12 @@ func test_discovery_prunes_explored_air_from_draft_for_owning_team_only() -> voi
 	assert_bool(game.mining_selection.dig_tiles.has(hidden_tile)).is_true()
 
 	# The other team's discovery must not touch this team's selection.
-	territory.reveal_fog_tiles_for_team(GameState.Team.RIGHT, [hidden_tile])
+	territory.fog.reveal_fog_tiles_for_team(GameState.Team.RIGHT, [hidden_tile])
 	assert_bool(game.mining_selection.dig_tiles.has(hidden_tile)).is_true()
 
 	# The owning team's discovery drops the tile and clears its overlay while
 	# the rest of the selection survives.
-	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
+	territory.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
 	assert_bool(game.mining_selection.dig_tiles.has(hidden_tile)).is_false()
 	assert_int(territory.tile_map.get_cell_source_id(
 		territory.MINING_DRAFT_LAYER, hidden_tile
@@ -461,11 +461,11 @@ func test_committed_dig_job_keeps_hidden_air_until_owning_team_explores_it() -> 
 	miner._physics_process(0.01)
 	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_true()
 
-	territory.reveal_fog_tiles_for_team(GameState.Team.RIGHT, [hidden_tile])
+	territory.fog.reveal_fog_tiles_for_team(GameState.Team.RIGHT, [hidden_tile])
 	miner._physics_process(0.01)
 	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_true()
 
-	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
+	territory.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
 	miner._physics_process(0.01)
 	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_false()
 	assert_bool(_job_dig_tiles(miner).has(solid_tile)).is_true()
@@ -485,7 +485,7 @@ func test_host_validates_hidden_air_dig_tiles_per_requesting_team() -> void:
 	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.LEFT)).is_true()
 	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.RIGHT)).is_true()
 
-	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
+	territory.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
 
 	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.LEFT)).is_false()
 	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.RIGHT)).is_true()
@@ -604,7 +604,7 @@ func test_underground_move_requires_explored_air() -> void:
 		TacticalOrder.MOVE,
 		territory.troop_stand_tile_to_world_position(solid_tile, 1)
 	)
-	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [solid_tile, air_tile])
+	territory.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [solid_tile, air_tile])
 	var explored_accepted: bool = game.issue_troop_order_for_units(
 		[1],
 		TacticalOrder.MOVE,
@@ -631,14 +631,14 @@ func test_miner_digging_only_explores_fog_from_the_troop_vision_scan() -> void:
 	for _i in range(12):
 		miner._physics_process(0.5)
 
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(tile, GameState.Team.LEFT)).is_false()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(tile, GameState.Team.LEFT)).is_false()
 	miner.position = game.territory_manager.tile_to_world_center(tile) \
 		+ Vector2(0.0, float(miner.unit_height) * 0.5)
 	game.team_vision._explore_wait = 0.0
 	game.team_vision.explore(0.2)
 
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(tile, GameState.Team.LEFT)).is_true()
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(tile, GameState.Team.RIGHT)).is_false()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(tile, GameState.Team.LEFT)).is_true()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(tile, GameState.Team.RIGHT)).is_false()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -654,9 +654,9 @@ func test_troop_reveals_radius_three_underground_fog() -> void:
 
 	game._physics_process(0.2)
 
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(center, GameState.Team.LEFT)).is_true()
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(center + Vector2i(3, 0), GameState.Team.LEFT)).is_true()
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(center + Vector2i(4, 0), GameState.Team.LEFT)).is_false()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(center, GameState.Team.LEFT)).is_true()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(center + Vector2i(3, 0), GameState.Team.LEFT)).is_true()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(center + Vector2i(4, 0), GameState.Team.LEFT)).is_false()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -674,10 +674,10 @@ func test_troop_fog_reveal_does_not_pass_through_ground() -> void:
 
 	game._physics_process(0.2)
 
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(center, GameState.Team.LEFT)).is_true()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(center, GameState.Team.LEFT)).is_true()
 	assert_bool(game.territory_manager.has_ground_at_tile(ground_tile)).is_true()
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(ground_tile, GameState.Team.LEFT)).is_true()
-	assert_bool(game.territory_manager.is_fog_revealed_to_team(disconnected_air, GameState.Team.LEFT)).is_false()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(ground_tile, GameState.Team.LEFT)).is_true()
+	assert_bool(game.territory_manager.fog.is_fog_revealed_to_team(disconnected_air, GameState.Team.LEFT)).is_false()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -699,7 +699,7 @@ func test_enemy_troop_requires_current_vision_even_in_explored_tunnel() -> void:
 	game.team_vision.fade_enemies(0.2)
 	assert_bool(enemy.visible).is_false()
 
-	game.territory_manager.reveal_fog_circle_for_team(GameState.Team.LEFT, enemy_tile)
+	game.territory_manager.fog.reveal_fog_circle_for_team(GameState.Team.LEFT, enemy_tile)
 	game.team_vision.fade_enemies(0.2)
 	assert_bool(enemy.visible).is_false()
 
@@ -735,7 +735,7 @@ func test_local_team_change_switches_fog_overlay_team() -> void:
 func test_game_snapshot_includes_revealed_fog_snapshot() -> void:
 	var game := _start_host_game()
 	var tile := _sample_ground_tile(game, 12, 2)
-	game.territory_manager.reveal_fog_tiles_for_team(GameState.Team.LEFT, [tile])
+	game.territory_manager.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [tile])
 
 	var snapshot: Dictionary = game.get_test_snapshot()
 	var revealed_fog_snapshot: Dictionary = snapshot.get("revealed_fog_snapshot", {})

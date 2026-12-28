@@ -212,7 +212,7 @@ func _check_uphill_dig(replan: bool) -> void:
 			break
 	assert_bool(crossed_step).is_true()
 	assert_bool(entered_ground).is_false()
-	assert_bool(territory.is_fog_revealed_to_team(cave[1], GameState.Team.LEFT)).is_false()
+	assert_bool(territory.fog.is_fog_revealed_to_team(cave[1], GameState.Team.LEFT)).is_false()
 	assert_int(territory.get_tile_health(targets[0])).is_less(territory.TILE_HEALTH_DEFAULT)
 	_cleanup(game)
 

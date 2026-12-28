@@ -108,9 +108,9 @@ Or pass the binary path inline:
 
 | Area | Suites (`test_*.gd`) |
 |---|---|
-| Terrain, ore and paths | `territory_manager`, `miner_ladders` |
+| Maps, terrain, ore and paths | `map_generator`, `territory_manager`, `terrain_changes`, `miner_ladders` |
 | Fog of war | `fog_of_war`, `fog_performance` |
-| Mining orders | `mining_selection` |
+| Mining orders | `mining_rules`, `mining_selection`, `mining_overlay` |
 | Troops: list, spawning, arrival, selection | `troop_catalog`, `unit_spawning`, `troop_arrival`, `troop_selection` |
 | Combat | `troop_combat`, `combat_spatial_index`, `ranger_arrows`, `heavy_blow`, `knockdown` |
 | Troop art | `troop_sprites`, `ladder_sprites`, `brute_sprites`, `troop_crowd` |

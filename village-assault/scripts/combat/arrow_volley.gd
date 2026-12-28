@@ -231,7 +231,7 @@ func _draw() -> void:
 	for arrow in _arrows:
 		# Enemy arrows obey the same fog as the troops that fire them.
 		if local_team != GameState.Team.NONE and arrow.team != local_team \
-				and territory.get_current_fog_visibility_at_world_position(arrow.tip, local_team) < HIDDEN_FOG_VISIBILITY:
+				and territory.fog.get_current_fog_visibility_at_world_position(arrow.tip, local_team) < HIDDEN_FOG_VISIBILITY:
 			continue
 		draw_set_transform(arrow.tip, arrow.angle)
 		# The tip sits at the origin and the shaft trails behind it.

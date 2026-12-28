@@ -534,11 +534,11 @@ func test_peers_drop_the_ladders_the_host_drops() -> void:
 	var territory: TerritoryManager = game.territory_manager
 	_carve(game, [Rect2i(20, 8, 1, 6)])
 	for tile in _column(20, 9, 4):
-		game._sync_placed_ladder(tile)
-	game._sync_fallen_ladders([Vector2i(20, 9), Vector2i(20, 10), Vector2i(3, 3)])
+		territory.apply_changes({"ladders_added": [tile]})
+	territory.apply_changes({"ladders_removed": [Vector2i(20, 9), Vector2i(20, 10), Vector2i(3, 3)]})
 	assert_array(territory.get_ladder_tiles()).is_equal(_column(20, 11, 2))
 	# A snapshot replaces whatever a reconnecting peer still had.
-	game._sync_world_state_snapshot([], [], {}, {}, [Vector2i(20, 12), Vector2i(20, 13)])
+	territory.apply_changes({"ladders": [Vector2i(20, 12), Vector2i(20, 13)]})
 	assert_array(territory.get_ladder_tiles()).is_equal(_column(20, 12, 2))
 	_cleanup(game)
 
@@ -578,13 +578,13 @@ func test_ladders_are_restored_from_a_snapshot_and_cleared_with_the_terrain() ->
 	_carve(game, [Rect2i(20, 8, 1, 6)])
 	# The wall it hangs from is gone by the time a peer reconnects.
 	var tiles: Array[Vector2i] = [Vector2i(20, 10), Vector2i(20, 11)]
-	game._sync_world_state_snapshot(
-		[Vector2i(19, 10), Vector2i(21, 10), Vector2i(19, 11), Vector2i(21, 11)], [], {}, {}, tiles
-	)
+	territory.apply_changes({
+		"dug": [Vector2i(19, 10), Vector2i(21, 10), Vector2i(19, 11), Vector2i(21, 11)], "ladders": tiles,
+	})
 	assert_array(territory.get_ladder_tiles()).is_equal(tiles)
 	for tile in tiles:
 		assert_int(territory.tile_map.get_cell_source_id(territory.LADDER_LAYER, tile)).is_equal(TerrainTiles.LADDER_SOURCE)
-	game._sync_placed_ladder(tiles[0])
+	territory.apply_changes({"ladders_added": [tiles[0]]})
 	assert_int(territory.get_ladder_tiles().size()).is_equal(2)
 	GameState.set_world_settings(64, 28, 5)
 	assert_array(territory.get_ladder_tiles()).is_empty()

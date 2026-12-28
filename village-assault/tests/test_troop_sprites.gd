@@ -390,11 +390,11 @@ func test_remains_are_capped() -> void:
 
 func test_enemy_deaths_stay_hidden_in_fog() -> void:
 	GameState.fog_of_war_enabled = true
-	territory.set_fog_of_war_enabled(true)
+	territory.fog.set_fog_of_war_enabled(true)
 	var carved: Array[Vector2i] = [Vector2i(20, 15), Vector2i(21, 15)]
 	territory.apply_test_terrain_layout([] as Array[int], carved, [] as Array[Vector2i])
 	GameState.local_team = LEFT
-	territory.set_fog_local_team(LEFT)
+	territory.fog.set_fog_local_team(LEFT)
 	var spot := territory.tile_to_world_center(Vector2i(20, 15))
 	assert_float(game.team_vision.get_alpha_at(spot, RIGHT)).is_equal(0.0)
 	assert_float(game.team_vision.get_alpha_at(spot, LEFT)).is_equal(1.0)

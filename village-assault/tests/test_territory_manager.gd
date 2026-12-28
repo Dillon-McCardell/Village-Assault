@@ -163,18 +163,18 @@ func test_hidden_cave_air_is_dig_selectable_until_explored() -> void:
 	assert_bool(manager.is_mineable_terrain_tile(cave_tile)).is_true()
 	manager.destroy_tile(cave_tile)
 
-	assert_bool(manager.is_hidden_cave_air_tile_for_team(cave_tile, GameState.Team.LEFT)).is_true()
+	assert_bool(manager.fog.is_hidden_cave_air_tile_for_team(cave_tile, GameState.Team.LEFT)).is_true()
 	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.LEFT)).is_true()
 	assert_bool(manager.is_dig_selectable_tile(surface_air, GameState.Team.LEFT)).is_false()
 	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.NONE)).is_false()
 
-	manager.reveal_fog_tiles_for_team(GameState.Team.LEFT, [cave_tile])
+	manager.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [cave_tile])
 
-	assert_bool(manager.is_hidden_cave_air_tile_for_team(cave_tile, GameState.Team.LEFT)).is_false()
+	assert_bool(manager.fog.is_hidden_cave_air_tile_for_team(cave_tile, GameState.Team.LEFT)).is_false()
 	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.LEFT)).is_false()
 	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.RIGHT)).is_true()
 
-	manager.set_fog_of_war_enabled(false)
+	manager.fog.set_fog_of_war_enabled(false)
 	assert_bool(manager.is_dig_selectable_tile(cave_tile, GameState.Team.RIGHT)).is_false()
 
 	_terrain_harness.clear_manager(manager)
@@ -210,7 +210,7 @@ func test_mining_selection_validity_treats_hidden_cave_air_like_terrain() -> voi
 
 	# Once explored, the tile behaves like ordinary air: no longer selectable,
 	# but it seeds air connectivity for its neighbors.
-	manager.reveal_fog_tiles_for_team(team, [cave_tile])
+	manager.fog.reveal_fog_tiles_for_team(team, [cave_tile])
 	var explored_check := manager.get_invalid_mining_selection_tiles(chain, team)
 	assert_bool(explored_check.has(cave_tile)).is_true()
 	assert_bool(manager.get_invalid_mining_selection_tiles({sealed_neighbor: true}, team).is_empty()).is_true()
@@ -223,7 +223,7 @@ func test_bedrock_floor_is_lit_like_the_tile_above_it() -> void:
 	GameState.set_world_settings(48, 16, 12345)
 	var manager: TerritoryManager = _terrain_harness.create_manager()
 	_terrain_harness.mount_manager(manager)
-	manager.set_fog_local_team(GameState.Team.LEFT)
+	manager.fog.set_fog_local_team(GameState.Team.LEFT)
 	var x := 12
 	var surface_y := manager._get_surface_height(x)
 	for y in range(surface_y, manager.grid_height - 1):
@@ -232,7 +232,7 @@ func test_bedrock_floor_is_lit_like_the_tile_above_it() -> void:
 	var bedrock := Vector2i(x, manager.grid_height - 1)
 	var side_wall := floor_air + Vector2i.LEFT
 
-	manager.reveal_fog_from_source_for_team(GameState.Team.LEFT, {
+	manager.fog.reveal_fog_from_source_for_team(GameState.Team.LEFT, {
 		"center": manager.tile_to_world_center(floor_air),
 		"radius_tiles": 3.0,
 	})
@@ -561,7 +561,7 @@ func test_world_state_snapshot_reapplies_destroyed_tiles_depleted_ore_and_reveal
 	assert_bool(manager.is_ore_revealed_to_team(ore_tile, GameState.Team.LEFT)).is_false()
 	assert_bool(manager.is_ore_tile(ore_tile)).is_true()
 
-	manager.apply_world_state_snapshot(destroyed_tiles, depleted_ore_tiles, revealed_snapshot)
+	manager.apply_changes({"dug": destroyed_tiles, "used_up_ore": depleted_ore_tiles, "revealed_ore": revealed_snapshot})
 
 	assert_bool(manager.has_ground_at_tile(terrain_tile)).is_false()
 	assert_bool(manager.is_ore_tile(ore_tile)).is_false()
@@ -576,10 +576,10 @@ func test_world_snapshot_preserves_depleted_ore_classification() -> void:
 	var manager: TerritoryManager = _terrain_harness.create_manager()
 	_terrain_harness.mount_manager(manager)
 	var ore: Vector2i = manager.get_gold_tiles().keys()[0]
-	manager.apply_world_state_snapshot([ore], [ore], {})
+	manager.apply_changes({"dug": [ore], "used_up_ore": [ore]})
 	assert_bool(manager.is_ore_tile(ore)).is_false()
 	assert_array(manager.get_depleted_ore_tiles()).contains([ore])
-	manager.apply_world_state_snapshot([ore], [ore], {})
+	manager.apply_changes({"dug": [ore], "used_up_ore": [ore]})
 	assert_array(manager.get_depleted_ore_tiles()).contains([ore])
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
