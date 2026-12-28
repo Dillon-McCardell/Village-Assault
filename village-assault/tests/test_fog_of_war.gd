@@ -575,3 +575,24 @@ func test_caves_are_hidden_from_digging_until_explored_or_fog_is_off() -> void:
 	manager.set_fog_of_war_enabled(false)
 	assert_bool(manager.is_hidden_cave_air_tile_for_team(CAVERN_CENTER, RIGHT)).is_false()
 	_clear(manager)
+
+## Same as digging: the hole must open up for a troop that never moved.
+func test_used_up_ore_leaves_a_hole_that_can_be_seen() -> void:
+	var manager := _create_cavern()
+	var ore := CAVERN_CENTER + Vector2i(0, 3)
+	var hole := manager.tile_to_world_center(ore)
+	manager.place_test_ore(ore)
+	var source := _cavern_source(manager)
+	source["center"] += Vector2(0, manager.tile_size)
+	manager.reveal_fog_from_source_for_team(LEFT, source)
+	manager.set_current_fog_vision_sources_for_team(LEFT, [source])
+	manager.fog._update_fog_vision_transition(1.0)
+
+	assert_bool(manager.apply_ore_damage(ore, manager.ORE_HEALTH_DEFAULT)).is_true()
+
+	assert_array(manager.reveal_fog_from_source_for_team(LEFT, source)).contains([ore])
+	manager.fog._update_fog_vision_transition(1.0)
+	assert_bool(manager.is_hidden_cave_air_tile_for_team(ore, LEFT)).is_false()
+	assert_float(manager.get_current_fog_visibility_at_world_position(hole, LEFT)).is_greater(0.9)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(hole)).is_less(0.1)
+	_clear(manager)

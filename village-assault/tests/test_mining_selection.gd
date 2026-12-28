@@ -2,6 +2,9 @@
 ## Scene-level tests for miner picker, per-miner mining UI, and validation flow.
 extends GdUnitTestSuite
 
+## A map with plain dirt three tiles down in columns 12 and 14.
+const PLAIN_DIRT_SEED: int = 1
+
 const GAME_SCENE: PackedScene = preload("res://scenes/game.tscn")
 var _next_test_port: int = NetworkManager.DEFAULT_PORT + 200
 const MiningSelectionState = preload("res://scripts/game.gd").MiningSelectionState
@@ -27,8 +30,11 @@ func _clear_node(node: Node) -> void:
 	get_tree().current_scene = null
 	get_tree().paused = false
 
-func _start_host_game() -> Node:
+## Hosts on a random map unless given a seed. Tests that pick deep tiles need one, or
+## some maps put ore or a cave exactly there.
+func _start_host_game(map_seed: int = GameState.DEFAULT_MAP_SEED) -> Node:
 	_reset_runtime_state()
+	GameState.map_seed = map_seed
 	NetworkManager.host(_next_test_port)
 	_next_test_port += 1
 	var game := GAME_SCENE.instantiate()
@@ -364,7 +370,7 @@ func test_invalid_unreachable_tiles_highlight_red_and_are_removed_on_confirm() -
 	_reset_runtime_state()
 
 func test_hidden_cave_air_clicks_and_drags_like_unexplored_terrain() -> void:
-	var game := _start_host_game()
+	var game := _start_host_game(PLAIN_DIRT_SEED)
 	GameState.local_team = GameState.Team.LEFT
 	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
 	var territory: TerritoryManager = game.territory_manager
@@ -406,7 +412,7 @@ func test_hidden_cave_air_clicks_and_drags_like_unexplored_terrain() -> void:
 	_reset_runtime_state()
 
 func test_discovery_prunes_explored_air_from_draft_for_owning_team_only() -> void:
-	var game := _start_host_game()
+	var game := _start_host_game(PLAIN_DIRT_SEED)
 	GameState.local_team = GameState.Team.LEFT
 	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
 	var territory: TerritoryManager = game.territory_manager
@@ -443,7 +449,7 @@ func test_discovery_prunes_explored_air_from_draft_for_owning_team_only() -> voi
 	_reset_runtime_state()
 
 func test_committed_dig_job_keeps_hidden_air_until_owning_team_explores_it() -> void:
-	var game := _start_host_game()
+	var game := _start_host_game(PLAIN_DIRT_SEED)
 	GameState.local_team = GameState.Team.LEFT
 	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
 	var territory: TerritoryManager = game.territory_manager
@@ -471,7 +477,7 @@ func test_committed_dig_job_keeps_hidden_air_until_owning_team_explores_it() -> 
 	_reset_runtime_state()
 
 func test_host_validates_hidden_air_dig_tiles_per_requesting_team() -> void:
-	var game := _start_host_game()
+	var game := _start_host_game(PLAIN_DIRT_SEED)
 	var territory: TerritoryManager = game.territory_manager
 	var hidden_tile := _sample_ground_tile(game, 12, 3)
 	territory.destroy_tile(hidden_tile)
@@ -640,7 +646,7 @@ func test_miner_digging_only_explores_fog_from_the_troop_vision_scan() -> void:
 	_reset_runtime_state()
 
 func test_troop_reveals_radius_three_underground_fog() -> void:
-	var game := _start_host_game()
+	var game := _start_host_game(PLAIN_DIRT_SEED)
 	var center := _sample_ground_tile(game, 12, 3)
 	for x_offset in range(5):
 		game.territory_manager.destroy_tile(center + Vector2i(x_offset, 0))
@@ -658,7 +664,7 @@ func test_troop_reveals_radius_three_underground_fog() -> void:
 	_reset_runtime_state()
 
 func test_troop_fog_reveal_does_not_pass_through_ground() -> void:
-	var game := _start_host_game()
+	var game := _start_host_game(PLAIN_DIRT_SEED)
 	var center := _sample_ground_tile(game, 12, 3)
 	var ground_tile := center + Vector2i(1, 0)
 	var disconnected_air := center + Vector2i(2, 0)
@@ -679,7 +685,7 @@ func test_troop_fog_reveal_does_not_pass_through_ground() -> void:
 	_reset_runtime_state()
 
 func test_enemy_troop_requires_current_vision_even_in_explored_tunnel() -> void:
-	var game := _start_host_game()
+	var game := _start_host_game(PLAIN_DIRT_SEED)
 	var enemy_tile := _sample_ground_tile(game, 12, 3)
 	game.territory_manager.destroy_tile(enemy_tile)
 	game.spawn_test_unit(

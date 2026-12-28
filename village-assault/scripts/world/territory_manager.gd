@@ -1174,6 +1174,7 @@ func deplete_ore_tile(tile_pos: Vector2i) -> void:
 		var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
 		team_lookup.erase(tile_pos)
 		_revealed_ore_tiles_by_team[team] = team_lookup
+	fog.forget_terrain()
 	if not _miner_navigator_stale:
 		_miner_navigator.open_tile(tile_pos)
 	_ladder_upkeep.note_change(tile_pos)
