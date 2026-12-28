@@ -47,3 +47,12 @@ func test_names_and_icons_of_things_that_are_not_troops() -> void:
 	assert_str(TroopCatalog.get_icon_name("troop_unknown_kind")).is_empty()
 	assert_object(UI_ART.item_icon("troop_unknown_kind")).is_null()
 	assert_object(UI_ART.item_icon("Troops")).is_not_null()
+
+## Speeds are chosen against the Grunt's, so no troop may drift away from them.
+func test_brutes_walk_a_fifth_slower_than_everyone_else() -> void:
+	var scenes := TroopCatalog.load_scenes()
+	for id in TroopCatalog.get_ids():
+		var troop: Node2D = scenes[id].instantiate()
+		assert_float(troop.speed).override_failure_message("%s walks at %s" % [id, troop.speed]) \
+			.is_equal_approx(25.6 if id == "troop_brute" else 32.0, 0.001)
+		troop.free()

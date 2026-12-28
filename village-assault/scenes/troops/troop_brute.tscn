@@ -7,6 +7,7 @@
 
 [node name="TroopBrute" type="Node2D"]
 script = ExtResource("1")
+speed = 25.6
 climb_sec = 0.9
 drop_sec = 0.6
 climb_two_sec = 1.23

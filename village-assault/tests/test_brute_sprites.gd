@@ -119,7 +119,7 @@ func test_steps_of_one_and_two_blocks_each_have_their_own_animation() -> void:
 		_set_ground(columns)
 		var brute := _troop("troop_brute", Vector2i(9 if team == LEFT else 36, 11), team, team)
 		brute.issue_tactical_order(Order.MOVE, Vector2i(36 if team == LEFT else 9, 11))
-		var seen := _watch([brute], 18.0)
+		var seen := _watch([brute], 22.0)
 		var expected: Array[String] = ["walk", "climb", "walk", "climb_two", "walk", "roll", "walk", "roll_two", "walk", "idle"]
 		if team == RIGHT:
 			expected = ["walk", "climb_two", "walk", "climb", "walk", "roll_two", "walk", "roll", "walk", "idle"]
@@ -153,7 +153,7 @@ func test_he_is_never_drawn_inside_the_ground_on_steps_and_ladders() -> void:
 		var check := func() -> void:
 			var animation: StringName = brute.get_node("Sprite").animation
 			worst[animation] = maxi(worst.get(animation, 0), _pixels_in_ground(brute))
-		_watch([brute], 18.0, check)
+		_watch([brute], 22.0, check)
 		brute.free()
 	assert_array(worst.keys()).contains([&"climb", &"climb_two", &"roll", &"roll_two"])
 	for animation: StringName in worst:
@@ -193,11 +193,11 @@ func test_he_climbs_a_ladder_under_either_half_of_him() -> void:
 			if sprite._is_ladder_animation():
 				flips[sprite.flip_h] = true
 		brute.issue_tactical_order(Order.MOVE, Vector2i(20, 17))
-		var down := _watch([brute], 7.0, check)
+		var down := _watch([brute], 9.0, check)
 		assert_array(down).contains(["ladder_top", "ladder_high", "ladder"])
 		assert_vector(brute.position).is_equal(Vector2(336, 288))
 		brute.issue_tactical_order(Order.MOVE, Vector2i(25, 11))
-		var up := _watch([brute], 7.0, check)
+		var up := _watch([brute], 9.0, check)
 		assert_array(up).is_equal(["ladder", "ladder_high", "ladder_top", "walk", "idle"] as Array[String])
 		# He is drawn with the ladder on his left, so he's mirrored for the other side.
 		assert_array(flips.keys()).is_equal([column == 21])
