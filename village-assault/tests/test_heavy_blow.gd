@@ -204,7 +204,7 @@ func test_wide_troops_are_reached_from_their_side() -> void:
 	var grunt := _troop("troop_grunt", 320, 1, LEFT)
 	var brute := _troop("troop_brute", 340, 2, RIGHT)
 	assert_object(grunt._get_enemy_target()).is_same(brute)
-	assert_array(game.get_enemies_in_range(LEFT, grunt.position, grunt.attack_range)).contains_exactly([brute])
+	assert_array(game.enemies.find_all_in_range(LEFT, grunt.position, grunt.attack_range)).contains_exactly([brute])
 	brute.position.x = 341
 	assert_object(grunt._get_enemy_target()).is_null()
 

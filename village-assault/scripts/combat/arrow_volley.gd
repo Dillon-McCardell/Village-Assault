@@ -128,7 +128,7 @@ func _resolve_host_step(index: int, from: Vector2) -> void:
 	var territory: TerritoryManager = _game.territory_manager
 	var ground_entry := territory.find_ground_on_segment(from, to)
 	var best_entry := INF
-	var victim: Node2D = _game.find_enemy_on_segment(arrow.team, from, to)
+	var victim: Node2D = _game.enemies.find_on_segment(arrow.team, from, to)
 	if victim != null:
 		best_entry = Ballistics.segment_rect_entry(from, to, victim.get_hit_rect())
 	var hall: Structure = _game.get_opposing_hall(arrow.team)

@@ -87,7 +87,7 @@ func test_protected_dig_shows_invalid_preview_and_only_neighbor_is_assigned() ->
 	var miner := _troop("troop_miner", LEFT, 8)
 	var protected_tile := territory.get_hall_foundation(LEFT).position
 	var adjacent := protected_tile + Vector2i.LEFT
-	game.select_troops_by_ids([1])
+	game.troop_selection.select([1])
 	game._on_role_action_requested("miner_dig", [1] as Array[int])
 	for tile in [protected_tile, adjacent]:
 		var event := InputEventMouseButton.new()

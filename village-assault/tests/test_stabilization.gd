@@ -201,7 +201,7 @@ func _check_uphill_dig(replan: bool) -> void:
 	var entered_ground := false
 	for tick in range(600):
 		miner._physics_process(1.0 / 60.0)
-		game._process_troop_fog_reveal(1.0 / 60.0)
+		game.team_vision.explore(1.0 / 60.0)
 		if not crossed_step and miner.position.x >= 11 * territory.tile_size:
 			crossed_step = true
 			if replan:

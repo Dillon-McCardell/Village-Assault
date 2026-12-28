@@ -311,13 +311,13 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_LOCAL_TRANSFORM_CHANGED or not is_inside_tree():
 		return
 	var scene := get_tree().current_scene
-	if scene == null or not scene.has_method("on_troop_combat_bucket_changed"):
+	if scene == null or not "enemies" in scene:
 		return
-	var bucket := floori(position.x / float(scene.COMBAT_BUCKET_WIDTH))
+	var bucket := EnemyIndex.get_bucket(position.x)
 	if bucket == _combat_bucket:
 		return
 	_combat_bucket = bucket
-	scene.on_troop_combat_bucket_changed(self, bucket)
+	scene.enemies.move(self, bucket)
 
 func _physics_process(delta: float) -> void:
 	if not _has_simulation_authority():
@@ -393,7 +393,7 @@ func _get_enemy_target() -> Node2D:
 	if current_order == TacticalOrder.RETREAT:
 		return null
 	var scene := get_tree().current_scene
-	if scene != null and scene.has_method("find_enemy_in_range"):
+	if scene != null and "enemies" in scene:
 		var pursuit_anchor := Vector2.ZERO
 		var pursuit_radius := -1.0
 		if current_order == TacticalOrder.DEFEND and _territory_manager != null \
@@ -402,7 +402,7 @@ func _get_enemy_target() -> Node2D:
 				defense_anchor_tile, _troop_occupancy_width_tiles
 			)
 			pursuit_radius = DEFEND_PURSUIT_RADIUS
-		var enemy: Node2D = scene.find_enemy_in_range(team, position, attack_range, pursuit_anchor, pursuit_radius)
+		var enemy: Node2D = scene.enemies.find_in_range(team, position, attack_range, pursuit_anchor, pursuit_radius)
 		if enemy != null:
 			return enemy
 	else:
@@ -499,8 +499,8 @@ func _get_blow_direction(enemy: Node2D) -> float:
 
 func _get_enemies_in_reach() -> Array[Node2D]:
 	var scene := get_tree().current_scene
-	if scene != null and scene.has_method("get_enemies_in_range"):
-		return scene.get_enemies_in_range(team, position, attack_range)
+	if scene != null and "enemies" in scene:
+		return scene.enemies.find_all_in_range(team, position, attack_range)
 	var target := _get_enemy_target()
 	var enemies: Array[Node2D] = []
 	if target != null and not target is Structure:

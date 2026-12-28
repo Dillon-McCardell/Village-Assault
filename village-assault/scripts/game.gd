@@ -33,9 +33,14 @@ var _debug_info_refresh_remaining: float = 0.0
 @onready var troop_command_ui: TroopCommandUI = $CanvasLayer/UI/TroopCommandUI
 ## What this player is marking to dig or harvest. See MiningSelection.
 @onready var mining_selection := MiningSelection.new(territory_manager, mining_menu)
+## Which troops this player has selected. See TroopSelection.
+@onready var troop_selection := TroopSelection.new(units_root, troop_command_ui)
+## Finds enemies near a place. See EnemyIndex.
+@onready var enemies := EnemyIndex.new(units_root)
+## What each team can see. See TeamVision.
+@onready var team_vision := TeamVision.new(territory_manager.fog, self, units_root)
 ## The rules for Miners' jobs. See MinerJobs.
 @onready var miner_jobs := MinerJobs.new(territory_manager, units_root)
-const MINER_SCRIPT: GDScript = preload("res://scripts/troops/troop_miner.gd")
 
 var _test_unit_scene: PackedScene = preload("res://scenes/test_unit.tscn")
 var _disconnect_overlay_scene: PackedScene = preload("res://scenes/ui/disconnect_overlay.tscn")
@@ -46,20 +51,6 @@ var _manual_pauser_id: int = 0
 var _manual_pauser_team: int = GameState.Team.NONE
 var _disconnect_suspended: bool = false
 var _pending_restore_peer: int = 0
-var _combat_cache_frame: int = -1
-var _combat_nodes: Array[Node] = []
-## Per-team fog vision sources, rebuilt at most once per physics frame.
-var _team_vision_frame: int = -1
-var _team_vision_sources: Dictionary = {}
-var _combat_candidates_by_team: Dictionary = {}
-## Per-frame spatial index of enemies: team -> {column bucket -> Array[Node]}.
-var _combat_buckets_by_team: Dictionary = {}
-var _combat_order_by_team: Dictionary = {}
-## team -> {node -> bucket it is filed under}
-var _combat_node_bucket_by_team: Dictionary = {}
-const COMBAT_BUCKET_WIDTH: float = 64.0
-## Troops move a few pixels per tick, so pad queries past a bucket edge.
-const COMBAT_BUCKET_MARGIN: float = 16.0
 var _local_paused: bool = false
 var _camera_anchor_initialized: bool = false
 var _anchored_team: int = GameState.Team.NONE
@@ -82,32 +73,12 @@ var _awaiting_match_start: bool = false
 var _match_ready_retry_remaining: float = 0.0
 const MATCH_READY_RETRY_INTERVAL_SEC: float = 0.5
 
-const TROOP_CATEGORY: String = "Troops"
 ## item_id -> Vector2i, filled in as they are bought.
 var _troop_sizes: Dictionary = {}
 var _troop_scenes: Dictionary = TroopCatalog.load_scenes()
 var _troop_items: Dictionary = TroopCatalog.create_items()
 var _next_unit_id: int = 1
-var _fog_reveal_scan_remaining: float = 0.0
-var _fog_vision_refresh_remaining: float = 0.0
-var _selection_cohort_ids: Array[int] = []
-var _active_selection_ids: Dictionary = {}
-var _troop_selection_drag_active: bool = false
-var _troop_selection_drag_start: Vector2 = Vector2.ZERO
-var _troop_selection_drag_current: Vector2 = Vector2.ZERO
-var _troop_command_right_pressed: bool = false
-var _troop_command_right_start: Vector2 = Vector2.ZERO
-var _troop_command_right_dragged: bool = false
-var _selected_tactical_order: int = TacticalOrder.MOVE
-var _troop_command_ui_refresh_remaining: float = 0.0
 
-const FOG_REVEAL_SCAN_INTERVAL_SEC: float = 0.15
-const FOG_VISION_REFRESH_INTERVAL_SEC: float = 0.05
-const TROOP_VISIBILITY_FADE_DURATION_SEC: float = 0.2
-## An enemy counts as seen once it is at least half faded in.
-const TROOP_SEEN_ALPHA: float = 0.5
-const TROOP_SELECTION_DRAG_THRESHOLD: float = 6.0
-const TROOP_COMMAND_UI_REFRESH_INTERVAL_SEC: float = 0.1
 
 func _has_active_multiplayer_peer() -> bool:
 	return multiplayer.multiplayer_peer != null
@@ -127,12 +98,13 @@ func _physics_process(delta: float) -> void:
 	_retry_match_ready_report(delta)
 	_process_spawn_queue()
 	_update_mining_selection()
-	_prune_troop_selection()
+	troop_selection.prune()
 	_process_loose_ladders(delta)
-	_refresh_troop_command_ui(delta)
-	_process_troop_fog_reveal(delta)
-	_refresh_local_fog_vision(delta)
-	_refresh_troop_fog_visibility(delta)
+	troop_selection.update_panel(delta)
+	if _is_multiplayer_server():
+		team_vision.explore(delta)
+	team_vision.look(delta)
+	team_vision.fade_enemies(delta)
 
 func _ready() -> void:
 	GameState.set_current_scene("game")
@@ -187,12 +159,13 @@ func _ready() -> void:
 	mining_menu.dig_job_requested.connect(mining_selection.choose_dig)
 	mining_menu.harvest_job_requested.connect(mining_selection.choose_harvest)
 	mining_selection.changed.connect(_draw_mining_selection)
+	troop_selection.move_requested.connect(_on_move_requested)
 	if troop_command_ui != null:
 		troop_command_ui.order_requested.connect(_on_tactical_order_requested)
-		troop_command_ui.restore_all_requested.connect(restore_full_troop_selection)
-		troop_command_ui.type_filter_requested.connect(filter_troop_selection_to_type)
-		troop_command_ui.roster_selection_requested.connect(set_troop_selection_active)
-		troop_command_ui.roster_type_selection_requested.connect(set_troop_type_active)
+		troop_command_ui.restore_all_requested.connect(troop_selection.activate_all)
+		troop_command_ui.type_filter_requested.connect(troop_selection.filter_to_kind)
+		troop_command_ui.roster_selection_requested.connect(troop_selection.set_active)
+		troop_command_ui.roster_type_selection_requested.connect(troop_selection.set_kind_active)
 		troop_command_ui.role_action_requested.connect(_on_role_action_requested)
 	_connect_picker_cancel_buttons()
 	GameState.local_state_updated.connect(_on_local_state_updated)
@@ -293,9 +266,8 @@ func _on_match_state_updated(phase: int, winner_team: int) -> void:
 		return
 	if mining_selection.state != MiningSelection.State.INACTIVE:
 		cancel_mining_selection()
-	clear_troop_selection()
-	_troop_selection_drag_active = false
-	_troop_command_right_pressed = false
+	troop_selection.clear()
+	troop_selection.cancel_mouse()
 	_result_panel.show_result(get_local_match_outcome(), GameState.get_rematch_vote_teams())
 	_refresh_result_controls()
 	if not _match_finished_emitted:
@@ -422,7 +394,7 @@ func _input(event: InputEvent) -> void:
 		_handle_mining_selection_input(event)
 		if mining_selection.is_active():
 			return
-		_handle_troop_selection_input(event)
+		troop_selection.handle_mouse(event, _is_pointer_over_blocking_ui())
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -501,9 +473,7 @@ func _refresh_debug_info() -> void:
 func _on_local_state_updated(_team: int, _money: int) -> void:
 	_update_status()
 	territory_manager.set_fog_local_team(_team)
-	_fog_vision_refresh_remaining = 0.0
-	_refresh_local_fog_vision(FOG_VISION_REFRESH_INTERVAL_SEC)
-	_refresh_troop_fog_visibility(TROOP_VISIBILITY_FADE_DURATION_SEC)
+	team_vision.refresh_now()
 	if _team != GameState.Team.NONE and (not _camera_anchor_initialized or _team != _anchored_team):
 		_update_camera_anchor()
 
@@ -517,9 +487,7 @@ func _on_world_settings_updated(_map_width: int, _map_height: int, _map_seed: in
 
 func _on_fog_settings_updated(fog_enabled: bool) -> void:
 	territory_manager.set_fog_of_war_enabled(fog_enabled)
-	_fog_vision_refresh_remaining = 0.0
-	_refresh_local_fog_vision(FOG_VISION_REFRESH_INTERVAL_SEC)
-	_refresh_troop_fog_visibility(TROOP_VISIBILITY_FADE_DURATION_SEC)
+	team_vision.refresh_now()
 
 func _on_camera_zoom_changed() -> void:
 	_update_camera_limits()
@@ -636,329 +604,8 @@ func get_unit_by_id(unit_id: int) -> Node2D:
 	return units_root.get_node_or_null("Troop_%d" % unit_id) as Node2D
 
 func _invalidate_combat_cache(_node: Node = null) -> void:
-	_combat_cache_frame = -1
-	_team_vision_frame = -1
-
-## Cache membership, never positions or health. Every query still uses live
-## range/alive checks, so moving and dying targets retain their exact behavior.
-func get_enemy_candidates_for_team(team: int) -> Array[Node]:
-	var frame := Engine.get_physics_frames()
-	if _combat_cache_frame != frame:
-		_combat_cache_frame = frame
-		_combat_nodes = get_tree().get_nodes_in_group("troops")
-		_combat_candidates_by_team.clear()
-		_combat_buckets_by_team.clear()
-		_combat_order_by_team.clear()
-		_combat_node_bucket_by_team.clear()
-	if not _combat_candidates_by_team.has(team):
-		var enemies: Array[Node] = []
-		for node in _combat_nodes:
-			if is_instance_valid(node) and node.has_method("get_team") and int(node.get_team()) != team:
-				enemies.append(node)
-		_combat_candidates_by_team[team] = enemies
-	return _combat_candidates_by_team[team]
-
-func _get_combat_buckets(team: int) -> Dictionary:
-	var enemies := get_enemy_candidates_for_team(team)
-	if not _combat_buckets_by_team.has(team):
-		# Buckets hold enemy indices in ascending order, so a scan can stop at
-		# the first match and still honor the stable group-order tie-break.
-		var buckets: Dictionary = {}
-		var node_buckets: Dictionary = {}
-		var order: Dictionary = {}
-		for index in range(enemies.size()):
-			var node := enemies[index] as Node2D
-			if node == null:
-				continue
-			var bucket := floori(node.position.x / COMBAT_BUCKET_WIDTH)
-			order[node] = index
-			node_buckets[node] = bucket
-			if not buckets.has(bucket):
-				buckets[bucket] = PackedInt32Array()
-			buckets[bucket].append(index)
-		_combat_buckets_by_team[team] = buckets
-		_combat_order_by_team[team] = order
-		_combat_node_bucket_by_team[team] = node_buckets
-	return _combat_buckets_by_team[team]
-
-## First live enemy of `team`, in stable group order, within `attack_range` of
-## `world_pos`. Wide troops can be reached from a little further away. When
-## pursuit_radius >= 0 the enemy must also lie within that radius of pursuit_anchor. Uses the spatial index; checks are all live.
-func find_enemy_in_range(
-	team: int,
-	world_pos: Vector2,
-	attack_range: float,
-	pursuit_anchor: Vector2 = Vector2.ZERO,
-	pursuit_radius: float = -1.0
-) -> Node2D:
-	var buckets := _get_combat_buckets(team)
-	var enemies: Array[Node] = _combat_candidates_by_team[team]
-	var reach := attack_range + COMBAT_BUCKET_MARGIN
-	var best_index := -1
-	for bucket in range(floori((world_pos.x - reach) / COMBAT_BUCKET_WIDTH), floori((world_pos.x + reach) / COMBAT_BUCKET_WIDTH) + 1):
-		var indices: PackedInt32Array = buckets.get(bucket, PackedInt32Array())
-		for index in indices:
-			if best_index != -1 and index >= best_index:
-				break
-			var node := enemies[index] as Node2D
-			if not is_instance_valid(node):
-				continue
-			if world_pos.distance_to(node.position) > attack_range + node.body_reach:
-				continue
-			if pursuit_radius >= 0.0 and pursuit_anchor.distance_to(node.position) > pursuit_radius:
-				continue
-			if not node.has_method("is_alive") or not node.is_alive():
-				continue
-			best_index = index
-			break
-	return enemies[best_index] as Node2D if best_index != -1 else null
-
-## Every live enemy of `team` within `attack_range`, nearest first. Ties keep the
-## stable group order.
-func get_enemies_in_range(team: int, world_pos: Vector2, attack_range: float) -> Array[Node2D]:
-	var buckets := _get_combat_buckets(team)
-	var enemies: Array[Node] = _combat_candidates_by_team[team]
-	var reach := attack_range + COMBAT_BUCKET_MARGIN
-	# Vector2i sorts by x then y: squared distance, then group order.
-	var keys: Array[Vector2i] = []
-	for bucket in range(
-		floori((world_pos.x - reach) / COMBAT_BUCKET_WIDTH),
-		floori((world_pos.x + reach) / COMBAT_BUCKET_WIDTH) + 1
-	):
-		for index in buckets.get(bucket, PackedInt32Array()):
-			var node := enemies[index] as Node2D
-			if not is_instance_valid(node) or not node.is_alive():
-				continue
-			var distance_squared := world_pos.distance_squared_to(node.position)
-			var node_reach: float = attack_range + node.body_reach
-			if distance_squared <= node_reach * node_reach:
-				keys.append(Vector2i(int(distance_squared), index))
-	keys.sort()
-	var result: Array[Node2D] = []
-	for key in keys:
-		result.append(enemies[key.y] as Node2D)
-	return result
-
-## The live enemy of `team` whose body the segment enters first.
-func find_enemy_on_segment(team: int, from: Vector2, to: Vector2) -> Node2D:
-	var buckets := _get_combat_buckets(team)
-	var enemies: Array[Node] = _combat_candidates_by_team[team]
-	var low := from.min(to)
-	var high := from.max(to)
-	var best: Node2D = null
-	var best_entry := INF
-	for bucket in range(
-		floori((low.x - COMBAT_BUCKET_MARGIN) / COMBAT_BUCKET_WIDTH),
-		floori((high.x + COMBAT_BUCKET_MARGIN) / COMBAT_BUCKET_WIDTH) + 1
-	):
-		for index in buckets.get(bucket, PackedInt32Array()):
-			var node := enemies[index] as Node2D
-			if not is_instance_valid(node):
-				continue
-			# Cheap rejection first: most enemies in a bucket are nowhere near.
-			var feet := node.position
-			if feet.y < low.y or feet.x + COMBAT_BUCKET_MARGIN < low.x or feet.x - COMBAT_BUCKET_MARGIN > high.x:
-				continue
-			if not node.is_alive():
-				continue
-			var entry := Ballistics.segment_rect_entry(from, to, node.get_hit_rect())
-			if entry < best_entry:
-				best_entry = entry
-				best = node
-	return best
-
-## Called by troops whenever their position crosses into another bucket, so
-## the index stays exact even when troops move or teleport mid-frame.
-func on_troop_combat_bucket_changed(node: Node2D, bucket: int) -> void:
-	for team in _combat_node_bucket_by_team.keys():
-		var node_buckets: Dictionary = _combat_node_bucket_by_team[team]
-		if not node_buckets.has(node):
-			continue
-		var old_bucket: int = node_buckets[node]
-		if old_bucket == bucket:
-			continue
-		var index: int = _combat_order_by_team[team][node]
-		var buckets: Dictionary = _combat_buckets_by_team[team]
-		var old_indices: PackedInt32Array = buckets[old_bucket]
-		old_indices.remove_at(old_indices.bsearch(index))
-		buckets[old_bucket] = old_indices
-		var new_indices: PackedInt32Array = buckets.get(bucket, PackedInt32Array())
-		new_indices.insert(new_indices.bsearch(index), index)
-		buckets[bucket] = new_indices
-		node_buckets[node] = bucket
-
-func get_local_troops() -> Array:
-	var troops: Array = []
-	for child in _get_fog_vision_source_nodes():
-		if child == null or not is_instance_valid(child):
-			continue
-		if not child.has_method("get_unit_id") or not child.has_method("get_team"):
-			continue
-		if child.get_team() != GameState.local_team:
-			continue
-		if child.has_method("is_alive") and not child.is_alive():
-			continue
-		troops.append({
-			"unit_id": int(child.get_unit_id()),
-			"item_id": String(child.get("item_id")),
-			"current_health": int(child.get("current_health")),
-			"max_health": int(child.get("max_health")),
-			"current_status": int(child.get("current_status")),
-			"portrait_color": _get_troop_portrait_color(child),
-			"role_actions": child.get_role_actions() if child.has_method("get_role_actions") else [],
-			"node": child,
-		})
-	troops.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return int(a["unit_id"]) < int(b["unit_id"])
-	)
-	return troops
-
-func get_troop_selection_cohort_ids() -> Array[int]:
-	return _selection_cohort_ids.duplicate()
-
-func get_active_troop_selection_ids() -> Array[int]:
-	var result: Array[int] = []
-	for unit_id in _selection_cohort_ids:
-		if _active_selection_ids.has(unit_id):
-			result.append(unit_id)
-	return result
-
-func select_troops_by_ids(unit_ids: Array, additive: bool = false) -> void:
-	var local_lookup: Dictionary = {}
-	for entry in get_local_troops():
-		local_lookup[int(entry.get("unit_id", -1))] = true
-	if not additive:
-		_selection_cohort_ids.clear()
-	for raw_unit_id in unit_ids:
-		var unit_id := int(raw_unit_id)
-		if not local_lookup.has(unit_id):
-			continue
-		if additive and _selection_cohort_ids.has(unit_id):
-			_selection_cohort_ids.erase(unit_id)
-		else:
-			_selection_cohort_ids.append(unit_id)
-	_selection_cohort_ids.sort()
-	_active_selection_ids.clear()
-	for unit_id in _selection_cohort_ids:
-		_active_selection_ids[unit_id] = true
-	_selected_tactical_order = TacticalOrder.MOVE
-	_refresh_troop_selection_state()
-
-func clear_troop_selection() -> void:
-	_selection_cohort_ids.clear()
-	_active_selection_ids.clear()
-	_selected_tactical_order = TacticalOrder.MOVE
-	_refresh_troop_selection_state()
-
-func restore_full_troop_selection() -> void:
-	_active_selection_ids.clear()
-	for unit_id in _selection_cohort_ids:
-		_active_selection_ids[unit_id] = true
-	_refresh_troop_selection_state()
-
-func set_troop_selection_active(unit_ids: Array, active: bool) -> void:
-	for raw_unit_id in unit_ids:
-		var unit_id := int(raw_unit_id)
-		if not _selection_cohort_ids.has(unit_id):
-			continue
-		if active:
-			_active_selection_ids[unit_id] = true
-		else:
-			_active_selection_ids.erase(unit_id)
-	_refresh_troop_selection_state()
-
-func set_troop_type_active(item_id: String, active: bool) -> void:
-	var unit_ids: Array[int] = []
-	for unit_id in _selection_cohort_ids:
-		var troop := get_unit_by_id(unit_id)
-		if troop != null and String(troop.get("item_id")) == item_id:
-			unit_ids.append(unit_id)
-	set_troop_selection_active(unit_ids, active)
-
-func filter_troop_selection_to_type(item_id: String, additive: bool = false) -> void:
-	var matching_ids: Array[int] = []
-	for unit_id in _selection_cohort_ids:
-		var troop := get_unit_by_id(unit_id)
-		if troop != null and String(troop.get("item_id")) == item_id:
-			matching_ids.append(unit_id)
-	if not additive:
-		_active_selection_ids.clear()
-		for unit_id in matching_ids:
-			_active_selection_ids[unit_id] = true
-	else:
-		var remove_type := not matching_ids.is_empty()
-		for unit_id in matching_ids:
-			if not _active_selection_ids.has(unit_id):
-				remove_type = false
-				break
-		for unit_id in matching_ids:
-			if remove_type:
-				_active_selection_ids.erase(unit_id)
-			else:
-				_active_selection_ids[unit_id] = true
-	_refresh_troop_selection_state()
-
-func _refresh_troop_selection_state() -> void:
-	var cohort_lookup: Dictionary = {}
-	for unit_id in _selection_cohort_ids:
-		cohort_lookup[unit_id] = true
-	for entry in get_local_troops():
-		var unit_id := int(entry.get("unit_id", -1))
-		var troop: Variant = entry.get("node")
-		if troop != null and troop.has_method("set_selection_visual"):
-			troop.set_selection_visual(cohort_lookup.has(unit_id), _active_selection_ids.has(unit_id))
-	if troop_command_ui != null:
-		troop_command_ui.update_selection(
-			_get_selection_cohort_entries(),
-			_active_selection_ids,
-			_selected_tactical_order
-		)
-
-func _get_selection_cohort_entries() -> Array[Dictionary]:
-	var local_entries: Dictionary = {}
-	for entry in get_local_troops():
-		local_entries[int(entry.get("unit_id", -1))] = entry
-	var result: Array[Dictionary] = []
-	for unit_id in _selection_cohort_ids:
-		if local_entries.has(unit_id):
-			result.append(local_entries[unit_id])
-	return result
-
-func _prune_troop_selection() -> void:
-	if _selection_cohort_ids.is_empty():
-		return
-	var local_lookup: Dictionary = {}
-	for entry in get_local_troops():
-		local_lookup[int(entry.get("unit_id", -1))] = true
-	var changed := false
-	for unit_id in _selection_cohort_ids.duplicate():
-		if local_lookup.has(unit_id):
-			continue
-		_selection_cohort_ids.erase(unit_id)
-		_active_selection_ids.erase(unit_id)
-		changed = true
-	if changed:
-		_refresh_troop_selection_state()
-
-func _refresh_troop_command_ui(delta: float) -> void:
-	if troop_command_ui == null or _selection_cohort_ids.is_empty():
-		_troop_command_ui_refresh_remaining = 0.0
-		return
-	_troop_command_ui_refresh_remaining -= delta
-	if _troop_command_ui_refresh_remaining > 0.0:
-		return
-	_troop_command_ui_refresh_remaining = TROOP_COMMAND_UI_REFRESH_INTERVAL_SEC
-	troop_command_ui.update_selection(
-		_get_selection_cohort_entries(),
-		_active_selection_ids,
-		_selected_tactical_order
-	)
-
-func _get_troop_portrait_color(troop: Node) -> Color:
-	var portrait := troop.get_node_or_null("TopBody") as Polygon2D
-	if portrait == null:
-		portrait = troop.get_node_or_null("Body") as Polygon2D
-	return portrait.color if portrait != null else Color(0.65, 0.68, 0.72, 1.0)
+	enemies.forget()
+	team_vision.forget()
 
 func issue_troop_order_for_units(unit_ids: Array, order: int, target_world: Variant = null) -> bool:
 	var target_tile := Vector2i(-1, -1)
@@ -1188,141 +835,6 @@ func _troop_order_rejection(unit_ids: Array, order: int, target: Vector2i, reque
 		if start_tile == Vector2i(-1, -1):
 			return "troop has no footing"
 	return ""
-
-func _process_troop_fog_reveal(delta: float) -> void:
-	if not GameState.fog_of_war_enabled or not _is_multiplayer_server() or territory_manager == null:
-		return
-	_fog_reveal_scan_remaining -= delta
-	if _fog_reveal_scan_remaining > 0.0:
-		return
-	_fog_reveal_scan_remaining = FOG_REVEAL_SCAN_INTERVAL_SEC
-	for child in units_root.get_children():
-		if child == null or not is_instance_valid(child):
-			continue
-		if not child is Node2D:
-			continue
-		if not child.has_method("get_team"):
-			continue
-		if child.has_method("is_alive") and not child.is_alive():
-			continue
-		var team := int(child.get_team())
-		if team == GameState.Team.NONE:
-			continue
-		var source := _get_troop_vision_source(child)
-		if source.is_empty():
-			continue
-		territory_manager.reveal_fog_from_source_for_team(team, source)
-
-func _refresh_local_fog_vision(delta: float) -> void:
-	if territory_manager == null or units_root == null:
-		return
-	if not GameState.fog_of_war_enabled:
-		territory_manager.set_current_fog_vision_sources_for_team(GameState.local_team, [])
-		return
-	_fog_vision_refresh_remaining -= delta
-	if _fog_vision_refresh_remaining > 0.0:
-		return
-	_fog_vision_refresh_remaining = FOG_VISION_REFRESH_INTERVAL_SEC
-	var local_team := GameState.local_team
-	territory_manager.set_current_fog_vision_sources_for_team(local_team, _collect_vision_sources(local_team))
-
-func _collect_vision_sources(team: int) -> Array:
-	var sources: Array = []
-	if team == GameState.Team.NONE:
-		return sources
-	for child in _get_fog_vision_source_nodes():
-		if child == null or not is_instance_valid(child):
-			continue
-		if not child.has_method("get_team") or int(child.get_team()) != team:
-			continue
-		if child.has_method("is_alive") and not child.is_alive():
-			continue
-		var source := _get_troop_vision_source(child)
-		if not source.is_empty():
-			sources.append(source)
-	return sources
-
-## Whether `team`'s player can currently see `troop` through the fog. Works for
-## either team on the host, whichever side the host plays.
-func is_troop_visible_to_team(troop: Node2D, team: int) -> bool:
-	if not GameState.fog_of_war_enabled:
-		return true
-	var frame := Engine.get_physics_frames()
-	if _team_vision_frame != frame:
-		_team_vision_frame = frame
-		_team_vision_sources.clear()
-	if not _team_vision_sources.has(team):
-		_team_vision_sources[team] = territory_manager.normalize_fog_sources(_collect_vision_sources(team))
-	return _troop_fog_alpha(territory_manager.get_fog_visibility_from_sources(
-		_troop_fog_sample_position(troop), _team_vision_sources[team]
-	)) >= TROOP_SEEN_ALPHA
-
-func _troop_fog_sample_position(troop: Node2D) -> Vector2:
-	var raw_height: Variant = troop.get("unit_height")
-	var height := maxf(0.0, float(raw_height)) if raw_height != null else 0.0
-	return troop.position - Vector2(0.0, height * 0.5)
-
-## Opacity for something of `team` drawn at `world_pos` on this peer's screen.
-func get_fog_alpha_at(world_pos: Vector2, team: int) -> float:
-	var local_team := GameState.local_team
-	if not GameState.fog_of_war_enabled or local_team == GameState.Team.NONE or team == local_team:
-		return 1.0
-	return _troop_fog_alpha(territory_manager.get_current_fog_visibility_at_world_position(world_pos, local_team))
-
-## Opacity an enemy troop fades toward at a given fog visibility.
-func _troop_fog_alpha(visibility: float) -> float:
-	return smoothstep(0.15, 0.6, visibility)
-
-func _get_fog_vision_source_nodes() -> Array[Node]:
-	var source_nodes: Array[Node] = []
-	var seen: Dictionary = {}
-	for raw_node in get_tree().get_nodes_in_group(VisionComponent.VISION_SOURCE_GROUP):
-		var source_node := raw_node as Node
-		if source_node != null and is_ancestor_of(source_node):
-			source_nodes.append(source_node)
-			seen[source_node] = true
-	for child in units_root.get_children():
-		if child is Node and not seen.has(child):
-			source_nodes.append(child)
-	return source_nodes
-
-func _get_troop_vision_source(troop: Node) -> Dictionary:
-	if troop == null:
-		return {}
-	var vision_component := troop.get_node_or_null("VisionComponent") as VisionComponent
-	if vision_component != null:
-		return vision_component.get_vision_source()
-	if troop.has_method("get_vision_source"):
-		var source: Variant = troop.get_vision_source()
-		return source if source is Dictionary else {}
-	return {}
-
-func _refresh_troop_fog_visibility(delta: float) -> void:
-	if territory_manager == null or units_root == null:
-		return
-	var local_team := GameState.local_team
-	for child in units_root.get_children():
-		if child == null or not is_instance_valid(child):
-			continue
-		if not child is Node2D:
-			continue
-		if not child.has_method("get_team"):
-			continue
-		var troop_team := int(child.get_team())
-		var target_alpha := 1.0
-		if GameState.fog_of_war_enabled and local_team != GameState.Team.NONE and troop_team != local_team:
-			target_alpha = _troop_fog_alpha(territory_manager.get_current_fog_visibility_at_world_position(
-				_troop_fog_sample_position(child as Node2D),
-				local_team
-			))
-		if target_alpha > 0.0:
-			child.visible = true
-		var fade_step := delta / TROOP_VISIBILITY_FADE_DURATION_SEC
-		var child_modulate: Color = child.modulate
-		child_modulate.a = move_toward(child_modulate.a, target_alpha, fade_step)
-		child.modulate = child_modulate
-		if child_modulate.a <= 0.001 and target_alpha <= 0.0:
-			child.visible = false
 
 ## Free spawns exist only for explicit test sessions. Ordinary matches must
 ## recruit through the shop, so the host rejects this request otherwise.
@@ -1736,129 +1248,26 @@ func _on_non_mining_button_pressed() -> void:
 func world_to_screen_position(world_pos: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform() * world_pos
 
-func _handle_troop_selection_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			if _is_pointer_over_blocking_ui():
-				return
-			_troop_selection_drag_active = true
-			_troop_selection_drag_start = event.position
-			_troop_selection_drag_current = event.position
-		else:
-			if not _troop_selection_drag_active:
-				return
-			_troop_selection_drag_active = false
-			_troop_selection_drag_current = event.position
-			if troop_command_ui != null:
-				troop_command_ui.hide_selection_rect()
-			_finalize_troop_world_selection(event.shift_pressed)
-		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
-		if event.pressed:
-			if _is_pointer_over_blocking_ui() or _selection_cohort_ids.is_empty():
-				return
-			_troop_command_right_pressed = true
-			_troop_command_right_start = event.position
-			_troop_command_right_dragged = false
-		else:
-			if not _troop_command_right_pressed:
-				return
-			_troop_command_right_pressed = false
-			if _troop_command_right_dragged or _is_pointer_over_blocking_ui():
-				return
-			if _selected_tactical_order == TacticalOrder.MOVE:
-				_issue_active_move_to_screen_position(event.position)
-		return
-	if not event is InputEventMouseMotion:
-		return
-	if _troop_selection_drag_active:
-		_troop_selection_drag_current = event.position
-		var rect := _normalized_screen_rect(_troop_selection_drag_start, _troop_selection_drag_current)
-		if rect.size.length() >= TROOP_SELECTION_DRAG_THRESHOLD and troop_command_ui != null:
-			troop_command_ui.show_selection_rect(rect)
-	if _troop_command_right_pressed \
-		and event.position.distance_to(_troop_command_right_start) >= TROOP_SELECTION_DRAG_THRESHOLD:
-		_troop_command_right_dragged = true
-
-func _finalize_troop_world_selection(additive: bool) -> void:
-	var selection_rect := _normalized_screen_rect(
-		_troop_selection_drag_start,
-		_troop_selection_drag_current
-	)
-	var is_drag := selection_rect.size.length() >= TROOP_SELECTION_DRAG_THRESHOLD
-	var captured_ids := _get_troops_in_screen_rect(selection_rect, not is_drag)
-	if captured_ids.is_empty() and not additive:
-		clear_troop_selection()
-		return
-	select_troops_by_ids(captured_ids, additive)
-
-func _get_troops_in_screen_rect(selection_rect: Rect2, single_pick: bool) -> Array[int]:
-	var matches: Array[Dictionary] = []
-	var pick_point := selection_rect.position + selection_rect.size * 0.5
-	for entry in get_local_troops():
-		var troop: Node2D = entry.get("node") as Node2D
-		if troop == null or not troop.visible or not troop.has_method("get_selection_world_rect"):
-			continue
-		var world_rect: Rect2 = troop.get_selection_world_rect()
-		var screen_start := world_to_screen_position(world_rect.position)
-		var screen_end := world_to_screen_position(world_rect.end)
-		var troop_screen_rect := _normalized_screen_rect(screen_start, screen_end)
-		if single_pick:
-			if not troop_screen_rect.has_point(pick_point):
-				continue
-		else:
-			if not selection_rect.intersects(troop_screen_rect, true):
-				continue
-		matches.append({
-			"unit_id": int(entry.get("unit_id", -1)),
-			"distance": pick_point.distance_squared_to(world_to_screen_position(troop.global_position + troop.get_drawn_crowd_offset())),
-		})
-	if single_pick and matches.size() > 1:
-		matches.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			if not is_equal_approx(float(a["distance"]), float(b["distance"])):
-				return float(a["distance"]) < float(b["distance"])
-			return int(a["unit_id"]) < int(b["unit_id"])
-		)
-		matches.resize(1)
-	var result: Array[int] = []
-	for match_entry in matches:
-		result.append(int(match_entry["unit_id"]))
-	return result
-
-func _normalized_screen_rect(start: Vector2, finish: Vector2) -> Rect2:
-	var min_point := Vector2(minf(start.x, finish.x), minf(start.y, finish.y))
-	var max_point := Vector2(maxf(start.x, finish.x), maxf(start.y, finish.y))
-	var size := max_point - min_point
-	if size.x < 1.0:
-		min_point.x -= 1.0
-		size.x = 2.0
-	if size.y < 1.0:
-		min_point.y -= 1.0
-		size.y = 2.0
-	return Rect2(min_point, size)
-
 func _on_tactical_order_requested(order: int) -> void:
-	if get_active_troop_selection_ids().is_empty():
+	var active_ids := troop_selection.get_active_ids()
+	if active_ids.is_empty():
 		return
 	if mining_selection.is_active():
 		cancel_mining_selection()
-	_selected_tactical_order = order
 	if order != TacticalOrder.MOVE:
-		issue_troop_order_for_units(get_active_troop_selection_ids(), order)
-	_refresh_troop_selection_state()
+		issue_troop_order_for_units(active_ids, order)
+	troop_selection.set_order(order)
 
-func _issue_active_move_to_screen_position(screen_position: Vector2) -> bool:
-	var active_ids := get_active_troop_selection_ids()
-	if active_ids.is_empty():
-		return false
-	var target_world := _screen_to_world_position(screen_position)
-	return issue_troop_order_for_units(active_ids, TacticalOrder.MOVE, target_world)
+func _on_move_requested(screen_position: Vector2) -> void:
+	issue_troop_order_for_units(
+		troop_selection.get_active_ids(), TacticalOrder.MOVE, _screen_to_world_position(screen_position)
+	)
 
 func _on_role_action_requested(action_id: String, unit_ids: Array) -> void:
 	var eligible_unit_ids: Array[int] = []
 	for raw_unit_id in unit_ids:
 		var unit_id := int(raw_unit_id)
-		if not _active_selection_ids.has(unit_id):
+		if not troop_selection.is_active(unit_id):
 			continue
 		var troop := get_unit_by_id(unit_id)
 		if troop != null and _troop_supports_role_action(troop, action_id):

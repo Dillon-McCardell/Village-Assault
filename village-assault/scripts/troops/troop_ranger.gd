@@ -82,7 +82,7 @@ func _get_enemy_target() -> Node2D:
 	if current_order == TacticalOrder.RETREAT or not _has_firm_footing():
 		return null
 	var checked: Dictionary = {}
-	for enemy: Node2D in scene.get_enemies_in_range(team, position, _engage_range()):
+	for enemy: Node2D in scene.enemies.find_all_in_range(team, position, _engage_range()):
 		# Stacked enemies of one size share a result. This bounds the work by
 		# nearby tiles rather than by army size.
 		var spot := _territory_manager.world_to_tile(enemy.position)
@@ -125,7 +125,7 @@ func _aim_points(target: Node2D) -> PackedVector2Array:
 ## `target_velocity`. Zero when fog hides the target from this Ranger's player,
 ## or terrain blocks the view or every arc.
 func _find_shot(target: Node2D, target_velocity: Vector2 = Vector2.ZERO) -> Vector2:
-	if not target is Structure and not get_tree().current_scene.is_troop_visible_to_team(target, team):
+	if not target is Structure and not get_tree().current_scene.team_vision.can_see(team, target):
 		return Vector2.ZERO
 	var muzzle := _muzzle()
 	for aim in _aim_points(target):

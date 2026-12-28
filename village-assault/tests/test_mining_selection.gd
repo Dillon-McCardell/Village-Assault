@@ -46,7 +46,7 @@ func _role_button(game: Node) -> Button:
 	return game.troop_command_ui.get_role_button() as Button
 
 func _open_role_menu(game: Node, unit_ids: Array = [1]) -> void:
-	game.select_troops_by_ids(unit_ids)
+	game.troop_selection.select(unit_ids)
 	_role_button(game).emit_signal("pressed")
 
 func _role_menu(game: Node) -> PanelContainer:
@@ -634,8 +634,8 @@ func test_miner_digging_only_explores_fog_from_the_troop_vision_scan() -> void:
 	assert_bool(game.territory_manager.is_fog_revealed_to_team(tile, GameState.Team.LEFT)).is_false()
 	miner.position = game.territory_manager.tile_to_world_center(tile) \
 		+ Vector2(0.0, float(miner.unit_height) * 0.5)
-	game._fog_reveal_scan_remaining = 0.0
-	game._process_troop_fog_reveal(0.2)
+	game.team_vision._explore_wait = 0.0
+	game.team_vision.explore(0.2)
 
 	assert_bool(game.territory_manager.is_fog_revealed_to_team(tile, GameState.Team.LEFT)).is_true()
 	assert_bool(game.territory_manager.is_fog_revealed_to_team(tile, GameState.Team.RIGHT)).is_false()
@@ -696,11 +696,11 @@ func test_enemy_troop_requires_current_vision_even_in_explored_tunnel() -> void:
 	enemy.position = game.territory_manager.tile_to_world_center(enemy_tile)
 	game._on_local_state_updated(GameState.Team.LEFT, 100)
 
-	game._refresh_troop_fog_visibility(0.2)
+	game.team_vision.fade_enemies(0.2)
 	assert_bool(enemy.visible).is_false()
 
 	game.territory_manager.reveal_fog_circle_for_team(GameState.Team.LEFT, enemy_tile)
-	game._refresh_troop_fog_visibility(0.2)
+	game.team_vision.fade_enemies(0.2)
 	assert_bool(enemy.visible).is_false()
 
 	game.spawn_test_unit(
@@ -711,9 +711,9 @@ func test_enemy_troop_requires_current_vision_even_in_explored_tunnel() -> void:
 	)
 	var ally: Node2D = game.get_unit_by_id(44)
 	ally.position = game.territory_manager.tile_to_world_center(enemy_tile)
-	game._fog_vision_refresh_remaining = 0.0
-	game._refresh_local_fog_vision(0.05)
-	game._refresh_troop_fog_visibility(0.2)
+	game.team_vision._look_wait = 0.0
+	game.team_vision.look(0.05)
+	game.team_vision.fade_enemies(0.2)
 	assert_bool(enemy.visible).is_true()
 	assert_float(enemy.modulate.a).is_equal_approx(1.0, 0.001)
 

@@ -173,7 +173,7 @@ func _place(crowd: Array[Node2D], low: float, high: float) -> void:
 func _get_front(crowd: Array[Node2D]) -> int:
 	var middle := (crowd[0].position + crowd[-1].position) * 0.5
 	var reach := brace_range + (crowd[-1].position.x - crowd[0].position.x) * 0.5
-	var enemy: Node2D = _game.find_enemy_in_range(crowd[0].team, middle, reach)
+	var enemy: Node2D = _game.enemies.find_in_range(crowd[0].team, middle, reach)
 	if enemy != null and absf(enemy.position.x - middle.x) > LEDGE_MARGIN:
 		return 1 if enemy.position.x > middle.x else -1
 	for troop in crowd:

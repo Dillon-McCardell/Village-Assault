@@ -870,8 +870,9 @@ func _drive_hall_assault(game: Node) -> void:
 	if _role == ROLE_HOST and left.current_health == left.max_health:
 		return
 	var ids: Array = []
-	for troop in game.get_local_troops():
-		ids.append(troop.unit_id)
+	for troop in game.units_root.get_children():
+		if troop.team == GameState.local_team and troop.is_alive():
+			ids.append(troop.unit_id)
 	if not _custom_automation_command_sent:
 		_custom_automation_command_sent = true
 		game.issue_troop_order_for_units(ids, game.TacticalOrder.ADVANCE)
@@ -905,8 +906,8 @@ func _issue_grouped_mining_command(
 	unit_ids: Array[int],
 	tiles: Array[Vector2i]
 ) -> bool:
-	game.call("select_troops_by_ids", unit_ids)
-	if game.call("get_active_troop_selection_ids") != unit_ids:
+	game.troop_selection.select(unit_ids)
+	if game.troop_selection.get_active_ids() != unit_ids:
 		return false
 	game.call("_on_role_action_requested", "miner_dig", unit_ids)
 	for tile in tiles:
