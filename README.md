@@ -4,10 +4,11 @@ Village Assault is a two-player strategy game seen from the side, built with God
 Recruit an army, tunnel under the battlefield for gold, and tear down the enemy's
 Village Hall before they tear down yours.
 
-![Grunts fighting under a hill while arrows fly, with the troop shop open](./docs/images/battle-and-shop.png)
+![Brutes and Grunts fighting under a hill while arrows fly, with the troop shop open](./docs/images/battle-and-shop.png)
 
 It's an early alpha. A full match works from the lobby to the rematch, and the art is
-still going in: the Grunt is finished, and the other troops are plain blocks for now.
+still going in: the Grunt and the Brute are finished, and the other troops are plain
+blocks for now.
 
 ## Gameplay Highlights
 
@@ -15,6 +16,7 @@ still going in: the Grunt is finished, and the other troops are plain blocks for
 - A new battlefield every time you host, with hills, overhangs, caves and hidden gold.
 - Five troops: Grunt, Ranger, Brute, Scout and Miner.
 - Four orders for any group of troops: Move, Advance, Defend and Retreat.
+- Brutes swing a mace that knocks enemies flat, up to three at a time.
 - Rangers shoot arrows that arc over hills, but only at enemies your team can see.
 - Miners dig tunnels, haul gold home and build ladders wherever they need one.
 - Fog of war hides whatever your troops can't see, above and below ground.
@@ -69,10 +71,16 @@ frame rate, connection status and a log.
 | Grunt | $10 | 10 | 1 | 0 | Being cheap and brave |
 | Scout | $12 | 25 | 2 | 0 | Seeing farther than anyone else |
 | Ranger | $15 | 40 | 3 | 5 | Shooting from 10 blocks away |
-| Brute | $25 | 150 | 6 | 20 | Slow, heavy blows that knock down up to three enemies at once. He's two blocks wide and tall, so he needs bigger tunnels |
+| Brute | $25 | 150 | 6 | 20 | Knocking down groups. He's two blocks wide and tall, so he needs bigger tunnels |
 | Miner | $70 | 5 | 1 | 0 | Digging and hauling gold. Up to 6 per team |
 
 Defense is subtracted from each hit, but every hit does at least 1 damage.
+
+![A Brute winds up and knocks a Grunt off his feet](./docs/images/brute-blow.gif)
+
+A Brute takes almost a second to wind up, so his blow is slow but hard to stand up to.
+Anyone it knocks down lies dazed for a moment before getting up. On a ladder it only
+hurts, so nobody is thrown past him.
 
 Troops you buy appear in a puff of smoke behind your Village Hall.
 
@@ -99,7 +107,8 @@ on **Auto-harvest first ore found** to have a digging Miner switch to the first 
 uncovers.
 
 Miners build ladders when they can't walk out of a hole. Any troop that fits can
-climb them, and so can your enemies. A ladder that no longer leads anywhere falls apart.
+climb them, and so can your enemies. A Brute needs a shaft two blocks wide. A ladder
+that no longer leads anywhere falls apart.
 
 ![Two Grunts meet on a ladder and stab at each other until one falls](./docs/images/ladder-duel.gif)
 
@@ -165,7 +174,7 @@ village-assault/          The Godot project
     game_state.gd         Teams, money, match phase and reconnect state
     test_unit.gd          What every troop shares: orders, movement and combat
     network/              Hosting, joining and reconnecting
-    troops/               Each troop type, vision and sprites
+    troops/               The troop list, each troop type, vision and sprites
     combat/               Arrows and fallen troops
     structures/           Village Halls
     world/                Terrain, ore, fog, pathfinding and ladders
@@ -183,7 +192,7 @@ tools/
   run_test_session.py     Plays a scripted scenario with one or two players
   build_troop_art.sh      Exports the troop art from Aseprite
   build_release.py        Builds the installers
-art/                      Concept art
+art/                      The styles each troop was chosen from
 docs/architecture.md      Which script owns which rule, and its tests
 ```
 
@@ -211,8 +220,8 @@ GODOT_BIN=/path/to/Godot ./tools/run_all_tests.sh
 ```
 
 It runs the GdUnit4 suite, then reconnect checks and scripted two-player matches that
-cover mining, Hall attacks, arrows, Grunt animation, ladders, rematches and a battle
-with 200 troops. Commits run it too once Git hooks are on:
+cover mining, Hall attacks, arrows, Grunt and Brute animation, ladders, rematches and a
+battle with 200 troops. Commits run it too once Git hooks are on:
 
 ```sh
 git config core.hooksPath .githooks
@@ -238,7 +247,7 @@ main menu.
 - Joining needs the host's IP address. Finding games by name and playing over the
   internet are planned in [#57](https://github.com/Dillon-McCardell/Village-Assault/issues/57).
 - Defenses and turrets are in the shop but can't be bought yet.
-- Only the Grunt has finished art, and there's no sound.
+- Only the Grunt and the Brute have finished art, and there's no sound.
 
 The [roadmap](https://github.com/Dillon-McCardell/Village-Assault/issues/41) shows what's
 next.

@@ -1,4 +1,4 @@
-# Codex Notes
+# Working on Village Assault
 
 ## Project Orientation
 
@@ -110,6 +110,12 @@
 - Hall deaths resolve at the start of the next game physics tick, so both Halls
   falling in one tick is a draw. Rematches reload the host scene first, which then
   tells clients to reload; never have clients report readiness to the old scene.
+- The host admits one other player. The client makes a random token, and only that token
+  gets a disconnected player's team and money back. A lobby seat is held for 60 seconds,
+  and a match seat until the host leaves. A returning client gets the full world
+  snapshot before the match resumes.
+- The host checks who may unpause: never the other player, and never while someone is
+  disconnected.
 - Free test spawns require `TestHarness.is_active()` or `game.test_spawns_enabled`.
 - Code that can run in offline tests must check
   `multiplayer.multiplayer_peer != null` before calling `multiplayer.is_server()`,
@@ -135,10 +141,10 @@
   `get_viewport().get_visible_rect()` are in base viewport units (the 1152-wide base),
   so convert with the canvas transform as `game._screen_to_world_position()` does.
   Never use OS window pixels for game coordinates.
-- Camera zoom follows Godot 4 (above 1 magnifies). `CameraController` clamps the
-  view center to the map plus `bounds_margin`, never the view edges, so every tile
-  can be centered at any zoom. Wheel zoom keeps the world point under the cursor.
-  Pans divide screen deltas by zoom so they track the pointer 1:1.
+- Camera zoom follows Godot 4 (above 1 magnifies). `camera_controller.gd` clamps the
+  view center to the map plus `bounds_margin`, never the view edges, so every tile can
+  be centered at any zoom. Wheel zoom keeps the world point under the cursor. Pans
+  divide screen deltas by zoom so they track the pointer 1:1.
 - `UserSettings` owns full screen (F11 or Settings). `can_change_window_mode()`
   blocks window changes in headless, harness and GdUnit runs.
 

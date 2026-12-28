@@ -40,22 +40,22 @@ The grouped mining flow issues the role action from the configured peer, waits f
 peers to observe the partitioned jobs, releases the frozen workers, and verifies matching
 terrain, task, order, status, and defense-anchor state after completion.
 
-To see both Halls take damage, run the two-player assault scenario.
+To see both Halls take damage, run the two-player assault scenario:
 
 ```sh
 ./tools/run_test_session.py village-assault/test_sessions/hall_assault.json --players 2 --run-automation
-```
-
-To verify match results, reconnect restoration and a rematch on both peers, run:
-
-```sh
-./tools/run_test_session.py village-assault/test_sessions/match_lifecycle.json --players 2 --run-automation
 ```
 
 The client sends a Grunt to attack the left Hall, then the host sends a Brute
 to attack the right Hall. Each orders Defend after the first hit. Both peers
 must observe 999 HP on the left and 982 on the right. Visible runs save both
 screens to the printed artifact directory. Add `--headless` to skip rendering.
+
+To verify match results, reconnect restoration and a rematch on both peers, run:
+
+```sh
+./tools/run_test_session.py village-assault/test_sessions/match_lifecycle.json --players 2 --run-automation
+```
 
 ## Scenario Schema
 
@@ -139,10 +139,10 @@ the right team is `_left`. `grunt_duel.json` and `grunt_ladder.json` use this. W
 `--screenshot` it captures the first moment of each.
 
 It can also simulate what fighting alone won't cause. `heavy_blows` knocks troops down
-(unit id to direction, 1 or -1), `buy` summons a Grunt (or
-`buy_item`) for each team named, and `dig` removes ground tiles 2.5 s in. Both peers must draw the same number of arrivals in the
-same places. With `reconnect` the client then drops out and returns, and nobody may
-arrive again. `winner` ends the match, after which each peer must show
+(unit id to direction, 1 or -1), `buy` summons a Grunt (or `buy_item`) for each team
+named, and `dig` removes ground tiles 2.5 s in. Both peers must draw the same number of
+arrivals in the same places. With `reconnect` the client then drops out and returns, and
+nobody may arrive again. `winner` ends the match, after which each peer must show
 `finale_animations`. `grunt_reactions.json` uses all of these, and `brute_reactions.json`
 does the same for the Brute, whose blows need no simulating.
 
