@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://scripts/game.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/world/territory_manager.gd" id="2"]
@@ -12,6 +12,7 @@
 [ext_resource type="Script" path="res://scripts/combat/arrow_volley.gd" id="10"]
 [ext_resource type="Script" path="res://scripts/combat/troop_remains.gd" id="11"]
 [ext_resource type="Resource" path="res://assets/troops/grunt_lvl1.tres" id="12"]
+[ext_resource type="Resource" path="res://assets/troops/brute_lvl1.tres" id="brute"]
 [ext_resource type="Script" path="res://scripts/world/ladder_debris.gd" id="13"]
 [ext_resource type="Script" path="res://scripts/combat/troop_crowd.gd" id="14"]
 [ext_resource type="Script" path="res://scripts/combat/summon_smoke.gd" id="15"]
@@ -63,7 +64,7 @@ script = ExtResource("14")
 [node name="Remains" type="Node2D" parent="."]
 z_index = 29
 script = ExtResource("11")
-sheets = [ExtResource("12")]
+sheets = [ExtResource("12"), ExtResource("brute")]
 
 [node name="Smoke" type="Node2D" parent="."]
 z_index = 61

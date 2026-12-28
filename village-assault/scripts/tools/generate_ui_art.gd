@@ -48,6 +48,10 @@ const PALETTE := {
 	"7": Color8(247, 207, 163),
 	"8": Color8(196, 104, 47),
 	"9": Color8(239, 143, 124),
+	# The Brute's beard, from tools/art/draw_brute.lua.
+	"h": Color8(139, 129, 120),
+	"j": Color8(94, 86, 80),
+	"J": Color8(61, 56, 55),
 }
 
 const TEXT := Color8(246, 231, 193)
@@ -175,19 +179,20 @@ const ICONS := {
 		"......n.....",
 		"............",
 	],
+	# The level 1 Brute's helm and beard, from brute_lvl1.aseprite.
 	"brute": [
-		"........nnn.",
-		".......nbbbn",
-		"......nbbbbn",
-		"......nbbBbn",
-		".....nbbbbn.",
-		"....nnbbnn..",
-		"...nbn......",
-		"..nbn.......",
-		".nbn........",
-		"nbn.........",
-		"nn..........",
-		"............",
+		"....1133....",
+		"..11113333..",
+		".1121133334.",
+		".12111338344",
+		"311111338334",
+		"843434334844",
+		".oooooo3ooo.",
+		".oooooo4ooo.",
+		".hhjJjjJjjJ.",
+		".hjJjjJjjJj.",
+		"..jjjJjjJj..",
+		"....jJjjJ...",
 	],
 	"scout": [
 		"..........ww",

@@ -55,12 +55,28 @@ const ARRIVAL_OVER_SEC: float = 2.0
 ## these to the length of the troop's `climb` and `roll` animations.
 @export_range(0.0, 5.0, 0.01) var climb_sec: float = 0.0
 @export_range(0.0, 5.0, 0.01) var drop_sec: float = 0.0
+## The same for stepping two tiles at once, which only troops two tiles tall can do.
+@export_range(0.0, 5.0, 0.01) var climb_two_sec: float = 0.0
+@export_range(0.0, 5.0, 0.01) var drop_two_sec: float = 0.0
 @export var unit_height: float = 16.0
 @export var attack_range: float = 12.0
 @export var attack_interval: float = 1.0
 ## The first attack of each fight waits a random moment up to this long, so a
 ## group doesn't strike in unison.
 @export_range(0.0, 5.0, 0.05) var first_swing_delay: float = 0.5
+## Above zero, attacks are heavy blows: this long after a swing starts it hits every
+## enemy in reach in front, wherever they are by then, and knocks them down.
+@export_range(0.0, 5.0, 0.01) var blow_windup: float = 0.0
+## The most enemies one blow can hit, nearest first. Zero is no limit.
+@export_range(0, 100) var max_blow_victims: int = 0
+## After it lands, the troop stands still for this long.
+@export_range(0.0, 5.0, 0.01) var blow_recovery: float = 0.0
+## The same after hitting someone above or below on a ladder.
+@export_range(0.0, 5.0, 0.01) var ladder_blow_recovery: float = 0.0
+## Heavy blows still hurt a troop that can't be knocked down.
+@export var can_be_knocked_down: bool = true
+## Damage to a Hall is multiplied by this, to make up for slow attacks.
+@export_range(0.0, 10.0, 0.1) var hall_damage_scale: float = 1.0
 @export var item_id: String = ""
 @export var unit_id: int = -1
 var _team: int = GameState.Team.NONE
@@ -100,7 +116,7 @@ var _current_health: int = 1
 @export var defense_anchor_tile: Vector2i = TROOP_INVALID_TILE
 @export var order_revision: int = 0
 @export var current_status: int = TroopStatus.DEFENDING
-## Presentation state for TroopSprite. Hits landed so far, and the side the troop
+## Presentation state for TroopSprite. Attacks made so far, and the side the troop
 ## faces: -1 left, 1 right, or 0 until it first acts (then its team's front).
 @export var attack_count: int = 0
 @export var facing: int = 0
@@ -131,6 +147,10 @@ var _target: Node2D
 var _attack_cooldown: float = 0.0
 ## Seconds since it last had a target.
 var _since_fight: float = INF
+## Seconds since a heavy blow started, or -1. `_blow_side` is 1 or -1 when it is aimed at
+## someone below or above, as on a ladder, rather than ahead.
+var _blow_time: float = -1.0
+var _blow_side: int = 0
 var _territory_manager: TerritoryManager
 var _world_rect: Rect2
 @onready var _health_bar_root: Node2D = $HealthBar
@@ -140,6 +160,9 @@ var _world_rect: Rect2
 var _visual_max_health: int = -1
 var _visual_current_health: int = -1
 var _body_width: float = 16.0
+## How much further away a troop can be hit because it is wide. Ranges are measured
+## from its middle.
+var body_reach: float = 0.0
 var _visual_offset: Vector2 = Vector2.ZERO
 ## Height of the health bar relative to the feet.
 var _health_bar_y: float = -20.0
@@ -306,7 +329,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_attack_cooldown = maxf(_attack_cooldown - delta, 0.0)
 	_since_fight += delta
-	if _process_knockdown(delta):
+	if _process_knockdown(delta) or _process_heavy_blow(delta):
 		return
 	_target = _acquire_target(delta)
 	if _target != null:
@@ -392,7 +415,7 @@ func _get_enemy_target() -> Node2D:
 				continue
 			if current_order == TacticalOrder.DEFEND and not _is_within_defense_pursuit_radius(node.position):
 				continue
-			if position.distance_to(node.position) <= attack_range:
+			if position.distance_to(node.position) <= attack_range + node.body_reach:
 				return node as Node2D
 	if current_order == TacticalOrder.ADVANCE and item_id != "troop_miner" \
 			and _territory_manager != null and scene != null and scene.has_method("get_opposing_hall"):
@@ -420,6 +443,9 @@ func _attack_target() -> void:
 		return
 	if _attack_cooldown > 0.0:
 		return
+	if blow_windup > 0.0:
+		_start_heavy_blow()
+		return
 	if _target is Structure:
 		_target.take_damage_from(team, damage)
 	elif _target.has_method("take_damage"):
@@ -428,6 +454,76 @@ func _attack_target() -> void:
 		return
 	_attack_cooldown = attack_interval
 	attack_count += 1
+
+## Counts as an attack right away, so both players see the windup.
+func _start_heavy_blow() -> void:
+	var toward := Vector2.ZERO if _target is Structure else _target.position - position
+	_blow_side = int(signf(toward.y)) if absf(toward.y) > absf(toward.x) else 0
+	_blow_time = 0.0
+	_attack_cooldown = attack_interval
+	attack_count += 1
+
+## Runs instead of everything else from the start of a swing until he has recovered.
+func _process_heavy_blow(delta: float) -> bool:
+	if _blow_time < 0.0:
+		return false
+	var landed := _blow_time >= blow_windup
+	_blow_time += delta
+	_since_fight = 0.0
+	if not landed and _blow_time >= blow_windup:
+		_land_heavy_blow()
+	if _blow_time >= blow_windup + (blow_recovery if _blow_side == 0 else ladder_blow_recovery):
+		_blow_time = -1.0
+	return true
+
+func _land_heavy_blow() -> void:
+	var victims := 0
+	for enemy in _get_enemies_in_reach():
+		if not _is_in_way_of_blow(enemy):
+			continue
+		victims += 1
+		enemy.take_heavy_blow(damage, _get_blow_direction(enemy))
+		if victims == max_blow_victims:
+			break
+	if victims > 0:
+		return
+	var target := _get_enemy_target()
+	if target is Structure:
+		target.take_damage_from(team, roundi(damage * hall_damage_scale))
+
+func _get_blow_direction(enemy: Node2D) -> float:
+	var away := float(get_facing())
+	if _blow_side != 0 and enemy.position.x != position.x:
+		away = signf(enemy.position.x - position.x)
+	return away
+
+func _get_enemies_in_reach() -> Array[Node2D]:
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("get_enemies_in_range"):
+		return scene.get_enemies_in_range(team, position, attack_range)
+	var target := _get_enemy_target()
+	var enemies: Array[Node2D] = []
+	if target != null and not target is Structure:
+		enemies.append(target)
+	return enemies
+
+func _is_in_way_of_blow(enemy: Node2D) -> bool:
+	var toward := enemy.position - position
+	if _blow_side != 0:
+		if toward.y * _blow_side <= 0.0:
+			return false
+	elif toward.x * get_facing() < 0.0:
+		return false
+	if _territory_manager == null:
+		return true
+	# From his middle or the side of him nearest the enemy. The corner of a ledge he
+	# stands on, or climbs beside, only blocks one of them.
+	var side := _body_width * 0.5 - 1.0
+	for from_x: float in [0.0, clampf(toward.x, -side, side)]:
+		var from := position + Vector2(from_x, -unit_height * 0.5)
+		if _territory_manager.find_ground_on_segment(from, enemy.get_hit_rect().get_center()) == INF:
+			return true
+	return false
 
 func _check_despawn() -> void:
 	if _territory_manager == null:
@@ -474,6 +570,8 @@ func issue_tactical_order(order: int, target_tile: Vector2i = TROOP_INVALID_TILE
 	command_target_tile = target_tile
 	order_revision += 1
 	_arrival_spot = Vector2.INF
+	if order == TacticalOrder.RETREAT and _blow_time < blow_windup:
+		_blow_time = -1.0
 	_troop_movement_target_tile = TROOP_INVALID_TILE
 	_clear_troop_path()
 	_on_tactical_order_replaced()
@@ -570,18 +668,20 @@ func take_damage(amount: int, push: float = 0.0) -> void:
 
 ## A blow heavy enough to knock the troop off its feet, away from the attacker:
 ## `direction` is positive to the right. Several troops can be hit at once. Host-only.
-## Nothing in a normal match does this yet; it is for the Brute's attack.
+## Someone on a ladder is hurt but keeps hold of it, or the blow would throw him past
+## whoever is blocking his way down.
 func take_heavy_blow(amount: int, direction: float) -> void:
 	if not _has_combat_authority() or not is_alive():
 		return
 	take_damage(amount, signf(direction) * knockback)
-	if not is_alive() or knock_phase != KnockPhase.NONE or _knock_recovery > 0.0 \
-			or is_zero_approx(direction) or _territory_manager == null:
+	if not is_alive() or not can_be_knocked_down or knock_phase != KnockPhase.NONE or _knock_recovery > 0.0 \
+			or is_zero_approx(direction) or _territory_manager == null or _is_on_ladder():
 		return
 	var side := 1 if direction > 0.0 else -1
 	facing = -side
 	_arrival_spot = Vector2.INF
 	_target = null
+	_blow_time = -1.0
 	_troop_movement_target_tile = TROOP_INVALID_TILE
 	_troop_fall_velocity = 0.0
 	_clear_troop_path()
@@ -591,6 +691,19 @@ func take_heavy_blow(amount: int, direction: float) -> void:
 	_knock_remaining = KNOCK_FLIGHT_SEC
 	_knock_from = position
 	_knock_to = _find_knockback_spot(side)
+
+## Holding on to a ladder or standing on top of one, rather than on the ground.
+func _is_on_ladder() -> bool:
+	var tile_size := _territory_manager.tile_size
+	var feet := _territory_manager.world_to_tile(position - Vector2((_troop_occupancy_width_tiles - 1) * tile_size * 0.5, 0.01))
+	var below := floori((position.y + 0.01) / tile_size)
+	var found := false
+	for column in range(feet.x, feet.x + _troop_occupancy_width_tiles):
+		if below > feet.y and _territory_manager.has_ground_at_tile(Vector2i(column, below)):
+			return false
+		found = found or _territory_manager.has_ladder(Vector2i(column, feet.y)) \
+			or _territory_manager.has_ladder(Vector2i(column, feet.y + 1))
+	return found
 
 ## Drops whatever else a kind of troop was busy with. It plans again once it is up.
 func _on_knocked_down() -> void:
@@ -709,6 +822,7 @@ func set_body_polygon(points: PackedVector2Array) -> void:
 		polygon_width = maxf(polygon_width, absf(point.x))
 	_body_width = polygon_width * 2.0
 	_troop_occupancy_width_tiles = maxi(1, int(ceil((polygon_width * 2.0) / tile_size_value)))
+	body_reach = (_troop_occupancy_width_tiles - 1) * tile_size_value * 0.5
 	_troop_occupancy_height_tiles = maxi(1, int(ceil(unit_height / float(_territory_manager.tile_size if _territory_manager != null else 16))))
 	current_body.position.y = -bounds.y
 	if _selected:
@@ -1024,11 +1138,20 @@ func _follow_troop_ground_target(target_tile: Vector2i, delta: float) -> void:
 	_troop_movement_target_tile = target_tile
 	var target_world := _territory_manager.troop_stand_tile_to_world_position(target_tile, _troop_occupancy_width_tiles)
 	var move_step := speed * march_pace * delta
-	var step_sec := climb_sec if target_world.y < position.y - 0.01 else drop_sec
-	if step_sec > 0.0 and absf(target_world.y - position.y) > 0.01:
+	var rise_step := move_step
+	var offset := target_world - position
+	var is_up := offset.y < 0.0
+	# Two tiles at once keeps to the same line all the way, so what is left of it shows
+	# how high the whole step is.
+	var is_two := absf(offset.x) > 0.01 and absf(offset.y) > absf(offset.x) * 1.5
+	var step_sec := climb_sec if is_up else drop_sec
+	if is_two:
+		step_sec = climb_two_sec if is_up else drop_two_sec
+	if step_sec > 0.0 and absf(offset.y) > 0.01:
 		move_step = _territory_manager.tile_size * delta / step_sec
+		rise_step = move_step * (2.0 if is_two else 1.0)
 	position.x = move_toward(position.x, target_world.x, move_step)
-	position.y = move_toward(position.y, target_world.y, move_step)
+	position.y = move_toward(position.y, target_world.y, rise_step)
 	if position.distance_to(target_world) <= 0.01:
 		position = target_world
 		_troop_movement_target_tile = TROOP_INVALID_TILE

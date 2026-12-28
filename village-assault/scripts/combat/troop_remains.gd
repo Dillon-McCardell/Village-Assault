@@ -58,18 +58,19 @@ func _add(index: int, team: int, feet: Vector2, facing: int) -> void:
 	remains.team = team
 	remains.feet = feet
 	remains.facing = facing
-	remains.floor_y = _find_floor(feet)
+	remains.floor_y = _find_floor(feet, sheets[index].width_tiles)
 	_remains.append(remains)
 	queue_redraw()
 
-## Height of the ground below, or of the feet if there is none.
-func _find_floor(feet: Vector2) -> float:
+## Height of the ground below any part of the troop, or of the feet if there is none.
+func _find_floor(feet: Vector2, width_tiles: int) -> float:
 	var territory: TerritoryManager = _game.territory_manager
-	var tile := territory.world_to_tile(feet - Vector2(0.0, 0.01))
+	var tile := territory.world_to_tile(feet - Vector2((width_tiles - 1) * territory.tile_size * 0.5, 0.01))
 	# In a crowd the feet may be drawn slightly into the ground. They stay there.
 	for y in range(maxi(tile.y, 0), territory.grid_height):
-		if territory.has_ground_at_tile(Vector2i(tile.x, y)):
-			return maxf(feet.y, float(y * territory.tile_size))
+		for x in range(tile.x, tile.x + width_tiles):
+			if territory.has_ground_at_tile(Vector2i(x, y)):
+				return maxf(feet.y, float(y * territory.tile_size))
 	return feet.y
 
 func _process(delta: float) -> void:

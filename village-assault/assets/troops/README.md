@@ -16,15 +16,34 @@ After changing a source file, export and import it from the repository root:
 
 Set `ASEPRITE_BIN` if Aseprite isn't at `~/Repos/aseprite/build/bin/aseprite`.
 
-`tools/art/draw_grunt.lua` drew the first `grunt_lvl1.aseprite`. It won't replace the
-file unless forced, because that would discard hand edits.
+`tools/art/draw_grunt.lua` drew the first `grunt_lvl1.aseprite`, and
+`tools/art/draw_brute.lua` the first `brute_lvl1.aseprite`. They won't replace a file
+unless forced, because that would discard hand edits. The Brute is a jointed figure whose
+parts change order from pose to pose, so his file has a single layer: change poses in the
+script, and use the file for touch-ups.
+
+## Choosing the art for a new troop
+
+1. **Style:** draw 10 that differ in body, weapon, armor and personality, each with its
+   idle running, beside a Grunt and in both team colors. One is picked, or described
+   better and drawn again.
+2. **Animations:** draw 3 options for each one the troop needs, in a scene from the game,
+   in rounds: fighting, getting around, big moments.
+3. **Finish:** redraw the picks, check every frame, and build them into the game. An arm or
+   weapon in front of a troop never crosses its face, and from behind a raised arm passes
+   behind its head.
+
+Options that weren't picked stay in `art/NAME/`, with a README of what was chosen.
 
 ## Rules
 
 - Names end in the troop's level: `grunt_lvl1`. Higher levels should look older and
   meaner. Only level 1 exists so far.
-- One art pixel is one world pixel. The standing body fits the troop's tiles (16×16
-  for a Grunt) inside a 32×32 frame. Weapons may stick out.
+- One art pixel is one world pixel. The standing body fits the troop's tiles: 16×16 for a
+  Grunt in a 32×32 frame, 32×32 for a Brute in a 124×78 one. Weapons may stick out. The
+  pivot is in the middle of the frame, which is mirrored to face left.
+- The `body` slice is as wide as the troop's tiles. A sheet too wide for one row continues
+  in further pairs of rows.
 - Pixels are fully opaque or fully transparent, with a dark `#241f31` outline.
 - Boots rest on the bottom row in every frame, except on ladders, in the air or lying down.
 - Draw the blue team, facing right. The export swaps `#57caff`, `#3b8fd6` and
@@ -63,10 +82,12 @@ set by the game, so the frames must add up to exactly that.
 | `hurt` | Hit | Under 0.3 s | Nothing |
 | `death` | Killed | 1 s | Required |
 | `climb`, `roll` | Stepping up or down one block | Fixed: `climb_sec`, `drop_sec` | Slides |
+| `climb_two`, `roll_two` | Stepping up or down two blocks | Fixed: `climb_two_sec`, `drop_two_sec` | Slides |
 | `daze` | The first steps after a roll | 0.4 s | `walk` |
 | `fall` | Dropping straight down | Loop, 0.24 s | `walk` |
 | `land` | Hitting the ground after a fall | 0.44 s, cut to 0.16 s if he walks on | `idle` |
 | `ladder`, `ladder_top` | Climbing a ladder | One frame per pixel, 16 each | `walk` |
+| `ladder_high` | The tile below `ladder_top`, for a tall troop | Same | `ladder` |
 | `ladder_up`, `ladder_down` | Hitting someone from a ladder | Fixed: same as `attack` | `attack` |
 | `ladder_hurt` | Hit on a ladder | Same as `hurt` | `hurt` |
 | `arrive` | The smoke he was summoned in lets go of him | 0.68 s | `idle` |
@@ -78,7 +99,11 @@ set by the game, so the frames must add up to exactly that.
 These come in sets: `attack_up` with `attack_down`, `fall` with `land`, `cheer` with
 `sulk`, all the `ladder` tags, and `knocked` with `slam`, `lie` and `get_up`.
 
-- **Attacks** start on the frame that hits and end in the wind-up for the next hit.
+- **Attacks** start on the frame that hits and end in the wind-up for the next hit. A
+  heavy blow starts with its windup instead, and hits `blow_windup` seconds in.
+- **A wide troop** is drawn on ladders with the ladder under its left half. Its climbs end
+  8 px further on than the step and its drops start 8 px further back, because the game
+  draws it that far from an edge.
 - **`climb` and `roll`:** each tag's user data lists where the feet go in each frame as
   `x,y` pairs from the tile being left (x forward, y down). No pixel may overlap the block.
 - **`attack_up`, `attack_down`, `cheer` and `arrive`** use the same `x,y` pairs for hops,

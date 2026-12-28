@@ -6,5 +6,5 @@
     {"team": "left", "type": "troop_brute", "tile": [28, 7], "unit_id": 102}
   ],
   "camera": {"default": {"tile": [20, 10], "zoom": 1.7}},
-  "automation": {"type": "hall_assault", "expected_health": [999, 994], "timeout_sec": 15}
+  "automation": {"type": "hall_assault", "expected_health": [999, 982], "timeout_sec": 15}
 }
