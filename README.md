@@ -4,11 +4,11 @@ Village Assault is a two-player strategy game seen from the side, built with God
 Recruit an army, tunnel under the battlefield for gold, and tear down the enemy's
 Village Hall before they tear down yours.
 
-![Brutes and Grunts fighting under a hill while arrows fly, with the troop shop open](./docs/images/battle-and-shop.png)
+![Brutes and Grunts fighting at the foot of a hill while a Miner keeps his distance and arrows fly, with the troop shop open](./docs/images/battle-and-shop.png)
 
 It's an early alpha. A full match works from the lobby to the rematch, and the art is
-still going in: the Grunt and the Brute are finished, and the other troops are plain
-blocks for now.
+still going in: the Grunt, Brute and Miner are finished, and the other two troops are
+plain blocks for now.
 
 ## Gameplay Highlights
 
@@ -55,7 +55,7 @@ port 12345.
 | Mouse wheel, Q/E, + or - | Zoom |
 | Order buttons | Move, Advance, Defend or Retreat |
 | Troop buttons and arrow | Command one troop type, or pick individual troops |
-| Role | Give Miners a Dig or Harvest job |
+| Role | Give Miners a Dig or Harvest job, or set auto-harvest |
 | Escape | Pause or resume for both players |
 | F11 | Full screen |
 
@@ -95,16 +95,18 @@ Troops you buy appear in a puff of smoke behind your Village Hall.
 
 ### Gold, Tunnels and Ladders
 
-![Miners in a tunnel and a cave, with a Grunt climbing the ladder between them](./docs/images/mine-and-ladder.png)
+![One Miner digs, one hauls gold through a tunnel and one climbs a ladder, with the Role menu open](./docs/images/mine-and-ladder.png)
 
 You start with $100 and earn $1 every 10 seconds. The real money is underground: each
 load of gold a Miner brings home is worth $20.
 
 Select Miners, open **Role** and choose **Dig** or **Harvest**. Click or drag over the
 blocks you want, then confirm. Dig has to start from open ground or a tunnel, and
-Harvest needs gold you've already found. Several Miners split a job between them. Turn
-on **Auto-harvest first ore found** to have a digging Miner switch to the first gold it
-uncovers.
+Harvest needs gold you've already found. Several Miners split a job between them.
+
+If gold turns up in a Miner's way, he jumps and waves his pickaxe until you decide what to
+do about it. To let him decide, turn on **Auto-harvest gold** in **Role**, for one Miner
+or a group. A digging Miner then switches to the first gold he uncovers.
 
 Miners build ladders when they can't walk out of a hole. Any troop that fits can
 climb them, and so can your enemies. A Brute needs a shaft two blocks wide. A ladder
@@ -220,8 +222,8 @@ GODOT_BIN=/path/to/Godot ./tools/run_all_tests.sh
 ```
 
 It runs the GdUnit4 suite, then reconnect checks and scripted two-player matches that
-cover mining, Hall attacks, arrows, Grunt and Brute animation, ladders, rematches and a
-battle with 200 troops. Commits run it too once Git hooks are on:
+cover mining, Hall attacks, arrows, Grunt, Brute and Miner animation, ladders, rematches
+and a battle with 200 troops. Commits run it too once Git hooks are on:
 
 ```sh
 git config core.hooksPath .githooks
@@ -247,7 +249,7 @@ main menu.
 - Joining needs the host's IP address. Finding games by name and playing over the
   internet are planned in [#57](https://github.com/Dillon-McCardell/Village-Assault/issues/57).
 - Defenses and turrets are in the shop but can't be bought yet.
-- Only the Grunt and the Brute have finished art, and there's no sound.
+- The Ranger and the Scout don't have finished art yet, and there's no sound.
 
 The [roadmap](https://github.com/Dillon-McCardell/Village-Assault/issues/41) shows what's
 next.

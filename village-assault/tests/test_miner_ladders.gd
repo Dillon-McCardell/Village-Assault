@@ -85,7 +85,8 @@ func _run(units: Array, seconds: float, done: Callable = func() -> bool: return 
 
 func _dig(game: Node, miner: Node, tiles: Array[Vector2i], auto: bool = false) -> void:
 	miner.issue_tactical_order(DEFEND)
-	miner.set_miner_job(game.miner_jobs.make_dig(miner.unit_id, tiles, auto))
+	miner.set_miner_job(game.miner_jobs.make_dig(miner.unit_id, tiles))
+	miner.auto_harvest = auto
 
 func _harvest(game: Node, miner: Node, ore: Vector2i) -> void:
 	miner.issue_tactical_order(DEFEND)

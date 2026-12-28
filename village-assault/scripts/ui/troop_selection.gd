@@ -203,8 +203,7 @@ func _describe(troop: Node2D) -> Dictionary:
 	}
 
 func _get_portrait_color(troop: Node2D) -> Color:
-	var shape := (troop.get_node_or_null("TopBody") if troop.has_node("TopBody") else troop.get_node("Body")) as Polygon2D
-	return shape.color
+	return (troop.get_node("Body") as Polygon2D).color
 
 ## The player's living troops by unit id, in unit id order.
 func _get_own_troops() -> Dictionary:

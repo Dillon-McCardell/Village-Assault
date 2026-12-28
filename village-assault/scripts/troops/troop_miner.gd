@@ -1,7 +1,5 @@
 extends "res://scripts/test_unit.gd"
 
-const BASE_BODY_COLOR: Color = Color(0.54, 0.34, 0.14, 1.0)
-const MINER_DEFAULT_COLOR: Color = Color(0.9, 0.78, 0.24, 1.0)
 const INVALID_TILE: Vector2i = Vector2i(-1, -1)
 const ORE_HITS_PER_DEPOSIT: int = 2
 const ORE_DEPOSIT_GOLD: int = 20
@@ -18,16 +16,11 @@ enum MinerRuntimeState {
 	MOVING_TO_ORE,
 	HARVESTING,
 	RETURNING_TO_BASE,
+	## No way to any of the tiles left in his job.
 	BLOCKED,
+	## The same, because of gold he could reach. Only the player can decide about that.
+	NEEDS_ATTENTION,
 }
-
-var _miner_top_color: Color = MINER_DEFAULT_COLOR
-@export var miner_top_color: Color = MINER_DEFAULT_COLOR:
-	set(value):
-		_miner_top_color = value
-		_update_miner_visuals()
-	get:
-		return _miner_top_color
 
 var _miner_job_serialized: String = ""
 @export var miner_job_serialized: String = "":
@@ -45,6 +38,9 @@ var _miner_runtime_serialized: String = ""
 	get:
 		return _miner_runtime_serialized
 
+## Set by his player. It stays on through any number of jobs.
+@export var auto_harvest: bool = false
+
 var _job_payload: Dictionary = _make_idle_job()
 var _runtime_snapshot: Dictionary = _make_runtime_snapshot()
 var _path_tiles: Array[Vector2i] = []
@@ -57,14 +53,9 @@ var _last_runtime_snapshot: Dictionary = {}
 var _fall_velocity: float = 0.0
 var _ladder_cooldown: float = 0.0
 
-@onready var _top_body: Polygon2D = $TopBody
-
 func _ready() -> void:
 	super._ready()
 	set_body_polygon(_body_polygon())
-	body.color = BASE_BODY_COLOR
-	_ensure_top_body()
-	_update_miner_visuals()
 	if _territory_manager != null:
 		_territory_manager.tile_destroyed.connect(_on_navigation_changed)
 		_territory_manager.ore_depleted.connect(_on_navigation_changed)
@@ -86,12 +77,12 @@ func _configure_synchronizer() -> void:
 	if synchronizer == null or synchronizer.replication_config == null:
 		return
 	var config: SceneReplicationConfig = synchronizer.replication_config
-	if not config.has_property(NodePath(":miner_top_color")):
-		_add_replicated_property(config, NodePath(":miner_top_color"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	if not config.has_property(NodePath(":miner_job_serialized")):
 		_add_replicated_property(config, NodePath(":miner_job_serialized"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	if not config.has_property(NodePath(":miner_runtime_serialized")):
 		_add_replicated_property(config, NodePath(":miner_runtime_serialized"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	if not config.has_property(NodePath(":auto_harvest")):
+		_add_replicated_property(config, NodePath(":auto_harvest"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	synchronizer.replication_config = config
 
 func _physics_process(delta: float) -> void:
@@ -102,6 +93,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_path_retry_remaining = maxf(0.0, _path_retry_remaining - delta)
 	_ladder_cooldown = maxf(0.0, _ladder_cooldown - delta)
+	_runtime_snapshot["waits_to_build"] = false
 	if int(_job_payload.get("job_type", MinerJobs.Type.IDLE)) == MinerJobs.Type.IDLE:
 		super._physics_process(delta)
 		_refresh_runtime_snapshot()
@@ -125,6 +117,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if current_stand_tile == INVALID_TILE:
 		current_stand_tile = _territory_manager.get_standable_tile_for_world_position(position)
+	var start_x := position.x
 	match int(_job_payload.get("job_type", MinerJobs.Type.IDLE)):
 		MinerJobs.Type.DIG:
 			_process_dig_job(delta, current_stand_tile)
@@ -133,37 +126,41 @@ func _physics_process(delta: float) -> void:
 		_:
 			_set_runtime_state(MinerRuntimeState.IDLE)
 			_clear_movement_path()
+	_face_along_path(position.x - start_x)
 	_refresh_runtime_snapshot()
+
+## Going straight up a ledge, he already faces the way he will step off.
+func _face_along_path(moved: float) -> void:
+	if absf(moved) > 0.01:
+		_face_toward(moved)
+	elif _path_index < _path_tiles.size():
+		_face_toward(_territory_manager.stand_tile_to_world_position(_path_tiles[_path_index]).x - position.x)
 
 func _has_mining_authority() -> bool:
 	return multiplayer.multiplayer_peer == null or multiplayer.is_server()
 
 func initialize_from_spawn_payload(spawn_payload: Dictionary) -> void:
 	super.initialize_from_spawn_payload(spawn_payload)
-	var payload_color: Variant = spawn_payload.get("miner_top_color", null)
-	if payload_color is Color:
-		miner_top_color = payload_color
 	set_miner_job(_make_idle_job())
-
-func _update_color() -> void:
-	if body == null:
-		body = get_node_or_null("Body") as Polygon2D
-	if body == null:
-		return
-	body.color = BASE_BODY_COLOR
-	_update_miner_visuals()
-
-func get_miner_top_color() -> Color:
-	return _miner_top_color
-
-func set_miner_top_color(value: Color) -> void:
-	miner_top_color = value
 
 func get_miner_job() -> Dictionary:
 	return _job_payload.duplicate(true)
 
 func get_runtime_snapshot() -> Dictionary:
 	return _runtime_snapshot.duplicate(true)
+
+## The same without a copy, for drawing him. Don't change it.
+func get_runtime_snapshot_view() -> Dictionary:
+	return _runtime_snapshot
+
+func has_job() -> bool:
+	return int(_job_payload.get("job_type", MinerJobs.Type.IDLE)) != MinerJobs.Type.IDLE
+
+func is_blocked() -> bool:
+	return has_job() and int(_runtime_snapshot["runtime_state"]) == MinerRuntimeState.BLOCKED
+
+func needs_attention() -> bool:
+	return has_job() and int(_runtime_snapshot["runtime_state"]) == MinerRuntimeState.NEEDS_ATTENTION
 
 func set_miner_job(job_payload: Dictionary) -> void:
 	_apply_deserialized_job(_sanitize_job_payload(job_payload))
@@ -176,10 +173,12 @@ func get_passive_status_text() -> String:
 			return "Returning"
 		MinerRuntimeState.BLOCKED:
 			return "Blocked"
+		MinerRuntimeState.NEEDS_ATTENTION:
+			return "Gold in the way"
 	var job_type := int(_job_payload.get("job_type", MinerJobs.Type.IDLE))
 	match job_type:
 		MinerJobs.Type.DIG:
-			if bool(_job_payload.get("dig_auto_harvest_first_ore", false)):
+			if auto_harvest:
 				return "Dig + Auto"
 			return "Dig"
 		MinerJobs.Type.HARVEST:
@@ -201,15 +200,17 @@ func get_role_actions() -> Array[Dictionary]:
 			"tooltip": "Assign selected miners to harvest discovered ore.",
 			"targeting_mode": "harvest",
 		},
+		{
+			"id": "miner_auto_harvest",
+			"label": "Auto-harvest gold",
+			"tooltip": "While digging, harvest the first gold uncovered.",
+			"is_on": auto_harvest,
+		},
 	]
 
 func _on_knocked_down() -> void:
 	_fall_velocity = 0.0
 	_clear_movement_path()
-
-func _show_picture(shown: bool) -> void:
-	super._show_picture(shown)
-	_top_body.visible = shown
 
 func _on_tactical_order_replaced() -> void:
 	set_miner_job(_make_idle_job())
@@ -232,7 +233,13 @@ func _process_dig_job(delta: float, current_stand_tile: Vector2i) -> void:
 		next_target = _choose_reachable_dig_target(current_stand_tile, dig_tiles)
 	if next_target.is_empty():
 		_path_retry_remaining = NAVIGATION_RETRY_INTERVAL_SEC
-		_set_runtime_state(MinerRuntimeState.BLOCKED)
+		var gold := _find_gold_in_the_way(current_stand_tile, dig_tiles)
+		if gold == INVALID_TILE:
+			_set_runtime_state(MinerRuntimeState.BLOCKED)
+		elif auto_harvest:
+			_convert_to_harvest(gold)
+		else:
+			_set_runtime_state(MinerRuntimeState.NEEDS_ATTENTION)
 		return
 	var target_tile: Vector2i = next_target["tile"]
 	var target_path: Array[Vector2i] = next_target["path"]
@@ -244,7 +251,8 @@ func _process_dig_job(delta: float, current_stand_tile: Vector2i) -> void:
 		_set_runtime_state(MinerRuntimeState.DIGGING)
 		return
 	var needs_ladder := _is_floor_over_drop(target_tile)
-	var was_destroyed := _territory_manager.apply_tile_damage(target_tile, tile_damage)
+	_strike(target_tile, current_stand_tile)
+	var was_destroyed := _territory_manager.apply_tile_damage(target_tile, tile_damage, current_stand_tile - target_tile)
 	_attack_cooldown = attack_interval
 	_set_runtime_state(MinerRuntimeState.DIGGING)
 	if not was_destroyed:
@@ -253,10 +261,34 @@ func _process_dig_job(delta: float, current_stand_tile: Vector2i) -> void:
 		_build_ladder(target_tile)
 	_clear_movement_path()
 	var revealed_tiles := _territory_manager.reveal_ore_from_exposed_tile(target_tile, team)
-	if bool(_job_payload.get("dig_auto_harvest_first_ore", false)) \
-			and _try_auto_convert_to_harvest(revealed_tiles):
+	if auto_harvest and _try_auto_convert_to_harvest(revealed_tiles):
 		return
 	_remove_dig_tile(target_tile)
+
+## Counts like an attack, so both players see the swing land.
+func _strike(tile: Vector2i, stand_tile: Vector2i) -> void:
+	_runtime_snapshot["strike"] = tile - stand_tile
+	_face_toward(float(tile.x - stand_tile.x))
+	attack_count += 1
+
+## The nearest gold that keeps him from the rest of his job, if he can reach any: gold his
+## team knows about, touching what is left to dig or more of the same gold.
+func _find_gold_in_the_way(stand_tile: Vector2i, dig_tiles: Array[Vector2i]) -> Vector2i:
+	var gold: Array[Vector2i] = []
+	var seen := _build_lookup(dig_tiles)
+	var open: Array[Vector2i] = dig_tiles.duplicate()
+	var next := 0
+	while next < open.size():
+		for neighbor in _territory_manager.get_orthogonal_neighbors(open[next]):
+			if not seen.has(neighbor) and _territory_manager.is_ore_tile(neighbor) \
+					and _territory_manager.is_ore_revealed_to_team(neighbor, team):
+				seen[neighbor] = true
+				gold.append(neighbor)
+				open.append(neighbor)
+		next += 1
+	if gold.is_empty():
+		return INVALID_TILE
+	return _territory_manager.find_nearest_miner_work(stand_tile, gold).get("tile", INVALID_TILE)
 
 func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 	var ore_queue: Array[Vector2i] = _typed_vector_array(_job_payload.get("assigned_ore_tiles", []))
@@ -298,7 +330,8 @@ func _process_harvest_job(delta: float, current_stand_tile: Vector2i) -> void:
 		_set_runtime_state(MinerRuntimeState.HARVESTING)
 		return
 	var needs_ladder := _is_floor_over_drop(ore_tile)
-	var ore_depleted := _territory_manager.apply_ore_damage(ore_tile, damage)
+	_strike(ore_tile, current_stand_tile)
+	var ore_depleted := _territory_manager.apply_ore_damage(ore_tile, damage, current_stand_tile - ore_tile)
 	_attack_cooldown = attack_interval
 	_set_runtime_state(MinerRuntimeState.HARVESTING)
 	var ore_hits: int = int(_runtime_snapshot.get("ore_hits_since_last_deposit", 0)) + 1
@@ -365,6 +398,7 @@ func _is_ladder_ready_for_step(from_tile: Vector2i, to_tile: Vector2i) -> bool:
 	if ladder_tile == INVALID_TILE:
 		return true
 	if _ladder_cooldown > 0.0:
+		_runtime_snapshot["waits_to_build"] = true
 		return false
 	if _build_ladder(ladder_tile):
 		return true
@@ -377,6 +411,7 @@ func _build_ladder(tile: Vector2i) -> bool:
 	if not _territory_manager.place_ladder(tile):
 		return false
 	_ladder_cooldown = LADDER_INTERVAL_SEC
+	_runtime_snapshot["ladders_built"] += 1
 	DebugConsole.log_msg("MiningJob: miner=%d ladder=%s" % [unit_id, str(tile)])
 	return true
 
@@ -468,21 +503,21 @@ func _try_auto_convert_to_harvest(revealed_tiles: Array[Vector2i]) -> bool:
 	var work := _territory_manager.find_nearest_miner_work(start_tile, revealed_tiles)
 	if work.is_empty():
 		return false
-	var best_tile: Vector2i = work["tile"]
+	_convert_to_harvest(work["tile"])
+	return true
+
+func _convert_to_harvest(best_tile: Vector2i) -> void:
 	DebugConsole.log_msg("MiningJob: miner=%d auto_convert ore=%s" % [unit_id, str(best_tile)])
 	set_miner_job({
 		"unit_id": unit_id,
 		"job_type": MinerJobs.Type.HARVEST,
-		"dig_auto_harvest_first_ore": false,
 		"dig_tiles": [],
 		"dig_tiles_lookup": {},
 		"assigned_ore_tiles": [best_tile],
 		"assigned_ore_lookup": _build_lookup([best_tile]),
 		"active_ore_index": 0,
-		"miner_color": miner_top_color,
 	})
 	_clear_movement_path()
-	return true
 
 func _deposit_ore_and_continue() -> void:
 	_runtime_snapshot["cargo_full"] = false
@@ -579,13 +614,11 @@ func _sanitize_job_payload(job_payload: Dictionary) -> Dictionary:
 		return sanitized
 	sanitized["unit_id"] = int(job_payload.get("unit_id", unit_id))
 	sanitized["job_type"] = int(job_payload.get("job_type", MinerJobs.Type.IDLE))
-	sanitized["dig_auto_harvest_first_ore"] = bool(job_payload.get("dig_auto_harvest_first_ore", false))
 	sanitized["dig_tiles"] = _typed_vector_array(job_payload.get("dig_tiles", []))
 	sanitized["dig_tiles_lookup"] = _build_lookup(sanitized["dig_tiles"])
 	sanitized["assigned_ore_tiles"] = _typed_vector_array(job_payload.get("assigned_ore_tiles", []))
 	sanitized["assigned_ore_lookup"] = _build_lookup(sanitized["assigned_ore_tiles"])
 	sanitized["active_ore_index"] = maxi(0, int(job_payload.get("active_ore_index", 0)))
-	sanitized["miner_color"] = job_payload.get("miner_color", miner_top_color)
 	if sanitized["job_type"] == MinerJobs.Type.DIG and (sanitized["dig_tiles"] as Array[Vector2i]).is_empty():
 		sanitized["job_type"] = MinerJobs.Type.IDLE
 	if sanitized["job_type"] == MinerJobs.Type.HARVEST and (sanitized["assigned_ore_tiles"] as Array[Vector2i]).is_empty():
@@ -596,13 +629,11 @@ func _make_idle_job() -> Dictionary:
 	return {
 		"unit_id": unit_id,
 		"job_type": MinerJobs.Type.IDLE,
-		"dig_auto_harvest_first_ore": false,
 		"dig_tiles": [],
 		"dig_tiles_lookup": {},
 		"assigned_ore_tiles": [],
 		"assigned_ore_lookup": {},
 		"active_ore_index": 0,
-		"miner_color": miner_top_color,
 	}
 
 func _make_runtime_snapshot() -> Dictionary:
@@ -613,6 +644,11 @@ func _make_runtime_snapshot() -> Dictionary:
 		"current_target_tile": INVALID_TILE,
 		"ore_hits_since_last_deposit": 0,
 		"cargo_full": false,
+		## Which way his last hit went, from the tile he stood in.
+		"strike": Vector2i.DOWN,
+		"ladders_built": 0,
+		## Holding the next piece of ladder until he may place it.
+		"waits_to_build": false,
 		"home_base_world": Vector2.ZERO,
 	}
 
@@ -661,38 +697,10 @@ func _build_lookup(tiles: Array[Vector2i]) -> Dictionary:
 		lookup[tile] = true
 	return lookup
 
-func _ensure_top_body() -> void:
-	if _top_body == null:
-		_top_body = get_node_or_null("TopBody") as Polygon2D
-	if _top_body == null:
-		return
-	_top_body.polygon = _top_polygon()
-	_top_body.position = body.position
-
-func _on_crowd_offset_changed() -> void:
-	super._on_crowd_offset_changed()
-	if _top_body != null:
-		_top_body.offset = get_drawn_crowd_offset()
-
-func _update_miner_visuals() -> void:
-	_ensure_top_body()
-	if _top_body == null:
-		return
-	_top_body.color = miner_top_color
-	_top_body.position = body.position
-
 func _body_polygon() -> PackedVector2Array:
 	return PackedVector2Array([
 		Vector2(-8, -8),
 		Vector2(8, -8),
 		Vector2(8, 8),
 		Vector2(-8, 8),
-	])
-
-func _top_polygon() -> PackedVector2Array:
-	return PackedVector2Array([
-		Vector2(-8, -8),
-		Vector2(8, -8),
-		Vector2(8, 0),
-		Vector2(-8, 0),
 	])

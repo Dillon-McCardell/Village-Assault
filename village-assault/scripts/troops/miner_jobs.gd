@@ -10,20 +10,6 @@ extends RefCounted
 enum Type { IDLE, DIG, HARVEST }
 
 const UNREACHABLE_WORK_COST: int = 1000000
-const COLORS: Array[Color] = [
-	Color(0.20, 0.70, 0.90, 1.0),
-	Color(0.95, 0.45, 0.75, 1.0),
-	Color(0.90, 0.72, 0.20, 1.0),
-	Color(0.30, 0.82, 0.46, 1.0),
-	Color(0.98, 0.56, 0.24, 1.0),
-	Color(0.42, 0.62, 0.96, 1.0),
-	Color(0.18, 0.78, 0.72, 1.0),
-	Color(0.86, 0.38, 0.52, 1.0),
-	Color(0.62, 0.52, 0.92, 1.0),
-	Color(0.78, 0.84, 0.28, 1.0),
-	Color(0.94, 0.62, 0.86, 1.0),
-	Color(0.34, 0.88, 0.58, 1.0),
-]
 
 var _territory: TerritoryManager
 var _units_root: Node
@@ -32,7 +18,7 @@ func _init(territory: TerritoryManager, units_root: Node) -> void:
 	_territory = territory
 	_units_root = units_root
 
-## `team`'s living Miners in unit id order: `unit_id`, `color`, `status` and `node`.
+## `team`'s living Miners in unit id order: `unit_id`, `status` and `node`.
 func get_miners(team: int) -> Array[Dictionary]:
 	var miners: Array[Dictionary] = []
 	for unit in _units_root.get_children():
@@ -40,7 +26,6 @@ func get_miners(team: int) -> Array[Dictionary]:
 			continue
 		miners.append({
 			"unit_id": unit.unit_id,
-			"color": unit.get_miner_top_color(),
 			"status": unit.get_passive_status_text(),
 			"node": unit,
 		})
@@ -51,10 +36,6 @@ func has_work(team: int) -> bool:
 	return get_miners(team).any(
 		func(miner: Dictionary) -> bool: return miner["node"].get_miner_job()["job_type"] != Type.IDLE
 	)
-
-func get_job(unit_id: int) -> Dictionary:
-	var miner := _get_miner(unit_id)
-	return miner.get_miner_job() if miner != null else {}
 
 ## The tiles each of `team`'s digging Miners was given, by unit id, each used as a set.
 func get_assigned_dig_tiles(team: int) -> Dictionary:
@@ -70,13 +51,13 @@ func get_assigned_dig_tiles(team: int) -> Dictionary:
 	return assigned
 
 func make_idle(unit_id: int) -> Dictionary:
-	return _make(unit_id, Type.IDLE, [], [], false)
+	return _make(unit_id, Type.IDLE, [], [])
 
-func make_dig(unit_id: int, tiles: Array[Vector2i], auto_harvest: bool) -> Dictionary:
-	return _make(unit_id, Type.IDLE if tiles.is_empty() else Type.DIG, tiles, [], auto_harvest)
+func make_dig(unit_id: int, tiles: Array[Vector2i]) -> Dictionary:
+	return _make(unit_id, Type.IDLE if tiles.is_empty() else Type.DIG, tiles, [])
 
 func make_harvest(unit_id: int, ore: Array[Vector2i]) -> Dictionary:
-	return _make(unit_id, Type.IDLE if ore.is_empty() else Type.HARVEST, [], ore, false)
+	return _make(unit_id, Type.IDLE if ore.is_empty() else Type.HARVEST, [], ore)
 
 ## Whether `team` may order this. Players only ask for tiles they know about, so a
 ## request that names anything else is refused.
@@ -104,25 +85,12 @@ func assign(unit_id: int, job: Dictionary) -> void:
 
 ## Host-only. Shares `tiles` between Miners and gives each its part. Returns the tiles by
 ## unit id, or nothing if any part of the request is refused.
-func assign_group(
-	unit_ids: Array, type: int, tiles: Array[Vector2i], auto_harvest: bool, team: int
-) -> Dictionary:
-	if team == GameState.Team.NONE:
-		return {}
-	if not GameState.is_match_active():
-		DebugConsole.log_msg("MiningRPC: reject group job reason=match_not_active")
-		return {}
-	var miners: Array[int] = []
-	for raw_unit_id in unit_ids:
-		var miner := _get_miner(int(raw_unit_id))
-		if miner == null or miner.team != team:
-			return {}
-		miners.append(miner.unit_id)
+func assign_group(unit_ids: Array, type: int, tiles: Array[Vector2i], team: int) -> Dictionary:
+	var miners := _get_owned(unit_ids, team)
 	if miners.is_empty():
 		return {}
-	miners.sort()
 	var make := func(unit_id: int, part: Array[Vector2i]) -> Dictionary:
-		return make_dig(unit_id, part, auto_harvest) if type == Type.DIG else make_harvest(unit_id, part)
+		return make_dig(unit_id, part) if type == Type.DIG else make_harvest(unit_id, part)
 	if not is_allowed(make.call(miners[0], tiles), team):
 		return {}
 	var shares := _share_out(miners, tiles)
@@ -130,19 +98,36 @@ func assign_group(
 		assign(unit_id, make.call(unit_id, shares[unit_id]))
 	return shares
 
-## A color no living Miner has, or the first one when they are all taken.
-func pick_color() -> Color:
-	var free := COLORS.duplicate()
-	for unit in _units_root.get_children():
-		if _is_miner(unit):
-			free = free.filter(func(color: Color) -> bool: return not color.is_equal_approx(unit.get_miner_top_color()))
-	return free.pick_random() if not free.is_empty() else COLORS[0]
+## Host-only. While it is on, a Miner digging turns to the first gold he uncovers, or to
+## gold that blocks the rest of his job. Returns whether the request was accepted.
+func set_auto_harvest(unit_ids: Array, is_on: bool, team: int) -> bool:
+	var miners := _get_owned(unit_ids, team)
+	for unit_id in miners:
+		_get_miner(unit_id).auto_harvest = is_on
+	return not miners.is_empty()
 
 static func to_tiles(raw_tiles: Variant) -> Array[Vector2i]:
 	var tiles: Array[Vector2i] = []
 	if raw_tiles is Array:
 		tiles.assign(raw_tiles)
 	return tiles
+
+## The Miners a request names, in order. Empty if any of them isn't `team`'s, or the match
+## isn't being played.
+func _get_owned(unit_ids: Array, team: int) -> Array[int]:
+	var miners: Array[int] = []
+	if team == GameState.Team.NONE:
+		return miners
+	if not GameState.is_match_active():
+		DebugConsole.log_msg("MiningRPC: reject request reason=match_not_active")
+		return miners
+	for raw_unit_id in unit_ids:
+		var miner := _get_miner(int(raw_unit_id))
+		if miner == null or miner.team != team:
+			return []
+		miners.append(miner.unit_id)
+	miners.sort()
+	return miners
 
 ## Each tile goes to the Miner with the shortest way there, counting the tiles it already
 ## has. Ties go to the one with less to do, then the lower id, so it never depends on luck.
@@ -164,20 +149,15 @@ func _share_out(unit_ids: Array[int], tiles: Array[Vector2i]) -> Dictionary:
 		shares[best[2]].append(tile)
 	return shares
 
-func _make(
-	unit_id: int, type: Type, dig: Array[Vector2i], ore: Array[Vector2i], auto_harvest: bool
-) -> Dictionary:
-	var miner := _get_miner(unit_id)
+func _make(unit_id: int, type: Type, dig: Array[Vector2i], ore: Array[Vector2i]) -> Dictionary:
 	return {
 		"unit_id": unit_id,
 		"job_type": type,
-		"dig_auto_harvest_first_ore": auto_harvest,
 		"dig_tiles": dig.duplicate(),
 		"dig_tiles_lookup": _to_set(dig),
 		"assigned_ore_tiles": ore.duplicate(),
 		"assigned_ore_lookup": _to_set(ore),
 		"active_ore_index": 0,
-		"miner_color": miner.get_miner_top_color() if miner != null else Color.WHITE,
 	}
 
 func _to_set(tiles: Array[Vector2i]) -> Dictionary:

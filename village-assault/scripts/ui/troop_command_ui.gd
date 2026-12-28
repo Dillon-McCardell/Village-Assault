@@ -11,6 +11,7 @@ signal type_filter_requested(item_id: String, additive: bool)
 signal roster_selection_requested(unit_ids: Array, active: bool)
 signal roster_type_selection_requested(item_id: String, active: bool)
 signal role_action_requested(action_id: String, unit_ids: Array)
+signal role_toggle_requested(action_id: String, unit_ids: Array, is_on: bool)
 
 const ORDER_MOVE: int = 0
 const ORDER_ADVANCE: int = 1
@@ -669,6 +670,10 @@ func _update_role_button(cohort: Array[Dictionary], active_ids: Dictionary) -> v
 				"unit_ids": [],
 				"actions": actions.duplicate(true),
 			}
+		# A setting shows as on once every selected troop of this kind has it on.
+		for index in range(actions.size()):
+			if actions[index].get("is_on") == false:
+				groups[item_id]["actions"][index]["is_on"] = false
 		(groups[item_id]["unit_ids"] as Array).append(unit_id)
 	_role_groups = groups
 	_role_button.text = "Role %d" % groups.size()
@@ -692,7 +697,7 @@ func _build_role_groups_signature(groups: Dictionary) -> String:
 		var group: Dictionary = groups[item_id]
 		var action_ids: Array[String] = []
 		for action in group.get("actions", []):
-			action_ids.append(String(action.get("id", "")))
+			action_ids.append("%s=%s" % [action.get("id", ""), action.get("is_on", "")])
 		parts.append("%s:%s:%s" % [
 			item_id,
 			",".join(action_ids),
@@ -734,18 +739,33 @@ func _rebuild_role_menu() -> void:
 		_role_menu_groups.add_child(action_row)
 		for action in group.get("actions", []):
 			var action_id := String(action.get("id", ""))
+			var unit_ids: Array = (group.get("unit_ids", []) as Array).duplicate()
+			if action.has("is_on"):
+				_role_menu_groups.add_child(_make_role_toggle(action, unit_ids))
+				continue
 			var action_button := _make_button(
 				String(action.get("label", action_id.capitalize())),
 				String(action.get("tooltip", ""))
 			)
 			action_button.name = "%sRoleActionButton" % action_id.to_pascal_case()
 			action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			action_button.pressed.connect(_on_role_action_pressed.bind(
-				action_id,
-				(group.get("unit_ids", []) as Array).duplicate()
-			))
+			action_button.pressed.connect(_on_role_action_pressed.bind(action_id, unit_ids))
 			_role_action_buttons[action_id] = action_button
 			action_row.add_child(action_button)
+
+## A setting the troops keep. Changing it leaves the menu open.
+func _make_role_toggle(action: Dictionary, unit_ids: Array) -> CheckBox:
+	var action_id: String = action["id"]
+	var toggle := CheckBox.new()
+	toggle.name = "%sRoleToggle" % action_id.to_pascal_case()
+	toggle.text = action["label"]
+	toggle.tooltip_text = action.get("tooltip", "")
+	toggle.focus_mode = Control.FOCUS_NONE
+	toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	toggle.set_pressed_no_signal(action["is_on"])
+	toggle.toggled.connect(func(is_on: bool) -> void: role_toggle_requested.emit(action_id, unit_ids, is_on))
+	_role_action_buttons[action_id] = toggle
+	return toggle
 
 func _on_role_action_pressed(action_id: String, unit_ids: Array) -> void:
 	close_role_menu()

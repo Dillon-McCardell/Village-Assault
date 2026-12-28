@@ -98,29 +98,13 @@ func test_an_order_leaves_out_tiles_nobody_can_reach() -> void:
 	assert_dict(selection.dig_tiles).is_empty()
 	assert_dict(selection.take_order()).is_empty()
 
-func test_editing_a_miner_starts_from_the_job_it_has() -> void:
-	_miner(1, 5)
-	jobs.assign(1, jobs.make_dig(1, _column(10, 2), true))
-	selection.edit(1, jobs.get_job(1))
-	assert_int(selection.state).is_equal(State.JOB_PROMPT)
-	assert_array(selection.dig_tiles.keys()).contains_exactly(_column(10, 2))
-	assert_bool(menu.get_job_auto_checkbox().button_pressed).is_true()
-
-	jobs.assign(1, jobs.make_harvest(1, [Vector2i(12, 12), Vector2i(4, 13)] as Array[Vector2i]))
-	selection.edit(1, jobs.get_job(1))
-	assert_dict(selection.dig_tiles).is_empty()
-	assert_array(selection.ore_tiles.keys()).contains_exactly([Vector2i(12, 12), Vector2i(4, 13)])
-
 func test_starting_and_ending_leaves_nothing_behind() -> void:
 	for end: Callable in [
 		func() -> void: selection.cancel(false),
 		func() -> void: selection.take_order(),
-		func() -> void: selection.pick_from([]),
 		func() -> void: selection.begin([2] as Array[int], State.SELECTING_HARVEST),
-		func() -> void: selection.edit(2, {}),
 	]:
 		selection.begin([1] as Array[int], State.SELECTING_DIG)
-		selection.choose_dig(false)
 		selection.begin_stroke(Vector2i(10, SURFACE))
 		selection.toggle_dig(Vector2i(20, SURFACE + 4))
 		end.call()
@@ -145,7 +129,7 @@ func test_the_last_chosen_miner_dying_cancels_the_selection() -> void:
 	assert_int(selection.state).is_equal(State.SELECTING_DIG)
 	selection.keep_only({9: true}, false)
 	assert_int(selection.state).is_equal(State.INACTIVE)
-	assert_bool(menu.is_draft_active()).is_false()
+	assert_bool(menu.get_confirm_button().visible).is_false()
 
 func test_an_explored_cave_drops_out_of_the_marks() -> void:
 	var cave := Vector2i(10, SURFACE + 3)
@@ -162,44 +146,45 @@ func test_an_explored_cave_drops_out_of_the_marks() -> void:
 
 ## The overlay layers are slow to rebuild and draw() runs every tick.
 func test_drawing_again_without_a_change_touches_nothing() -> void:
+	var nobody := func(_unit_id: int) -> bool: return false
 	selection.begin([1] as Array[int], State.SELECTING_DIG)
 	selection.toggle_dig(Vector2i(10, SURFACE))
-	selection.draw({}, {})
+	selection.draw({}, nobody)
 	var revision := territory.mining_overlay.revision
-	selection.draw({}, {})
+	selection.draw({}, nobody)
 	assert_int(territory.mining_overlay.revision).is_equal(revision)
 	assert_int(territory.tile_map.get_used_cells(TerritoryManager.MINING_DRAFT_LAYER).size()).is_equal(1)
 
 	# Someone else clearing the layers brings the marks back.
 	territory.mining_overlay.clear()
-	selection.draw({}, {})
+	selection.draw({}, nobody)
 	assert_int(territory.tile_map.get_used_cells(TerritoryManager.MINING_DRAFT_LAYER).size()).is_equal(1)
 
 func test_work_goes_to_the_nearest_miner_and_ties_never_depend_on_luck() -> void:
 	_miner(2, 10)
 	_miner(1, 14)
 	var near_each: Array[Vector2i] = [Vector2i(9, SURFACE), Vector2i(15, SURFACE)]
-	assert_dict(jobs.assign_group([2, 1], MinerJobs.Type.DIG, near_each, false, LEFT)).is_equal(
+	assert_dict(jobs.assign_group([2, 1], MinerJobs.Type.DIG, near_each, LEFT)).is_equal(
 		{1: [near_each[1]] as Array[Vector2i], 2: [near_each[0]] as Array[Vector2i]}
 	)
 	# Exactly between them: the lower id takes the first, then the other has less to do.
 	var between: Array[Vector2i] = [Vector2i(12, SURFACE), Vector2i(12, SURFACE + 1)]
-	var shares := jobs.assign_group([2, 1], MinerJobs.Type.DIG, between, false, LEFT)
+	var shares := jobs.assign_group([2, 1], MinerJobs.Type.DIG, between, LEFT)
 	assert_array(shares[1]).contains([between[0]])
-	assert_int(int(jobs.get_job(1)["job_type"])).is_equal(MinerJobs.Type.DIG)
+	assert_int(int(units.get_node("Troop_1").get_miner_job()["job_type"])).is_equal(MinerJobs.Type.DIG)
 
 func test_a_group_order_is_refused_whole() -> void:
 	_miner(1, 10)
 	_miner(2, 14, RIGHT)
 	var tiles := _column(10, 1)
-	assert_dict(jobs.assign_group([1, 2], MinerJobs.Type.DIG, tiles, false, LEFT)).is_empty()
-	assert_dict(jobs.assign_group([1, 7], MinerJobs.Type.DIG, tiles, false, LEFT)).is_empty()
-	assert_dict(jobs.assign_group([1], MinerJobs.Type.DIG, [Vector2i(10, 2)] as Array[Vector2i], false, LEFT)).is_empty()
-	assert_dict(jobs.assign_group([1], MinerJobs.Type.HARVEST, tiles, false, LEFT)).is_empty()
-	assert_dict(jobs.assign_group([1], MinerJobs.Type.DIG, tiles, false, GameState.Team.NONE)).is_empty()
+	assert_dict(jobs.assign_group([1, 2], MinerJobs.Type.DIG, tiles, LEFT)).is_empty()
+	assert_dict(jobs.assign_group([1, 7], MinerJobs.Type.DIG, tiles, LEFT)).is_empty()
+	assert_dict(jobs.assign_group([1], MinerJobs.Type.DIG, [Vector2i(10, 2)] as Array[Vector2i], LEFT)).is_empty()
+	assert_dict(jobs.assign_group([1], MinerJobs.Type.HARVEST, tiles, LEFT)).is_empty()
+	assert_dict(jobs.assign_group([1], MinerJobs.Type.DIG, tiles, GameState.Team.NONE)).is_empty()
 	GameState.set_match_state(GameState.MatchPhase.FINISHED, LEFT)
-	assert_dict(jobs.assign_group([1], MinerJobs.Type.DIG, tiles, false, LEFT)).is_empty()
-	assert_int(int(jobs.get_job(1)["job_type"])).is_equal(MinerJobs.Type.IDLE)
+	assert_dict(jobs.assign_group([1], MinerJobs.Type.DIG, tiles, LEFT)).is_empty()
+	assert_int(int(units.get_node("Troop_1").get_miner_job()["job_type"])).is_equal(MinerJobs.Type.IDLE)
 
 func test_miners_are_listed_by_team_and_only_while_alive() -> void:
 	_miner(3, 10)
@@ -208,14 +193,7 @@ func test_miners_are_listed_by_team_and_only_while_alive() -> void:
 	_miner(4, 16).current_health = 0
 	assert_array(jobs.get_miners(LEFT).map(func(m: Dictionary) -> int: return m["unit_id"])).contains_exactly([1, 3])
 	assert_bool(jobs.has_work(LEFT)).is_false()
-	jobs.assign(3, jobs.make_dig(3, _column(10, 1), false))
+	jobs.assign(3, jobs.make_dig(3, _column(10, 1)))
 	assert_bool(jobs.has_work(LEFT)).is_true()
 	assert_bool(jobs.has_work(RIGHT)).is_false()
 	assert_dict(jobs.get_assigned_dig_tiles(LEFT)).is_equal({3: {Vector2i(10, SURFACE): true}})
-
-func test_new_miners_get_a_color_nobody_has() -> void:
-	for i in range(MinerJobs.COLORS.size() - 1):
-		_miner(i + 1, 5 + i).set_miner_top_color(MinerJobs.COLORS[i])
-	assert_that(jobs.pick_color()).is_equal(MinerJobs.COLORS[-1])
-	_miner(50, 20).set_miner_top_color(MinerJobs.COLORS[-1])
-	assert_that(jobs.pick_color()).is_equal(MinerJobs.COLORS[0])

@@ -146,6 +146,12 @@ nobody may arrive again. `winner` ends the match, after which each peer must sho
 `finale_animations`. `grunt_reactions.json` uses all of these, and `brute_reactions.json`
 does the same for the Brute, whose blows need no simulating.
 
+`jobs` gives Miners work 2.5 s in, once their `move_to` is done: unit id to `{"dig": [...]}`
+or `{"harvest": [...]}`. All gold on the map counts as found by then. A Miner with a full
+load is listed as `loaded_walk_left` and so on, and `sack` is the one he leaves at the
+Hall. With `client_auto_harvest`, the client asks for auto-harvest on its Miner with that
+unit id, and `auto_harvest` is listed once a peer sees it on. `miner_reactions.json` uses this to show everything a Miner does.
+
 With `type: "troop_crowd"`, every troop moves to the same `tile`. Once they settle, the
 client disconnects and returns. Both peers must draw the same arrangement before and
 after, with no two troops in the same spot. Use generated terrain here: a rejoining

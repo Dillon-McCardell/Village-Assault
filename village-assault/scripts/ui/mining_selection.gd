@@ -10,7 +10,7 @@ extends RefCounted
 
 signal changed
 
-enum State { INACTIVE, PICKING_MINER, JOB_PROMPT, SELECTING_DIG, SELECTING_HARVEST, CONFIRMED }
+enum State { INACTIVE, SELECTING_DIG, SELECTING_HARVEST, CONFIRMED }
 
 ## Read these freely, but change them only through the functions below.
 var state: State = State.INACTIVE
@@ -20,7 +20,6 @@ var dig_tiles: Dictionary = {}
 var ore_tiles: Dictionary = {}
 ## The `dig_tiles` no Miner could reach. Shown in red, and left out of the order.
 var unreachable_tiles: Dictionary = {}
-var auto_harvest: bool = false
 
 var _territory: TerritoryManager
 var _menu: MiningMenu
@@ -36,68 +35,25 @@ func _init(territory: TerritoryManager, menu: MiningMenu) -> void:
 	_territory = territory
 	_menu = menu
 
-## Whether the player is choosing a Miner, a job or tiles, so clicks belong to this.
+## Whether the player is marking tiles, so clicks belong to this.
 func is_active() -> bool:
-	return state != State.INACTIVE and state != State.CONFIRMED
-
-func is_marking() -> bool:
 	return state == State.SELECTING_DIG or state == State.SELECTING_HARVEST
-
-## Lets the player pick one of `miners`, as listed by MinerJobs.get_miners().
-func pick_from(miners: Array) -> void:
-	_clear()
-	_menu.show_pickaxe_state()
-	_menu.show_miner_picker(miners)
-	_enter(State.PICKING_MINER)
-
-## Asks what this Miner should do, starting from the job it has.
-func edit(unit_id: int, job: Dictionary) -> void:
-	var had_auto_harvest := auto_harvest
-	_clear()
-	unit_ids = [unit_id]
-	# A job of another kind leaves the checkbox as the player last set it.
-	auto_harvest = had_auto_harvest
-	match int(job.get("job_type", MinerJobs.Type.IDLE)):
-		MinerJobs.Type.DIG:
-			auto_harvest = job["dig_auto_harvest_first_ore"]
-			for tile in MinerJobs.to_tiles(job["dig_tiles"]):
-				dig_tiles[tile] = true
-		MinerJobs.Type.HARVEST:
-			for tile in MinerJobs.to_tiles(job["assigned_ore_tiles"]):
-				ore_tiles[tile] = true
-	_find_unreachable()
-	_menu.show_job_prompt(auto_harvest)
-	_enter(State.JOB_PROMPT)
 
 ## Starts marking for Miners chosen on the map, with nothing marked yet.
 func begin(chosen_unit_ids: Array[int], marking_state: State) -> void:
 	_clear()
 	unit_ids = chosen_unit_ids.duplicate()
-	_menu.show_confirm_state()
+	_menu.show_buttons()
 	_enter(marking_state)
-
-func choose_dig(harvest_first_ore: bool) -> void:
-	if unit_ids.is_empty():
-		return
-	auto_harvest = harvest_first_ore
-	_find_unreachable()
-	_menu.show_confirm_state()
-	_enter(State.SELECTING_DIG)
-
-func choose_harvest() -> void:
-	if unit_ids.is_empty():
-		return
-	_menu.show_confirm_state()
-	_enter(State.SELECTING_HARVEST)
 
 ## `has_work` is whether any of the player's Miners has a job, which stays on show.
 func cancel(has_work: bool) -> void:
 	_clear()
-	_menu.show_pickaxe_state()
+	_menu.hide_buttons()
 	_enter(State.CONFIRMED if has_work else State.INACTIVE)
 
-## Ends the selection and returns what was ordered: `unit_ids`, `job_type`, `tiles` and
-## `auto_harvest`. Empty when no Miner is chosen.
+## Ends the selection and returns what was ordered: `unit_ids`, `job_type` and `tiles`.
+## Empty when no Miner is chosen.
 func take_order() -> Dictionary:
 	if unit_ids.is_empty():
 		return {}
@@ -105,7 +61,6 @@ func take_order() -> Dictionary:
 		"unit_ids": unit_ids.duplicate(),
 		"job_type": MinerJobs.Type.IDLE,
 		"tiles": [] as Array[Vector2i],
-		"auto_harvest": auto_harvest,
 	}
 	order["unit_ids"].sort()
 	if state == State.SELECTING_DIG:
@@ -117,7 +72,7 @@ func take_order() -> Dictionary:
 		order["job_type"] = MinerJobs.Type.HARVEST
 		order["tiles"].assign(ore_tiles.keys())
 	_clear()
-	_menu.show_pickaxe_state()
+	_menu.hide_buttons()
 	_enter(State.CONFIRMED)
 	return order
 
@@ -190,21 +145,24 @@ func drop_explored_caves() -> void:
 	changed.emit()
 
 ## Shows the marks, or the jobs Miners already have when nothing is being dug up.
-## `assigned` holds dig tiles and `colors` a color, both by unit id.
-func draw(assigned: Dictionary, colors: Dictionary) -> void:
-	var color: Color = colors.get(unit_ids[0], Color.WHITE) if not unit_ids.is_empty() else Color.WHITE
+## `assigned` holds dig tiles by unit id, and `is_selected` tells whose tiles stand out.
+func draw(assigned: Dictionary, is_selected: Callable) -> void:
+	var selected: Dictionary = {}
+	var others: Dictionary = {}
+	for unit_id: int in assigned:
+		(selected if is_selected.call(unit_id) or unit_ids.has(unit_id) else others).merge(assigned[unit_id])
 	# This runs every tick and rebuilding the overlay layers is slow, so only do it when
 	# something changed here or someone else changed the layers.
-	var signature := hash([state, dig_tiles, unreachable_tiles, ore_tiles.keys(), assigned, colors, color])
+	var signature := hash([state, dig_tiles, unreachable_tiles, ore_tiles.keys(), selected, others])
 	var overlay := _territory.mining_overlay
 	if signature == _drawn_signature and overlay.revision == _drawn_revision:
 		return
 	overlay.clear()
 	if state == State.SELECTING_DIG:
-		overlay.show_draft(dig_tiles, color)
+		overlay.show_draft(dig_tiles)
 		overlay.show_invalid(unreachable_tiles)
 	elif state != State.INACTIVE:
-		overlay.show_assigned(assigned, colors)
+		overlay.show_jobs(selected, others)
 	if state == State.SELECTING_HARVEST:
 		overlay.show_queue(ore_tiles.keys())
 	_drawn_signature = signature
@@ -219,7 +177,6 @@ func _clear() -> void:
 	dig_tiles.clear()
 	ore_tiles.clear()
 	unreachable_tiles.clear()
-	auto_harvest = false
 	end_stroke()
 
 ## Protected ground can be marked too. It turns red, which says why it can't be dug.

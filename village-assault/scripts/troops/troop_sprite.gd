@@ -243,6 +243,7 @@ func advance(delta: float) -> void:
 		_hurt_pending = false
 		_since_hurt = 0.0
 		_play(LADDER_HURT if _on_ladder or _attack_animation in [LADDER_UP, LADDER_DOWN] else HURT, true)
+	var task := _get_task_animation()
 	var hurting := animation == HURT or (animation == LADDER_HURT and _is_at_ladder())
 	if _knock_phase != _troop.KnockPhase.NONE:
 		_show_knockdown()
@@ -252,6 +253,8 @@ func advance(delta: float) -> void:
 		if _attacking:
 			animation = _attack_animation
 			animation_time = _attack_time
+		elif task != &"":
+			_play(task)
 		elif _on_ladder:
 			_show_climb()
 		elif _is_dropping():
@@ -289,6 +292,11 @@ func advance(delta: float) -> void:
 		position.y -= roundf(_fall_lag)
 	position += crowd
 	_show_frame()
+
+## What a troop with work of its own is busy with, before climbing, falling or walking.
+## Empty for everyone else.
+func _get_task_animation() -> StringName:
+	return &""
 
 ## Just above the head in the current frame. Rolling keeps it level, because his
 ## head goes all the way around.

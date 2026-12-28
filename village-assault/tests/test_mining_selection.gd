@@ -1,5 +1,5 @@
 ## Feature: mining-selection
-## Scene-level tests for miner picker, per-miner mining UI, and validation flow.
+## Scene-level tests for the Role menu, marking tiles, and validation flow.
 extends GdUnitTestSuite
 
 ## A map with plain dirt three tiles down in columns 12 and 14.
@@ -52,18 +52,6 @@ func _open_role_menu(game: Node, unit_ids: Array = [1]) -> void:
 func _role_menu(game: Node) -> PanelContainer:
 	return game.troop_command_ui.get_role_menu_panel() as PanelContainer
 
-func _picker_panel(game: Node) -> Panel:
-	return (_mining_menu(game) as Control).get_picker_panel() as Panel
-
-func _picker_grid(game: Node) -> GridContainer:
-	return (_mining_menu(game) as Control).get_picker_grid() as GridContainer
-
-func _job_panel(game: Node) -> Panel:
-	return (_mining_menu(game) as Control).get_job_panel() as Panel
-
-func _job_checkbox(game: Node) -> CheckBox:
-	return (_mining_menu(game) as Control).get_job_auto_checkbox() as CheckBox
-
 func _sample_ground_tile(game: Node, tile_x: int = 12, extra_depth: int = 0) -> Vector2i:
 	var territory := game.get_node("TerritoryManager") as TerritoryManager
 	return Vector2i(tile_x, territory.get_surface_tile_y_at_x(float(tile_x * territory.tile_size)) + extra_depth)
@@ -90,9 +78,8 @@ func _mouse_motion_event(position: Vector2) -> InputEventMouseMotion:
 	event.button_mask = MOUSE_BUTTON_MASK_LEFT
 	return event
 
-func _spawn_miner(game: Node, unit_id: int, color: Color) -> Node2D:
+func _spawn_miner(game: Node, unit_id: int) -> Node2D:
 	var payload: Dictionary = game.get_troop_spawn_payload("troop_miner")
-	payload["miner_top_color"] = color
 	game.spawn_unit(Vector2(32 * unit_id, 0), GameState.Team.LEFT, "troop_miner", unit_id, payload)
 	return game.get_unit_by_id(unit_id)
 
@@ -105,16 +92,18 @@ func _spawn_troop(game: Node, item_id: String, unit_id: int, team: int, tile_x: 
 	troop.position = territory.troop_stand_tile_to_world_position(stand_tile, int(troop.get("_troop_occupancy_width_tiles")))
 	return troop
 
+## What the player gets from the Role menu with these Miners selected.
+func _mark(game: Node, action_id: String, unit_id: int) -> void:
+	game.troop_selection.select([unit_id])
+	game._on_role_action_requested(action_id, [unit_id])
+
 func _shop_button(game: Node) -> Button:
 	var shop_menu := game.get_node("CanvasLayer/UI/ShopMenu")
 	return shop_menu._origin_button as Button
 
-func _press_job_button(game: Node, button_name: String) -> void:
-	(_job_panel(game).find_child(button_name, true, false) as Button).emit_signal("pressed")
-
 func test_role_actions_button_opens_capability_driven_miner_actions() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 
 	_open_role_menu(game)
 
@@ -122,15 +111,51 @@ func test_role_actions_button_opens_capability_driven_miner_actions() -> void:
 	assert_bool(_role_menu(game).visible).is_true()
 	assert_bool(game.troop_command_ui.get_role_action_button("miner_dig") != null).is_true()
 	assert_bool(game.troop_command_ui.get_role_action_button("miner_harvest") != null).is_true()
-	assert_bool(_picker_panel(game).visible).is_false()
-	assert_bool((_mining_menu(game).get_origin_button() as Button).visible).is_false()
+	assert_bool((_mining_menu(game).get_confirm_button() as Button).visible).is_false()
+
+	_clear_node(game)
+	_reset_runtime_state()
+
+func test_auto_harvest_is_set_from_the_role_menu_for_one_miner_or_a_group() -> void:
+	var game := _start_host_game()
+	var first := _spawn_miner(game, 1)
+	var second := _spawn_miner(game, 2)
+	GameState.local_team = GameState.Team.LEFT
+	var ui: TroopCommandUI = game.troop_command_ui
+	var refresh := func() -> CheckBox:
+		game.troop_selection.refresh()
+		return ui.get_role_action_button("miner_auto_harvest") as CheckBox
+
+	_open_role_menu(game, [1])
+	assert_bool(refresh.call().button_pressed).is_false()
+	refresh.call().button_pressed = true
+	assert_bool(first.auto_harvest).is_true()
+	assert_bool(second.auto_harvest).is_false()
+	assert_bool(_role_menu(game).visible).is_true()
+	assert_bool(refresh.call().button_pressed).is_true()
+
+	# Only one of these two has it on, so pressing it turns it on for both.
+	game.troop_selection.select([1, 2])
+	assert_bool(refresh.call().button_pressed).is_false()
+	refresh.call().button_pressed = true
+	assert_bool(first.auto_harvest and second.auto_harvest).is_true()
+	assert_bool(refresh.call().button_pressed).is_true()
+	refresh.call().button_pressed = false
+	assert_bool(first.auto_harvest or second.auto_harvest).is_false()
+
+	# It survives a new job, and only his own player can change it.
+	refresh.call().button_pressed = true
+	first.set_miner_job(game.miner_jobs.make_dig(1, [_sample_ground_tile(game)] as Array[Vector2i]))
+	assert_bool(first.auto_harvest).is_true()
+	assert_bool(game.miner_jobs.set_auto_harvest([1, 2], false, GameState.Team.RIGHT)).is_false()
+	assert_bool(first.auto_harvest).is_true()
 
 	_clear_node(game)
 	_reset_runtime_state()
 
 func test_pressing_role_actions_again_closes_grouped_menu() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 
 	_open_role_menu(game)
 	assert_bool(_role_menu(game).visible).is_true()
@@ -145,7 +170,7 @@ func test_pressing_role_actions_again_closes_grouped_menu() -> void:
 
 func test_pressing_other_button_closes_role_actions_menu() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 
 	_open_role_menu(game)
 	assert_bool(_role_menu(game).visible).is_true()
@@ -161,8 +186,8 @@ func test_pressing_other_button_closes_role_actions_menu() -> void:
 
 func test_grouped_dig_action_targets_all_active_eligible_miners() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
-	_spawn_miner(game, 2, Color(0.2, 0.9, 0.4, 1.0))
+	_spawn_miner(game, 1)
+	_spawn_miner(game, 2)
 	_spawn_troop(game, "troop_grunt", 3, GameState.Team.LEFT, 18)
 
 	_open_role_menu(game, [1, 2, 3])
@@ -171,16 +196,16 @@ func test_grouped_dig_action_targets_all_active_eligible_miners() -> void:
 	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.SELECTING_DIG)
 	assert_array(game.mining_selection.unit_ids).contains_exactly([1, 2])
 	assert_bool(_role_menu(game).visible).is_false()
-	assert_bool((_mining_menu(game).get_origin_button() as Button).visible).is_true()
+	assert_bool((_mining_menu(game).get_confirm_button() as Button).visible).is_true()
 
 	_clear_node(game)
 	_reset_runtime_state()
 
 func test_host_partitions_one_dig_plan_across_selected_miners_deterministically() -> void:
 	var game := _start_host_game()
-	var first := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
-	var second := _spawn_miner(game, 2, Color(0.2, 0.9, 0.4, 1.0))
-	var third := _spawn_miner(game, 3, Color(0.9, 0.7, 0.2, 1.0))
+	var first := _spawn_miner(game, 1)
+	var second := _spawn_miner(game, 2)
+	var third := _spawn_miner(game, 3)
 	second.position = first.position
 	third.position = first.position
 	first.issue_tactical_order(TacticalOrder.ADVANCE)
@@ -196,7 +221,6 @@ func test_host_partitions_one_dig_plan_across_selected_miners_deterministically(
 		[3, 1, 2],
 		MinerJobs.Type.DIG,
 		tiles,
-		false,
 		GameState.Team.LEFT
 	)
 
@@ -223,7 +247,6 @@ func test_group_miner_job_rejects_troops_owned_by_another_team() -> void:
 		[9],
 		MinerJobs.Type.DIG,
 		tiles,
-		false,
 		GameState.Team.LEFT
 	)
 
@@ -235,115 +258,49 @@ func test_group_miner_job_rejects_troops_owned_by_another_team() -> void:
 	_clear_node(game)
 	_reset_runtime_state()
 
-func test_selecting_miner_enters_tile_selection_for_that_miner() -> void:
-	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
-
-	game.open_miner_picker()
-	(_picker_grid(game).get_child(0) as Button).emit_signal("pressed")
-
-	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.JOB_PROMPT)
-	assert_int(game.mining_selection.unit_ids[0]).is_equal(1)
-	assert_bool(_job_panel(game).visible).is_true()
-
-	_clear_node(game)
-	_reset_runtime_state()
-
-func test_clicking_picker_slot_selects_miner() -> void:
-	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
-
-	game.open_miner_picker()
-	var slot := _picker_grid(game).get_child(0) as Button
-	slot.emit_signal("pressed")
-
-	assert_int(game.mining_selection.unit_ids[0]).is_equal(1)
-	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.JOB_PROMPT)
-
-	_clear_node(game)
-	_reset_runtime_state()
-
-func test_job_prompt_allows_dig_and_harvest_paths() -> void:
-	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
-
-	game.open_miner_picker()
-	(_picker_grid(game).get_child(0) as Button).emit_signal("pressed")
-	assert_bool(_job_panel(game).visible).is_true()
-	assert_bool(_job_checkbox(game).button_pressed).is_false()
-
-	_job_checkbox(game).button_pressed = true
-	_press_job_button(game, "DigButton")
-	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.SELECTING_DIG)
-
-	game.cancel_mining_selection()
-	game.open_miner_picker()
-	(_picker_grid(game).get_child(0) as Button).emit_signal("pressed")
-	_press_job_button(game, "HarvestButton")
-	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.SELECTING_HARVEST)
-
-	_clear_node(game)
-	_reset_runtime_state()
-
-func test_picker_uses_live_miner_color_from_unit() -> void:
-	var game := _start_host_game()
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
-	miner.miner_top_color = Color(0.95, 0.45, 0.75, 1.0)
-
-	game.open_miner_picker()
-
-	var slot := _picker_grid(game).get_child(0) as Button
-	var wrapper := slot.get_child(0) as Control
-	var top_rect := wrapper.get_child(1) as ColorRect
-	assert_float(top_rect.color.r).is_equal_approx(0.95, 0.001)
-	assert_float(top_rect.color.g).is_equal_approx(0.45, 0.001)
-	assert_float(top_rect.color.b).is_equal_approx(0.75, 0.001)
-
-	_clear_node(game)
-	_reset_runtime_state()
-
 func test_confirmed_selection_is_stored_per_miner_and_shown_in_passive_view() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
-	_spawn_miner(game, 2, Color(0.2, 0.9, 0.4, 1.0))
+	_spawn_miner(game, 1)
+	_spawn_miner(game, 2)
 	var tile_a := _sample_ground_tile(game, 12)
 	var tile_b := _sample_ground_tile(game, 13)
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 1)
 	game.mining_selection.toggle_dig(tile_a)
 	game.confirm_mining_selection()
-	game.select_miner_for_mining(2)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 2)
 	game.mining_selection.toggle_dig(tile_b)
 	game.confirm_mining_selection()
 
 	var all_tiles: Dictionary = game.miner_jobs.get_assigned_dig_tiles(GameState.local_team)
 	assert_bool((all_tiles.get(1, {}) as Dictionary).has(tile_a)).is_true()
 	assert_bool((all_tiles.get(2, {}) as Dictionary).has(tile_b)).is_true()
+	# Miner 2 is still selected, so its tiles stand out from the others.
 	var territory: TerritoryManager = game.territory_manager
-	assert_int(territory.tile_map.get_cell_source_id(
-		territory.MINING_COMMITTED_LAYER_START, tile_a
-	)).is_equal(MiningOverlay.TILE_SOURCE)
-	assert_vector(territory.tile_map.get_cell_atlas_coords(
-		territory.MINING_COMMITTED_LAYER_START, tile_a
-	)).is_equal(Vector2i(MiningOverlay.Mask.ASSIGNED, 0))
-	assert_float(game.territory_manager.tile_map.get_layer_modulate(game.territory_manager.MINING_COMMITTED_LAYER_START).a).is_equal_approx(
-		MiningOverlay.ASSIGNED_ALPHA,
-		0.001
-	)
+	for shown: Array in [
+		[territory.MINING_OTHER_JOBS_LAYER, tile_a, MiningOverlay.OTHER_JOB_ALPHA],
+		[territory.MINING_SELECTED_JOBS_LAYER, tile_b, MiningOverlay.SELECTED_JOB_ALPHA],
+	]:
+		assert_array(territory.tile_map.get_used_cells(shown[0])).contains_exactly([shown[1]])
+		assert_vector(territory.tile_map.get_cell_atlas_coords(shown[0], shown[1])).is_equal(
+			Vector2i(MiningOverlay.Mask.ASSIGNED, 0)
+		)
+		assert_float(territory.tile_map.get_layer_modulate(shown[0]).a).is_equal_approx(shown[2], 0.001)
+
+	game.troop_selection.select([1])
+	game._draw_mining_selection()
+	assert_array(territory.tile_map.get_used_cells(territory.MINING_SELECTED_JOBS_LAYER)).contains_exactly([tile_a])
 
 	_clear_node(game)
 	_reset_runtime_state()
 
 func test_invalid_unreachable_tiles_highlight_red_and_are_removed_on_confirm() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 	var valid_tile := _sample_ground_tile(game, 12)
 	var invalid_tile := _sample_ground_tile(game, 12, 2)
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 1)
 	game.mining_selection.toggle_dig(valid_tile)
 	game.mining_selection.toggle_dig(invalid_tile)
 
@@ -370,15 +327,14 @@ func test_invalid_unreachable_tiles_highlight_red_and_are_removed_on_confirm() -
 func test_hidden_cave_air_clicks_and_drags_like_unexplored_terrain() -> void:
 	var game := _start_host_game(PLAIN_DIRT_SEED)
 	GameState.local_team = GameState.Team.LEFT
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 	var territory: TerritoryManager = game.territory_manager
 	var surface_tile := _sample_ground_tile(game, 12)
 	var hidden_tile := _sample_ground_tile(game, 12, 3)
 	var control_tile := _sample_ground_tile(game, 14, 3)
 	territory.destroy_tile(hidden_tile)
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 1)
 
 	# Clicking hidden cave air behaves exactly like clicking the solid control
 	# tile: both enter the draft and both read as unreachable for now.
@@ -412,13 +368,12 @@ func test_hidden_cave_air_clicks_and_drags_like_unexplored_terrain() -> void:
 func test_discovery_prunes_explored_air_from_draft_for_owning_team_only() -> void:
 	var game := _start_host_game(PLAIN_DIRT_SEED)
 	GameState.local_team = GameState.Team.LEFT
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 	var territory: TerritoryManager = game.territory_manager
 	var hidden_tile := _sample_ground_tile(game, 12, 3)
 	territory.destroy_tile(hidden_tile)
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 1)
 	for extra_depth in range(0, 3):
 		game.mining_selection.toggle_dig(_sample_ground_tile(game, 12, extra_depth))
 	game.mining_selection.toggle_dig(hidden_tile)
@@ -449,14 +404,14 @@ func test_discovery_prunes_explored_air_from_draft_for_owning_team_only() -> voi
 func test_committed_dig_job_keeps_hidden_air_until_owning_team_explores_it() -> void:
 	var game := _start_host_game(PLAIN_DIRT_SEED)
 	GameState.local_team = GameState.Team.LEFT
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var miner := _spawn_miner(game, 1)
 	var territory: TerritoryManager = game.territory_manager
 	miner.position = territory.stand_tile_to_world_position(_sample_ground_tile(game, 10) + Vector2i.UP)
 	var solid_tile := _sample_ground_tile(game, 12, 2)
 	var hidden_tile := _sample_ground_tile(game, 12, 3)
 	territory.destroy_tile(hidden_tile)
 	var dig_order: Array[Vector2i] = [solid_tile, hidden_tile]
-	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order, false))
+	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order))
 
 	miner._physics_process(0.01)
 	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_true()
@@ -480,7 +435,7 @@ func test_host_validates_hidden_air_dig_tiles_per_requesting_team() -> void:
 	var hidden_tile := _sample_ground_tile(game, 12, 3)
 	territory.destroy_tile(hidden_tile)
 	var dig_order: Array[Vector2i] = [hidden_tile]
-	var payload: Dictionary = game.miner_jobs.make_dig(1, dig_order, false)
+	var payload: Dictionary = game.miner_jobs.make_dig(1, dig_order)
 
 	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.LEFT)).is_true()
 	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.RIGHT)).is_true()
@@ -498,12 +453,11 @@ func _job_dig_tiles(miner: Node2D) -> Array:
 
 func test_miner_assignment_mines_tile_into_underground_air() -> void:
 	var game := _start_host_game()
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var miner := _spawn_miner(game, 1)
 	var tile := _sample_ground_tile(game, 12)
 	miner.position = game.territory_manager.tile_to_world_center(Vector2i(tile.x, tile.y - 1))
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 1)
 	game.mining_selection.toggle_dig(tile)
 	game.confirm_mining_selection()
 
@@ -571,11 +525,10 @@ func test_move_command_rejects_enemy_owned_troops() -> void:
 func test_tactical_order_cancels_active_miner_job() -> void:
 	var game := _start_host_game()
 	GameState.local_team = GameState.Team.LEFT
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var miner := _spawn_miner(game, 1)
 	var tile := _sample_ground_tile(game, 12)
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 1)
 	game.mining_selection.toggle_dig(tile)
 	game.confirm_mining_selection()
 	assert_int(int(miner.get_miner_job().get("job_type", MinerJobs.Type.IDLE))).is_equal(MinerJobs.Type.DIG)
@@ -620,13 +573,13 @@ func test_underground_move_requires_explored_air() -> void:
 
 func test_miner_digging_only_explores_fog_from_the_troop_vision_scan() -> void:
 	var game := _start_host_game()
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var miner := _spawn_miner(game, 1)
 	var tile := _sample_ground_tile(game, 12, 1)
 	var stand_tile := tile + Vector2i.UP
 	game.territory_manager.destroy_tile(stand_tile)
 	miner.position = game.territory_manager.stand_tile_to_world_position(stand_tile)
 	var dig_order: Array[Vector2i] = [tile]
-	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order, false))
+	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order))
 
 	for _i in range(12):
 		miner._physics_process(0.5)
@@ -751,13 +704,13 @@ func test_game_snapshot_includes_revealed_fog_snapshot() -> void:
 
 func test_miner_falls_after_destroying_supporting_block() -> void:
 	var game := _start_host_game()
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var miner := _spawn_miner(game, 1)
 	var support_tile := _sample_ground_tile(game, 12)
 	var stand_tile := support_tile + Vector2i.UP
 	miner.position = game.territory_manager.stand_tile_to_world_position(stand_tile)
 	game.territory_manager._tile_health[support_tile] = 1
 	var dig_order: Array[Vector2i] = [support_tile]
-	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order, false))
+	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order))
 
 	var start_y := miner.position.y
 	miner._physics_process(0.5)
@@ -776,11 +729,10 @@ func test_miner_falls_after_destroying_supporting_block() -> void:
 
 func test_left_click_toggles_ground_tile_only_while_selecting() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 	var tile := _sample_ground_tile(game)
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 1)
 	var click_position := _tile_screen_position(game, tile)
 	game._input(_left_mouse_button_event(click_position, true))
 	game._input(_left_mouse_button_event(click_position, false))
@@ -792,7 +744,7 @@ func test_left_click_toggles_ground_tile_only_while_selecting() -> void:
 
 func test_harvest_selection_shows_numbered_overlay_and_hides_on_confirm_or_cancel() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 	var ore_a := _sample_gold_tile(game)
 	var ore_b := ore_a
 	for raw_tile in game.territory_manager.get_gold_tiles().keys():
@@ -801,8 +753,7 @@ func test_harvest_selection_shows_numbered_overlay_and_hides_on_confirm_or_cance
 			break
 	game.territory_manager.reveal_ore_tiles_for_team(GameState.Team.LEFT, [ore_a, ore_b])
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "HarvestButton")
+	_mark(game, "miner_harvest", 1)
 	game.mining_selection.toggle_ore(ore_a)
 	game.mining_selection.toggle_ore(ore_b)
 
@@ -812,9 +763,9 @@ func test_harvest_selection_shows_numbered_overlay_and_hides_on_confirm_or_cance
 	game.confirm_mining_selection()
 	assert_bool(game.territory_manager.mining_overlay.queue.is_empty()).is_true()
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "HarvestButton")
-	assert_array(game.territory_manager.mining_overlay.queue).is_equal([ore_a, ore_b])
+	_mark(game, "miner_harvest", 1)
+	game.mining_selection.toggle_ore(ore_b)
+	assert_array(game.territory_manager.mining_overlay.queue).is_equal([ore_b])
 
 	game.cancel_mining_selection()
 	assert_bool(game.territory_manager.mining_overlay.queue.is_empty()).is_true()
@@ -824,11 +775,10 @@ func test_harvest_selection_shows_numbered_overlay_and_hides_on_confirm_or_cance
 
 func test_hidden_ore_cannot_be_selected_for_harvest() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 	var ore_tile := _sample_gold_tile(game)
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "HarvestButton")
+	_mark(game, "miner_harvest", 1)
 	assert_bool(game.mining_selection.toggle_ore(ore_tile)).is_false()
 	assert_array(game.mining_selection.ore_tiles.keys()).is_empty()
 
@@ -837,7 +787,7 @@ func test_hidden_ore_cannot_be_selected_for_harvest() -> void:
 
 func test_harvest_confirm_commits_ordered_ore_queue() -> void:
 	var game := _start_host_game()
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var miner := _spawn_miner(game, 1)
 	var ore_a := _sample_gold_tile(game)
 	var ore_b := ore_a
 	for raw_tile in game.territory_manager.get_gold_tiles().keys():
@@ -846,8 +796,7 @@ func test_harvest_confirm_commits_ordered_ore_queue() -> void:
 			break
 	game.territory_manager.reveal_ore_tiles_for_team(GameState.Team.LEFT, [ore_a, ore_b])
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "HarvestButton")
+	_mark(game, "miner_harvest", 1)
 	game.mining_selection.toggle_ore(ore_a)
 	game.mining_selection.toggle_ore(ore_b)
 	game.confirm_mining_selection()
@@ -861,11 +810,10 @@ func test_harvest_confirm_commits_ordered_ore_queue() -> void:
 
 func test_role_actions_menu_is_available_again_after_confirm() -> void:
 	var game := _start_host_game()
-	_spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	_spawn_miner(game, 1)
 	var tile := _sample_ground_tile(game, 12)
 
-	game.select_miner_for_mining(1)
-	_press_job_button(game, "DigButton")
+	_mark(game, "miner_dig", 1)
 	game.mining_selection.toggle_dig(tile)
 	game.confirm_mining_selection()
 
@@ -879,7 +827,7 @@ func test_role_actions_menu_is_available_again_after_confirm() -> void:
 
 func test_full_harvest_miner_does_not_deposit_without_reaching_base() -> void:
 	var game := _start_host_game()
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var miner := _spawn_miner(game, 1)
 	var ore_tile := _sample_gold_tile(game)
 	game.territory_manager.reveal_ore_tiles_for_team(GameState.Team.LEFT, [ore_tile])
 
@@ -916,7 +864,7 @@ func test_full_harvest_miner_does_not_deposit_without_reaching_base() -> void:
 
 func test_single_ore_depletion_keeps_the_job_until_deposit() -> void:
 	var game := _start_host_game()
-	var miner := _spawn_miner(game, 1, Color(0.2, 0.7, 0.9, 1.0))
+	var miner := _spawn_miner(game, 1)
 	var ore_tile := Vector2i(-1, -1)
 	for raw_tile in game.territory_manager.get_gold_tiles().keys():
 		var candidate: Vector2i = raw_tile
@@ -979,7 +927,7 @@ func test_single_ore_depletion_keeps_the_job_until_deposit() -> void:
 
 func test_unreachable_ore_does_not_take_damage_or_fill_cargo() -> void:
 	var game := _start_host_game()
-	var miner := _spawn_miner(game, 1, Color.WHITE)
+	var miner := _spawn_miner(game, 1)
 	var territory: TerritoryManager = game.territory_manager
 	var ore := _sample_gold_tile(game)
 	for x in range(ore.x - 2, ore.x + 3):

@@ -364,6 +364,12 @@ func _validate_automation(
 			_validate_point_list(automation["ladders"], "automation.ladders", width, height, validation_errors)
 		if automation.has("dig"):
 			_validate_point_list(automation["dig"], "automation.dig", width, height, validation_errors)
+		for unit_id: String in automation.get("jobs", {}):
+			var job: Dictionary = automation["jobs"][unit_id]
+			if job.keys() != ["dig"] and job.keys() != ["harvest"]:
+				validation_errors.append("automation.jobs must give each Miner either dig or harvest")
+				continue
+			_validate_point_list(job.values()[0], "automation.jobs", width, height, validation_errors)
 		for side: Variant in automation.get("buy", []) + ([automation["winner"]] if automation.has("winner") else []):
 			if side not in ["left", "right"]:
 				validation_errors.append("troop_animation buy and winner must name left or right")

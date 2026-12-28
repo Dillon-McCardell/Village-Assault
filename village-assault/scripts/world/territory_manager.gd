@@ -4,6 +4,10 @@ class_name TerritoryManager
 signal terrain_rebuilt
 signal tile_destroyed(tile_pos: Vector2i)
 signal ore_depleted(tile_pos: Vector2i)
+## A Miner struck this tile, on either peer, just before it opens if that broke it. `from`
+## points to where he stands, and `left` is the share of the tile that is left.
+signal tile_hit(tile_pos: Vector2i, from: Vector2i, left: float)
+signal dig_marks_changed
 signal ladder_placed(tile_pos: Vector2i)
 signal ladders_fell(tiles: Array[Vector2i])
 ## Something the other player's copy needs to know, as described at apply_changes().
@@ -39,6 +43,9 @@ var _gold_tiles: Dictionary = {}
 var _tile_health: Dictionary = {}
 var _ore_health: Dictionary = {}
 var _depleted_ore_tiles: Dictionary = {}
+## Tiles that have been hit and are still there: where from and how much is left, as in
+## tile_hit. Clients know this but not the health behind it.
+var _dig_marks: Dictionary = {}
 ## Placed ladders, in the order they were placed. Their tiles are still air for
 ## everything except standing, climbing and drawing.
 var _ladder_tiles: Dictionary = {}
@@ -51,16 +58,15 @@ var _miner_navigator := MinerNavigator.new()
 var _miner_navigator_stale: bool = true
 var _revealed_ore_tiles_by_team: Dictionary = {}
 
-const MAX_MINER_OVERLAY_LAYERS: int = 6
 const TILE_HEALTH_DEFAULT: int = 2
 const TERRAIN_LAYER: int = 0
 const RESOURCE_LAYER: int = 1
 const UNDERGROUND_LAYER: int = 2
 const MINING_DRAFT_LAYER: int = 3
 const MINING_INVALID_LAYER: int = 4
-const MINING_COMMITTED_LAYER_START: int = 5
-const MINING_COMMITTED_LAYER_END: int = MINING_COMMITTED_LAYER_START + MAX_MINER_OVERLAY_LAYERS - 1
-const LADDER_LAYER: int = MINING_COMMITTED_LAYER_END + 1
+const MINING_OTHER_JOBS_LAYER: int = 5
+const MINING_SELECTED_JOBS_LAYER: int = 6
+const LADDER_LAYER: int = 7
 const TERRAIN_RENDER_Z_INDEX: int = 0
 const RESOURCE_RENDER_Z_INDEX: int = 1
 const UNDERGROUND_RENDER_Z_INDEX: int = 2
@@ -70,7 +76,7 @@ const MINING_OVERLAY_Z_INDEX: int = 10
 const UNDERGROUND_LAYER_MODULATE: Color = Color(0.62, 0.62, 0.62, 1.0)
 const ORE_HEALTH_DEFAULT: int = 100
 ## Queued ore markers draw above the ore, fog and every mining overlay layer.
-const HARVEST_QUEUE_Z_INDEX: int = MINING_OVERLAY_Z_INDEX + 2 + MAX_MINER_OVERLAY_LAYERS
+const HARVEST_QUEUE_Z_INDEX: int = MINING_OVERLAY_Z_INDEX + 4
 
 
 func _ready() -> void:
@@ -301,6 +307,10 @@ func get_tile_health(tile_pos: Vector2i) -> int:
 func get_ore_health(tile_pos: Vector2i) -> int:
 	return int(_ore_health.get(tile_pos, 0))
 
+## Each tile that is partly dug, as [from, left]. See tile_hit.
+func get_dig_marks() -> Dictionary:
+	return _dig_marks
+
 func is_ore_revealed_to_team(tile_pos: Vector2i, team: int) -> bool:
 	var team_lookup: Dictionary = _revealed_ore_tiles_by_team.get(team, {})
 	return team_lookup.has(tile_pos)
@@ -391,10 +401,13 @@ func get_state(team: int) -> Dictionary:
 		"dug": get_destroyed_terrain_tiles(),
 		"ladders": get_ladder_tiles(),
 		"revealed_ore": get_revealed_ore_snapshot(),
+		"dig_marks": _dig_marks.duplicate(true),
 		"fog": fog.get_revealed_fog_snapshot_for_team(team),
 	}
 
 ## Makes this peer's terrain match what the host sent, whether one change or a full state:
+## - `hits`: [tile, from, left] for each, as in tile_hit. `dig_marks` instead lists every
+##   tile that is partly dug, without showing it as new.
 ## - `used_up_ore`, `dug`: tiles that opened.
 ## - `ladders_added`, `ladders_removed`: tiles. `ladders` instead lists all there are.
 ## - `revealed_ore`: tiles by team.
@@ -402,11 +415,17 @@ func get_state(team: int) -> Dictionary:
 ## To add a kind of change, handle it here, report it through `changed` and, if it lasts,
 ## add it to get_state().
 func apply_changes(changes: Dictionary) -> void:
-	# Used-up ore first: digging the same tile would forget that it was ore.
+	# Hits first, while the tiles they broke are still there.
+	for hit: Array in changes.get("hits", []):
+		_note_hit(hit[0], hit[1], hit[2])
+	# Used-up ore before the rest: digging the same tile would forget that it was ore.
 	for tile: Vector2i in changes.get("used_up_ore", []):
 		deplete_ore_tile(tile)
 	for tile: Vector2i in changes.get("dug", []):
 		destroy_tile(tile)
+	if changes.has("dig_marks"):
+		_dig_marks = changes["dig_marks"].duplicate(true)
+		dig_marks_changed.emit()
 	var ladders: Array = changes.get("ladders", [])
 	if changes.has("ladders"):
 		remove_ladders(get_ladder_tiles().filter(func(tile: Vector2i) -> bool: return not ladders.has(tile)))
@@ -777,15 +796,24 @@ func get_troop_ladder_advance_target(
 		return Vector2i(-1, -1)
 	return tile + Vector2i.UP
 
-func apply_tile_damage(tile_pos: Vector2i, amount: int) -> bool:
+## `from` points to where the blow came from.
+func apply_tile_damage(tile_pos: Vector2i, amount: int, from: Vector2i = Vector2i.UP) -> bool:
 	if amount <= 0 or not is_mineable_terrain_tile(tile_pos):
 		return false
 	var remaining_health: int = max(0, get_tile_health(tile_pos) - amount)
+	_note_hit(tile_pos, from, float(remaining_health) / TILE_HEALTH_DEFAULT)
 	if remaining_health <= 0:
 		destroy_tile(tile_pos)
 		return true
 	_tile_health[tile_pos] = remaining_health
 	return false
+
+func _note_hit(tile_pos: Vector2i, from: Vector2i, left: float) -> void:
+	if left > 0.0 and has_ground_at_tile(tile_pos):
+		_dig_marks[tile_pos] = [from, left]
+		dig_marks_changed.emit()
+	tile_hit.emit(tile_pos, from, left)
+	changed.emit({"hits": [[tile_pos, from, left]]}, GameState.Team.NONE)
 
 func destroy_tile(tile_pos: Vector2i) -> void:
 	if not has_ground_at_tile(tile_pos) or is_protected_terrain_tile(tile_pos):
@@ -802,6 +830,8 @@ func _open_tile(tile_pos: Vector2i) -> void:
 	_set_excavation_background(tile_pos)
 	_forget_ore(tile_pos)
 	_tile_health.erase(tile_pos)
+	if _dig_marks.erase(tile_pos):
+		dig_marks_changed.emit()
 	fog.forget_terrain()
 	if not _miner_navigator_stale:
 		_miner_navigator.open_tile(tile_pos)
@@ -855,6 +885,7 @@ func apply_test_terrain_layout(
 		_set_excavation_background(tile)
 		_forget_ore(tile)
 		_tile_health.erase(tile)
+		_dig_marks.erase(tile)
 		_depleted_ore_tiles.erase(tile)
 	for tile in filled_tiles:
 		if not is_tile_in_bounds(tile) or is_bedrock_tile(tile):
@@ -882,10 +913,11 @@ func place_test_ore(tile: Vector2i) -> void:
 	_ore_health[tile] = ORE_HEALTH_DEFAULT
 	tile_map.set_cell(RESOURCE_LAYER, tile, 0, _tiles.pick(TerrainTiles.GOLD, tile, 11))
 
-func apply_ore_damage(tile_pos: Vector2i, amount: int) -> bool:
+func apply_ore_damage(tile_pos: Vector2i, amount: int, from: Vector2i = Vector2i.UP) -> bool:
 	if amount <= 0 or not is_ore_tile(tile_pos):
 		return false
 	var remaining_health: int = max(0, get_ore_health(tile_pos) - amount)
+	_note_hit(tile_pos, from, float(remaining_health) / ORE_HEALTH_DEFAULT)
 	if remaining_health <= 0:
 		deplete_ore_tile(tile_pos)
 		return true
@@ -981,6 +1013,7 @@ func _build_terrain() -> void:
 
 func _reset_terrain_runtime_state() -> void:
 	_rebuild_hall_foundations()
+	_dig_marks.clear()
 	_tile_health.clear()
 	_ore_health.clear()
 	_depleted_ore_tiles.clear()

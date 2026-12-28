@@ -15,3 +15,16 @@ aseprite -b --script-param out=village-assault/assets/effects/summon_smoke.asepr
 
 The troop appears 0.4 s in (`ARRIVAL_HIDDEN_SEC` in `scripts/test_unit.gd`), when the
 smoke is thickest.
+
+`dig_effects.png` is what `DigEffects` draws over the ground, in cells of 16 x 16 px:
+
+| Row | Cells |
+|---|---|
+| 1 | Marks for a tile hit from its left side: soil, then ore with 3/4, 1/2 and 1/4 left |
+| 2 | The same for a tile hit from its top left corner. Both are turned to fit other sides |
+| 3 | The Miner's sack at the Hall: full, half empty, empty. Then the attention mark |
+| 4 | A coin turning, 4 frames |
+
+Chips and the pieces of a broken tile aren't here, because they copy the soil they come
+from. `tools/art/draw_dig_effects.lua` drew it. To change it, edit `dig_effects.aseprite`
+and export it the same way.

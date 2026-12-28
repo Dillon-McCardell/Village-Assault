@@ -208,7 +208,22 @@ const ICONS := {
 		"n...........",
 		"............",
 	],
+	# The level 1 Miner's face under his hat, after miner_lvl1.aseprite.
 	"miner": [
+		"...bbbbBB...",
+		"...uuuuUU...",
+		"...uuuuUU...",
+		"bbbbbbbbbBBB",
+		".B72277777B.",
+		"..72o77oo7..",
+		".2227999722.",
+		".2222992221.",
+		".222oooo221.",
+		".1222oo2221.",
+		"..12222211..",
+		"...112211...",
+	],
+	"mining": [
 		"...SSSSSS...",
 		".SSddddddSS.",
 		"SS...nn...SS",
@@ -364,7 +379,7 @@ const ICONS := {
 	],
 }
 ## Icons that reuse another icon's pixels.
-const ICON_ALIASES := {"attack": "advance", "armor": "defend", "mining": "miner"}
+const ICON_ALIASES := {"attack": "advance", "armor": "defend"}
 
 ## Pass `-- theme` after the PNGs have been imported to rebuild the Theme.
 func _init() -> void:

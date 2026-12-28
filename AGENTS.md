@@ -62,6 +62,17 @@
   apart although they really stand within attack range of each other. The
   hidden `Body` polygon still defines footprint, hitbox and click target. Deaths play
   in `TroopRemains`, because the troop itself is freed at once.
+- `MinerSprite` adds digging, ladders, carrying and calling for attention. All of it comes
+  from the replicated runtime snapshot (`strike`, `cargo_full`, `ladders_built`,
+  `waits_to_build`) and `attack_count`, which each mining hit raises like an attack. On a
+  job he moves straight up and then across (or across and then down), not diagonally, so
+  it tracks those steps itself.
+- A dig job that only gold blocks puts a Miner in `NEEDS_ATTENTION`. It must be gold his
+  team has found, or the mark would give hidden gold away. With `auto_harvest` on, which
+  is a setting of the Miner and not of the job, he harvests that gold instead.
+- `DigEffects` draws loose pieces in front of the troops and above the fog, so it only
+  makes and draws them where this player can see. Otherwise they show how deep a dark
+  cave is.
 - `take_heavy_blow()` knocks a troop back two blocks and down for 1.5 s. The host runs it
   in `_process_knockdown()`, before anything else a troop does, and only `knock_phase`
   and the position are replicated. A kind of troop with work of its own drops it in

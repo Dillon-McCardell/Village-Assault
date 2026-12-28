@@ -1,0 +1,55 @@
+{
+  "name": "Miners dig every way, build ladders, carry gold home, call for attention, fight, and see the result",
+  "map": {
+    "width": 64,
+    "height": 24,
+    "seed": 33,
+    "surface_y": 8,
+    "fill": {"rects": [{"position": [17, 7], "size": [2, 1]}]},
+    "carve": {"rects": [
+      {"position": [26, 14], "size": [4, 1]}, {"position": [48, 14], "size": [3, 1]}, {"position": [56, 8], "size": [1, 6]}
+    ]},
+    "ore": [[10, 8], [43, 8], [51, 14]],
+    "explored": [{"team": "left", "rects": [{"position": [24, 8], "size": [38, 8]}]}]
+  },
+  "troops": [
+    {"team": "left", "type": "troop_miner", "tile": [14, 7], "unit_id": 101},
+    {"team": "left", "type": "troop_miner", "tile": [27, 14], "unit_id": 102},
+    {"team": "left", "type": "troop_miner", "tile": [9, 7], "unit_id": 103, "spawn_payload": {"damage": 1}},
+    {"team": "left", "type": "troop_miner", "tile": [42, 7], "unit_id": 104},
+    {"team": "left", "type": "troop_miner", "tile": [49, 14], "unit_id": 105},
+    {"team": "left", "type": "troop_miner", "tile": [46, 7], "unit_id": 106},
+    {"team": "left", "type": "troop_miner", "tile": [56, 13], "unit_id": 107},
+    {"team": "left", "type": "troop_miner", "tile": [33, 7], "unit_id": 108, "spawn_payload": {"health": 400}},
+    {"team": "right", "type": "troop_grunt", "tile": [36, 7], "unit_id": 201, "spawn_payload": {"health": 400}},
+    {"team": "right", "type": "troop_miner", "tile": [60, 7], "unit_id": 202, "spawn_payload": {"health": 60}}
+  ],
+  "camera": {"default": {"tile": [31, 10], "zoom": 1.6}},
+  "automation": {
+    "type": "troop_animation",
+    "ladders": [[56, 13], [56, 12], [56, 11], [56, 10], [56, 9], [56, 8]],
+    "move_to": {"107": [56, 11], "202": [60, 7]},
+    "heavy_blows": {"202": 1},
+    "jobs": {
+      "101": {"dig": [[21, 8], [21, 9]]},
+      "102": {"dig": [[30, 14], [28, 13], [28, 12]]},
+      "103": {"harvest": [[10, 8]]},
+      "104": {"dig": [[43, 9]]},
+      "105": {"dig": [[52, 14]]},
+      "106": {"dig": [[46, 18]]},
+      "107": {"dig": [[57, 11]]}
+    },
+    "client_auto_harvest": 202,
+    "buy": ["left"],
+    "buy_item": "troop_miner",
+    "reconnect": true,
+    "winner": "left",
+    "animations": [
+      "arrive_right", "walk_right", "climb_right", "roll_right", "dig_right", "dig_up_side_right", "dig_up_shaft_right",
+      "dig_down_side_right", "dig_down_right", "dig_ladder_right", "place_left", "loaded_walk_left",
+      "call_right", "call_low_right", "blocked_right", "attack_right", "hurt_right", "knocked_left", "get_up_left", "sack", "auto_harvest"
+    ],
+    "finale_animations": ["cheer_right", "sulk_left", "auto_harvest"],
+    "timeout_sec": 40
+  }
+}
