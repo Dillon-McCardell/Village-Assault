@@ -18,9 +18,11 @@ Set `ASEPRITE_BIN` if Aseprite isn't at `~/Repos/aseprite/build/bin/aseprite`.
 
 `tools/art/draw_grunt.lua` drew the first `grunt_lvl1.aseprite`, and
 `tools/art/draw_brute.lua` the first `brute_lvl1.aseprite`. They won't replace a file
-unless forced, because that would discard hand edits. The Brute is a jointed figure whose
-parts change order from pose to pose, so his file has a single layer: change poses in the
-script, and use the file for touch-ups.
+unless forced, because that would discard hand edits. The Brute and the Miner are jointed
+figures whose parts change order from pose to pose, so their files have a single layer:
+change poses in the script, and use the file for touch-ups. `tools/art/draw_miner.lua`
+draws both of the Miner's files. Run it once for each, with `--script-param loaded=1` for
+the one with the sack, or the two won't match.
 
 ## Choosing the art for a new troop
 
@@ -41,7 +43,8 @@ animation previews to the troop's GitHub issue instead of committing them.
 - Names end in the troop's level: `grunt_lvl1`. Higher levels should look older and
   meaner. Only level 1 exists so far.
 - One art pixel is one world pixel. The standing body fits the troop's tiles: 16×16 for a
-  Grunt in a 32×32 frame, 32×32 for a Brute in a 124×78 one. Weapons may stick out. The
+  Grunt in a 32×32 frame or a Miner in a 68×68 one, 32×32 for a Brute in a 124×78 one.
+  Weapons may stick out. The
   pivot is in the middle of the frame, which is mirrored to face left.
 - The `body` slice is as wide as the troop's tiles. A sheet too wide for one row continues
   in further pairs of rows.
@@ -84,6 +87,20 @@ set by the game, so the frames must add up to exactly that.
 | `get_up` | Getting up again | Fixed: `GET_UP_SEC`, 0.65 s | Stands and waits |
 | `cheer`, `sulk` | The match is won, or lost or drawn | Loop, 1 to 1.5 s | `idle` |
 
+Only the Miner has these, and he needs all of them. Hits land on the first frame, like
+attacks. The dig swings last `attack_interval`, 1 s.
+
+| Tag | Plays when | Length |
+|---|---|---|
+| `dig`, `dig_up`, `dig_down` | Hitting a tile beside, above or below him | 1 s |
+| `dig_up_side`, `dig_down_side` | Hitting a tile across a corner | 1 s |
+| `dig_up_shaft` | `dig_up` between two walls | 1 s |
+| `dig_ladder` | Hitting a tile beside the ladder he's on | 1 s |
+| `place_ready` | Holding the next piece of ladder until he may place it | Loop |
+| `place` | Setting it down | 0.13 s |
+| `call`, `call_low` | Gold blocks his job, with and without room to jump | Loop |
+| `blocked` | He can't reach the rest of his job | Loop |
+
 These come in sets: `attack_up` with `attack_down`, `fall` with `land`, `cheer` with
 `sulk`, all the `ladder` tags, and `knocked` with `slam`, `lie` and `get_up`.
 
@@ -104,6 +121,12 @@ These come in sets: `attack_up` with `attack_down`, `fall` with `land`, `cheer` 
   drop exactly 1 px per frame. Boots go on the rungs, between the rails.
 - **Ladder fights:** boots stay on one rung, in row 30, or row 22 for `ladder_down`, which
   is drawn 8 px higher to fit the knife below him.
+- **Digging and calling** happen in tunnels one block high and wide, so his hands and arms
+  stay within his tile. Swings may lean 3 or 4 px away from the tile he digs
+  (`DIG_LEAN` in `miner_sprite.gd`); with a wall behind him, the game moves him back.
+  Their hops are drawn into the picture, unlike those of `attack_down` or `cheer`.
+- **The Miner's two sheets** have the same tags and timings, because the game swaps them
+  when he picks up or drops his load.
 - **`knocked`** is drawn level. The game adds the arc.
 - **`lie`** should be about as long as he is tall, flat on the ground, with one leg showing.
 

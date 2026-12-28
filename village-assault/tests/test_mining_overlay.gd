@@ -15,27 +15,27 @@ func test_mining_selection_layers_render_and_clear_independently() -> void:
 	var committed_tile := Vector2i(9, manager._get_surface_height(9))
 
 	manager.mining_overlay.show_draft({draft_tile: true})
-	manager.mining_overlay.show_assigned({1: {committed_tile: true}}, {})
+	manager.mining_overlay.show_jobs({}, {committed_tile: true})
 
 	assert_int(manager.tile_map.get_cell_source_id(
 		manager.MINING_DRAFT_LAYER, draft_tile
 	)).is_equal(MiningOverlay.TILE_SOURCE)
 	assert_int(manager.tile_map.get_cell_source_id(
-		manager.MINING_COMMITTED_LAYER_START, committed_tile
+		manager.MINING_OTHER_JOBS_LAYER, committed_tile
 	)).is_equal(MiningOverlay.TILE_SOURCE)
 	assert_float(manager.tile_map.get_layer_modulate(manager.MINING_DRAFT_LAYER).a).is_equal_approx(
 		MiningOverlay.DRAFT_ALPHA,
 		0.001
 	)
-	assert_float(manager.tile_map.get_layer_modulate(manager.MINING_COMMITTED_LAYER_START).a).is_equal_approx(
-		MiningOverlay.ASSIGNED_ALPHA,
+	assert_float(manager.tile_map.get_layer_modulate(manager.MINING_OTHER_JOBS_LAYER).a).is_equal_approx(
+		MiningOverlay.OTHER_JOB_ALPHA,
 		0.001
 	)
 
 	manager.mining_overlay.clear()
 
 	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_DRAFT_LAYER, draft_tile)).is_equal(-1)
-	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_COMMITTED_LAYER_START, committed_tile)).is_equal(-1)
+	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_OTHER_JOBS_LAYER, committed_tile)).is_equal(-1)
 
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
@@ -81,7 +81,7 @@ func test_mining_selection_layers_render_above_fog_overlay() -> void:
 		manager.tile_map.get_layer_z_index(manager.MINING_INVALID_LAYER)
 	)
 	assert_int(manager.FOG_OVERLAY_Z_INDEX).is_less(
-		manager.tile_map.get_layer_z_index(manager.MINING_COMMITTED_LAYER_START)
+		manager.tile_map.get_layer_z_index(manager.MINING_OTHER_JOBS_LAYER)
 	)
 
 	_terrain_harness.clear_manager(manager)
@@ -106,7 +106,7 @@ func test_harvest_queue_overlay_only_tracks_current_selection_order() -> void:
 	assert_bool(overlay.z_as_relative).is_false()
 	assert_int(overlay.z_index).is_greater(manager.FOG_OVERLAY_Z_INDEX)
 	assert_int(overlay.z_index).is_greater(manager.tile_map.get_layer_z_index(manager.RESOURCE_LAYER))
-	for layer in range(manager.MINING_DRAFT_LAYER, manager.MINING_COMMITTED_LAYER_END + 1):
+	for layer in range(manager.MINING_DRAFT_LAYER, manager.MINING_SELECTED_JOBS_LAYER + 1):
 		assert_int(overlay.z_index).is_greater(manager.tile_map.get_layer_z_index(layer))
 
 	manager.mining_overlay.clear()

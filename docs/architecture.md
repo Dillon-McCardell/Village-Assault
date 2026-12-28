@@ -19,6 +19,7 @@ stand and walk, spawn points and the ground under the Halls. It owns these:
 | `world/miner_navigator.gd` | Miner routes | Worked out from terrain | `test_miner_ladders.gd` |
 | `world/ladder_upkeep.gd` | Which ladders fall apart | Host | `test_miner_ladders.gd` |
 | `world/mining_overlay.gd` | Drawing the marks for mining orders | Each peer | `test_mining_overlay.gd` |
+| `world/dig_effects.gd` | Marks on half-dug tiles, chips, crumbling tiles, the sack at the Hall | Each peer, from `tile_hit` and `get_dig_marks()` | `test_miner_sprites.gd` |
 | `world/terrain_sync.gd` | Sending terrain changes to the other player | None | `test_terrain_changes.gd` |
 
 The rest is in `test_territory_manager.gd` and `test_miner_ladders.gd`.
@@ -59,12 +60,19 @@ it. Clients apply it with `apply_changes()`, which also takes the full state fro
 `test_terrain_changes.gd` makes random changes and checks that both copies match. Add the new
 kind there.
 
+Hits that don't break a tile are changes too (`hits`), so that both players see them land.
+`get_dig_marks()` remembers them for tiles that are still there. A returning player gets the
+marks (`dig_marks`) but never the old hits, so nothing replays.
+
 ## Troops
 
 `troops/troop_catalog.gd` lists every troop once: its shop item, scene and icon. The shop,
 spawning, the command bar and test sessions read from it. To add a troop, write its shop
 item in `shop/troops/` and its scene in `scenes/troops/`, then add one entry.
 `test_troop_catalog.gd` fails if a scene isn't listed or an icon doesn't exist.
+
+`TroopSprite` draws what every troop does. A troop with work of its own extends it and
+returns that animation from `_get_task_animation()`, as `troops/miner_sprite.gd` does.
 
 ## Fog of war
 

@@ -151,9 +151,6 @@ func _ready() -> void:
 	spawn_button.pressed.connect(_on_spawn_pressed)
 	mining_menu.confirm_pressed.connect(confirm_mining_selection)
 	mining_menu.cancel_pressed.connect(cancel_mining_selection)
-	mining_menu.miner_selected.connect(select_miner_for_mining)
-	mining_menu.dig_job_requested.connect(mining_selection.choose_dig)
-	mining_menu.harvest_job_requested.connect(mining_selection.choose_harvest)
 	mining_selection.changed.connect(_draw_mining_selection)
 	troop_selection.move_requested.connect(_on_move_requested)
 	if troop_command_ui != null:
@@ -163,7 +160,8 @@ func _ready() -> void:
 		troop_command_ui.roster_selection_requested.connect(troop_selection.set_active)
 		troop_command_ui.roster_type_selection_requested.connect(troop_selection.set_kind_active)
 		troop_command_ui.role_action_requested.connect(_on_role_action_requested)
-	_connect_picker_cancel_buttons()
+		troop_command_ui.role_toggle_requested.connect(_on_role_toggle_requested)
+	_connect_mining_cancel_buttons()
 	GameState.local_state_updated.connect(_on_local_state_updated)
 	GameState.world_settings_updated.connect(_on_world_settings_updated)
 	GameState.fog_settings_updated.connect(_on_fog_settings_updated)
@@ -536,8 +534,6 @@ func _process_spawn_queue() -> void:
 		_refund_spawn_request(request)
 		DebugConsole.log_msg("DISCARD: no spawn payload for item_id '%s'" % request.get("item_id", ""))
 		return
-	if request["item_id"] == "troop_miner":
-		spawn_payload["miner_top_color"] = miner_jobs.pick_color()
 	DebugConsole.log_msg("Spawning %s at %s team %d" % [request["item_id"], str(pos), team])
 	spawn_unit(pos, team, request["item_id"], _next_available_unit_id(), spawn_payload, true)
 
@@ -587,7 +583,6 @@ func spawn_unit(
 	if unit.has_method("_snap_to_ground"):
 		unit._snap_to_ground()
 	if item_id == "troop_miner":
-		unit.set_miner_top_color(spawn_payload.get("miner_top_color", unit.MINER_DEFAULT_COLOR))
 		unit.set_miner_job(miner_jobs.make_idle(unit_id))
 
 func get_troop_spawn_payload(item_id: String) -> Dictionary:
@@ -638,8 +633,7 @@ func _sync_world_state_to_peer(peer_id: int) -> void:
 func _request_assign_miner_group_job(
 	unit_ids: Array,
 	job_type: int,
-	tile_order: Array,
-	auto_harvest: bool
+	tile_order: Array
 ) -> void:
 	if not _is_multiplayer_server():
 		return
@@ -650,9 +644,13 @@ func _request_assign_miner_group_job(
 		unit_ids,
 		job_type,
 		MinerJobs.to_tiles(tile_order),
-		auto_harvest,
 		GameState.get_team_for_peer(requester_id)
 	)
+
+@rpc("any_peer", "reliable")
+func _request_auto_harvest(unit_ids: Array, is_on: bool) -> void:
+	if _is_multiplayer_server():
+		miner_jobs.set_auto_harvest(unit_ids, is_on, GameState.get_team_for_peer(multiplayer.get_remote_sender_id()))
 
 func _troop_supports_role_action(troop: Node, action_id: String) -> bool:
 	if not troop.has_method("get_role_actions"):
@@ -1047,13 +1045,6 @@ func get_test_snapshot() -> Dictionary:
 		"revealed_fog_snapshot": territory_manager.fog.get_revealed_fog_snapshot() if territory_manager != null else {},
 	}
 
-func open_miner_picker(miners: Variant = null) -> void:
-	_update_mining_selection()
-	mining_selection.pick_from(miners if miners is Array else miner_jobs.get_miners(GameState.local_team))
-
-func select_miner_for_mining(unit_id: int) -> void:
-	mining_selection.edit(unit_id, miner_jobs.get_job(unit_id))
-
 func cancel_mining_selection() -> void:
 	mining_selection.cancel(miner_jobs.has_work(GameState.local_team))
 
@@ -1068,11 +1059,9 @@ func confirm_mining_selection() -> void:
 	DebugConsole.log_msg("MiningJob: confirm miners=%s type=%d tiles=%s" % [str(unit_ids), job_type, str(tiles)])
 	var assignments: Dictionary = {}
 	if not _has_active_multiplayer_peer() or _is_multiplayer_server():
-		assignments = miner_jobs.assign_group(
-			unit_ids, job_type, tiles, order["auto_harvest"], GameState.local_team
-		)
+		assignments = miner_jobs.assign_group(unit_ids, job_type, tiles, GameState.local_team)
 	else:
-		_request_assign_miner_group_job.rpc_id(1, unit_ids, job_type, tiles, order["auto_harvest"])
+		_request_assign_miner_group_job.rpc_id(1, unit_ids, job_type, tiles)
 	_draw_mining_selection()
 	mining_selection_confirmed.emit({
 		"unit_id": unit_ids[0],
@@ -1093,13 +1082,10 @@ func _update_mining_selection() -> void:
 	_draw_mining_selection()
 
 func _draw_mining_selection() -> void:
-	var colors: Dictionary = {}
-	for miner in miner_jobs.get_miners(GameState.local_team):
-		colors[miner["unit_id"]] = miner["color"]
-	mining_selection.draw(miner_jobs.get_assigned_dig_tiles(GameState.local_team), colors)
+	mining_selection.draw(miner_jobs.get_assigned_dig_tiles(GameState.local_team), troop_selection.is_active)
 
 func _handle_mining_selection_input(event: InputEvent) -> void:
-	if not mining_selection.is_marking():
+	if not mining_selection.is_active():
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if not event.pressed:
@@ -1113,8 +1099,8 @@ func _handle_mining_selection_input(event: InputEvent) -> void:
 func _screen_to_tile(screen_pos: Vector2) -> Vector2i:
 	return territory_manager.world_to_tile(_screen_to_world_position(screen_pos))
 
-func _connect_picker_cancel_buttons() -> void:
-	var confirm_button := mining_menu.get_origin_button()
+func _connect_mining_cancel_buttons() -> void:
+	var confirm_button := mining_menu.get_confirm_button()
 	var cancel_button := mining_menu.get_cancel_button()
 	for node in $CanvasLayer/UI.find_children("", "Button", true, false):
 		var button := node as Button
@@ -1156,6 +1142,25 @@ func _on_move_requested(screen_position: Vector2) -> void:
 	)
 
 func _on_role_action_requested(action_id: String, unit_ids: Array) -> void:
+	var eligible_unit_ids := _get_eligible_for_role_action(action_id, unit_ids)
+	if eligible_unit_ids.is_empty():
+		return
+	match action_id:
+		"miner_dig":
+			mining_selection.begin(eligible_unit_ids, MiningSelection.State.SELECTING_DIG)
+		"miner_harvest":
+			mining_selection.begin(eligible_unit_ids, MiningSelection.State.SELECTING_HARVEST)
+
+func _on_role_toggle_requested(action_id: String, unit_ids: Array, is_on: bool) -> void:
+	var eligible_unit_ids := _get_eligible_for_role_action(action_id, unit_ids)
+	if eligible_unit_ids.is_empty() or action_id != "miner_auto_harvest":
+		return
+	if not _has_active_multiplayer_peer() or _is_multiplayer_server():
+		miner_jobs.set_auto_harvest(eligible_unit_ids, is_on, GameState.local_team)
+	else:
+		_request_auto_harvest.rpc_id(1, eligible_unit_ids, is_on)
+
+func _get_eligible_for_role_action(action_id: String, unit_ids: Array) -> Array[int]:
 	var eligible_unit_ids: Array[int] = []
 	for raw_unit_id in unit_ids:
 		var unit_id := int(raw_unit_id)
@@ -1165,13 +1170,7 @@ func _on_role_action_requested(action_id: String, unit_ids: Array) -> void:
 		if troop != null and _troop_supports_role_action(troop, action_id):
 			eligible_unit_ids.append(unit_id)
 	eligible_unit_ids.sort()
-	if eligible_unit_ids.is_empty():
-		return
-	match action_id:
-		"miner_dig":
-			mining_selection.begin(eligible_unit_ids, MiningSelection.State.SELECTING_DIG)
-		"miner_harvest":
-			mining_selection.begin(eligible_unit_ids, MiningSelection.State.SELECTING_HARVEST)
+	return eligible_unit_ids
 
 func _screen_to_world_position(screen_pos: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform().affine_inverse() * screen_pos

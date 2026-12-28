@@ -373,13 +373,12 @@ func test_tactical_orders_increment_revision_and_replace_previous_order() -> voi
 
 	_clear_node(harness)
 
-func test_miners_spawn_idle_with_non_red_top_color() -> void:
+func test_miners_spawn_idle() -> void:
 	var game_scene: PackedScene = load("res://scenes/game.tscn")
 	var game: Node = game_scene.instantiate()
 	_mount_node(game)
 
 	var payload: Dictionary = game.get_troop_spawn_payload("troop_miner")
-	payload["miner_top_color"] = Color(0.2, 0.7, 0.9, 1.0)
 	game.spawn_unit(Vector2.ZERO, GameState.Team.LEFT, "troop_miner", 1, payload)
 
 	var miner: Node2D = game.get_unit_by_id(1)
@@ -388,59 +387,5 @@ func test_miners_spawn_idle_with_non_red_top_color() -> void:
 	miner._physics_process(0.5)
 	assert_vector(miner.position).is_equal(start_position)
 	assert_int(miner.tile_damage).is_equal(1)
-	var top_color: Color = miner.get_miner_top_color()
-	assert_float(top_color.r).is_equal_approx(0.2, 0.001)
-	assert_float(top_color.g).is_equal_approx(0.7, 0.001)
-	assert_float(top_color.b).is_equal_approx(0.9, 0.001)
-
-	_clear_node(game)
-
-func test_miner_top_half_visual_updates_when_color_changes_after_spawn() -> void:
-	var harness := CombatHarness.new()
-	_mount_node(harness)
-
-	var miner: Node2D = harness.add_troop("troop_miner", 1, GameState.Team.LEFT, Vector2.ZERO)
-	var top_body := miner.get_node("TopBody") as Polygon2D
-
-	miner.miner_top_color = Color(0.15, 0.8, 0.95, 1.0)
-
-	assert_float(top_body.color.r).is_equal_approx(0.15, 0.001)
-	assert_float(top_body.color.g).is_equal_approx(0.8, 0.001)
-	assert_float(top_body.color.b).is_equal_approx(0.95, 0.001)
-
-	_clear_node(harness)
-
-func test_spawned_miners_can_have_distinct_top_colors() -> void:
-	var game_scene: PackedScene = load("res://scenes/game.tscn")
-	var game: Node = game_scene.instantiate()
-	_mount_node(game)
-
-	var first_payload: Dictionary = game.get_troop_spawn_payload("troop_miner")
-	first_payload["miner_top_color"] = Color(0.2, 0.7, 0.9, 1.0)
-	game.spawn_unit(Vector2.ZERO, GameState.Team.LEFT, "troop_miner", 1, first_payload)
-
-	var second_payload: Dictionary = game.get_troop_spawn_payload("troop_miner")
-	second_payload["miner_top_color"] = Color(0.9, 0.7, 0.2, 1.0)
-	game.spawn_unit(Vector2(32, 0), GameState.Team.LEFT, "troop_miner", 2, second_payload)
-
-	var first: Node2D = game.get_unit_by_id(1)
-	var second: Node2D = game.get_unit_by_id(2)
-	assert_bool(first.get_miner_top_color().is_equal_approx(second.get_miner_top_color())).is_false()
-
-	_clear_node(game)
-
-func test_generated_miner_colors_come_from_fixed_palette() -> void:
-	var game_scene: PackedScene = load("res://scenes/game.tscn")
-	var game: Node = game_scene.instantiate()
-	_mount_node(game)
-
-	for _i in range(6):
-		var generated: Color = game.miner_jobs.pick_color()
-		var found := false
-		for palette_color in MinerJobs.COLORS:
-			if palette_color.is_equal_approx(generated):
-				found = true
-				break
-		assert_bool(found).is_true()
 
 	_clear_node(game)

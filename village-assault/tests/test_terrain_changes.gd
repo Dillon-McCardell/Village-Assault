@@ -43,11 +43,12 @@ func _change_at_random(rng: RandomNumberGenerator, territory: TerritoryManager, 
 		var gold := territory.get_gold_tiles().keys()
 		match rng.randi_range(0, 6):
 			0, 1:
-				territory.apply_tile_damage(tile, 100)
+				# Half of these leave the tile standing, partly dug.
+				territory.apply_tile_damage(tile, rng.randi_range(1, 2), Vector2i(rng.randi_range(-1, 1), -1))
 				territory.reveal_ore_from_exposed_tile(tile, rng.randi_range(LEFT, RIGHT))
 			2:
 				if not gold.is_empty():
-					territory.apply_ore_damage(gold[rng.randi() % gold.size()], 1000)
+					territory.apply_ore_damage(gold[rng.randi() % gold.size()], [40, 1000][rng.randi() % 2], Vector2i.RIGHT)
 			3, 4:
 				territory.place_ladder(tile)
 			5:
@@ -82,6 +83,7 @@ func test_a_client_that_hears_every_change_matches_the_host() -> void:
 	_change_at_random(rng, host, 300)
 	assert_int(host.get_state(RIGHT)["used_up_ore"].size()).is_greater(3)
 	assert_int(host.get_state(RIGHT)["ladders"].size()).is_greater(3)
+	assert_int(host.get_dig_marks().size()).is_greater(3)
 	_assert_same_ground(client, RIGHT)
 
 ## A returning client has either a fresh map, or its own from before with changes missed.
@@ -99,6 +101,8 @@ func test_one_full_state_brings_a_returning_client_up_to_date() -> void:
 	_change_at_random(rng, host, 150)
 
 	for client: TerritoryManager in [fresh, stale]:
+		# Old hits show as marks, but nobody sees them land again.
+		client.tile_hit.connect(func(_tile: Vector2i, _from: Vector2i, _left: float) -> void: fail("replayed a hit"))
 		client.apply_changes(bytes_to_var(var_to_bytes(host.get_state(RIGHT))))
 		_assert_same_ground(client, RIGHT)
 		assert_bool(client.get_state(LEFT)["fog"] == host.get_state(LEFT)["fog"]).is_false()

@@ -246,7 +246,7 @@ func test_one_blow_can_knock_down_several_who_get_up_on_their_own() -> void:
 
 func test_a_busy_miner_is_knocked_down_and_goes_back_to_digging() -> void:
 	var miner := _troop("troop_miner", Vector2i(20, 11))
-	miner.set_miner_job(game.miner_jobs.make_dig(1, [Vector2i(24, 12)] as Array[Vector2i], false))
+	miner.set_miner_job(game.miner_jobs.make_dig(1, [Vector2i(24, 12)] as Array[Vector2i]))
 	_run(miner, 0.3)
 	miner.take_heavy_blow(1, -1.0)
 	_run(miner, 0.6)

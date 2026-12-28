@@ -388,7 +388,7 @@ func _prepare_stability_state(game: Node) -> void:
 	var digger: Node = game.get_unit_by_id(202)
 	var dig_tile := Vector2i(40, territory.get_surface_tile_y_at_x(40.0 * territory.tile_size))
 	var dig_targets: Array[Vector2i] = [dig_tile]
-	digger.set_miner_job(game.miner_jobs.make_dig(202, dig_targets, false))
+	digger.set_miner_job(game.miner_jobs.make_dig(202, dig_targets))
 
 func _drive_custom_session_automation() -> void:
 	if not _custom_session_ready or _custom_automation_complete_sent:
@@ -652,10 +652,20 @@ func _drive_troop_animation(game: Node, automation: Dictionary) -> void:
 		_custom_automation_command_sent = true
 		if _role == ROLE_HOST:
 			_start_troop_animation(game, automation)
+		elif automation.has("client_auto_harvest"):
+			# As the client's own click would, so the request has to reach the host.
+			var chosen: Array = [int(automation["client_auto_harvest"])]
+			game.troop_selection.select(chosen)
+			game._on_role_toggle_requested("miner_auto_harvest", chosen, true)
 	for unit in game.units_root.get_children():
+		if unit.get("auto_harvest") == true:
+			_note_animation("auto_harvest")
 		var sprite: TroopSprite = unit.get_node("Sprite")
 		if sprite.visible:
-			_note_animation("%s_%s" % [sprite.animation, "left" if sprite.flip_h else "right"])
+			var load := "loaded_" if sprite is MinerSprite and sprite.sheet == sprite.loaded_sheet else ""
+			_note_animation("%s%s_%s" % [load, sprite.animation, "left" if sprite.flip_h else "right"])
+	if game.get_node("DigEffects").get_sack_count() > 0:
+		_note_animation("sack")
 	if game.get_node("Remains").get_count() > 0:
 		_note_animation("death")
 	for puff in game.get_node("Smoke")._puffs:
@@ -711,9 +721,12 @@ func _start_troop_animation(game: Node, automation: Dictionary) -> void:
 		game.territory_manager.place_ladder(Vector2i(raw_tile[0], raw_tile[1]))
 	var targets: Dictionary = automation.get("move_to", {})
 	var blows: Dictionary = automation.get("heavy_blows", {})
+	var jobs: Dictionary = automation.get("jobs", {})
 	for unit in game.units_root.get_children():
 		var target: Array = targets.get(str(unit.unit_id), [])
-		if target.is_empty():
+		if target.is_empty() and jobs.has(str(unit.unit_id)):
+			unit.issue_tactical_order(game.TacticalOrder.DEFEND)
+		elif target.is_empty():
 			unit.issue_tactical_order(game.TacticalOrder.ADVANCE)
 		else:
 			unit.issue_tactical_order(game.TacticalOrder.MOVE, Vector2i(target[0], target[1]))
@@ -726,6 +739,16 @@ func _start_troop_animation(game: Node, automation: Dictionary) -> void:
 	await get_tree().create_timer(DIG_DELAY_SEC).timeout
 	for raw_tile in automation.get("dig", []):
 		game.territory_manager.apply_tile_damage(Vector2i(raw_tile[0], raw_tile[1]), 10000)
+	for unit_id: String in jobs:
+		var type := MinerJobs.Type.DIG if jobs[unit_id].has("dig") else MinerJobs.Type.HARVEST
+		var tiles: Array[Vector2i] = []
+		for raw_tile in jobs[unit_id].values()[0]:
+			tiles.append(Vector2i(raw_tile[0], raw_tile[1]))
+		var miner: Node = game.get_unit_by_id(int(unit_id))
+		# Gold has to be found before anyone can ask for it or be stopped by it.
+		game.territory_manager.reveal_ore_tiles_for_team(miner.team, game.territory_manager.get_gold_tiles().keys())
+		if game.miner_jobs.assign_group([miner.unit_id], type, tiles, miner.team).is_empty():
+			_emit_event("failure", {"message": "Miner %s was refused its job" % unit_id})
 
 ## The first troop harvests the scenario's ore and brings one load home. Then the
 ## client drops out, the host changes some ladders, and the client returns. Each
@@ -748,7 +771,7 @@ func _drive_miner_ladders(game: Node, automation: Dictionary) -> void:
 					ore.append(Vector2i(int(raw_tile[0]), int(raw_tile[1])))
 				territory.reveal_ore_tiles_for_team(miner.team, ore)
 				_ladder_target_money = GameState.get_money_for_peer(GameState.get_peer_id_for_team(miner.team)) + 20
-				game.miner_jobs.assign_group([miner.unit_id], 2, ore, false, miner.team)
+				game.miner_jobs.assign_group([miner.unit_id], 2, ore, miner.team)
 		"await_deposit":
 			var deposited := false
 			if _role == ROLE_HOST:

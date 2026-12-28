@@ -1,0 +1,224 @@
+[gd_resource type="Resource" script_class="TroopSheet" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/troops/troop_sheet.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/troops/miner_lvl1.png" id="2"]
+
+[resource]
+script = ExtResource("1")
+texture = ExtResource("2")
+frame_size = Vector2i(68, 68)
+foot = Vector2i(34, 52)
+columns = 60
+head_heights = PackedInt32Array(15, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16, 15, 16, 16, 16, 15, 16, 16, 16, 15, 16, 16, 16, 14, 14, 14, 14, 14, 14, 14, 14, 16, 15, 22, 18, 17, 18, 13, 13, 14, 27, 23, 28, 26, 30, 29, 24, 20, 19, 26, 14, 14, 15, 23, 23, 15, 18, 19, 17, 16, 16, 21, 23, 24, 24, 22, 18, 15, 8, 8, 10, 26, 32, 26, 23, 21, 18, 15, 15, 13, 30, 23, 15, 14, 13, 15, 16, 18, 19, 16, 13, 14, 15, 22, 21, 21, 20, 20, 17, 17, 17, 17, 23, 18, 11, 35, 27, 18, 13, 15, 17, 26, 33, 38, 40, 40, 38, 33, 25, 17, 17, 13, 13, 13, 14, 12, 17, 17, 17, 17, 17, 17, 17, 18, 17, 18, 17, 17, 17, 17, 17, 17, 15, 17, 17, 16, 14, 14, 14, 14, 14, 14, 15, 19, 19, 18, 16, 15, 14, 13, 15, 17, 27, 27, 26, 24, 23, 21, 20, 23, 26, 13, 13, 15, 18, 19, 21, 22, 22, 25, 28, 27, 27, 27, 26, 24, 22, 21, 13, 13, 29, 30, 13, 13, 13, 13, 15, 17, 20, 20, 27, 25, 17, 17, 17, 18, 23, 27, 24, 23, 34, 40, 39, 30, 15, 17, 16, 17, 22, 27, 21, 24, 32, 40, 39, 38, 29, 24, 32, 40, 39, 38, 29, 22, 15, 14, 14, 13, 15, 15, 14, 13, 15, 15, 14, 13, 15, 15, 14, 15, 14, 14, 15, 17, 19, 19, 19, 19, 19, 19, 19, 19, 16, 15, 15, 18, 19, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18, 18)
+animations = {
+"idle": {
+"first": 0,
+"durations": PackedFloat32Array(0.6200, 0.2800, 0.5200, 0.2400, 0.2600, 0.1200, 0.5000),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"walk": {
+"first": 7,
+"durations": PackedFloat32Array(0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620, 0.0620),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"attack": {
+"first": 23,
+"durations": PackedFloat32Array(0.0900, 0.1100, 0.1000, 0.1000, 0.1200, 0.3400, 0.0600, 0.0800),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"attack_up": {
+"first": 31,
+"durations": PackedFloat32Array(0.0900, 0.1000, 0.1200, 0.4400, 0.0800, 0.1700),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"attack_down": {
+"first": 37,
+"durations": PackedFloat32Array(0.0900, 0.1200, 0.1000, 0.1000, 0.4300, 0.0700, 0.0900),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"ladder_up": {
+"first": 44,
+"durations": PackedFloat32Array(0.0900, 0.1100, 0.1200, 0.4400, 0.0800, 0.1600),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"ladder_down": {
+"first": 50,
+"durations": PackedFloat32Array(0.0900, 0.1200, 0.1200, 0.4400, 0.0800, 0.1500),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"hurt": {
+"first": 56,
+"durations": PackedFloat32Array(0.0800, 0.0900, 0.0900),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"death": {
+"first": 59,
+"durations": PackedFloat32Array(0.1100, 0.0900, 0.0600, 0.0700, 0.0700, 0.0700, 0.0900, 0.0900, 0.0900, 0.0900, 0.0900, 0.4500),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"climb": {
+"first": 71,
+"durations": PackedFloat32Array(0.1300, 0.0600, 0.1100, 0.0700, 0.0700, 0.0700, 0.0700, 0.0800, 0.0900, 0.0700, 0.0800, 0.1000),
+"loop": false,
+"offsets": PackedVector2Array(0, 0, 0, 0, 0, 0, 0, -3, 0, -6, 0, -9, 0, -12, 2, -15, 8, -16, 12, -16, 15, -16, 16, -16)
+},
+"roll": {
+"first": 83,
+"durations": PackedFloat32Array(0.1200, 0.1100, 0.0700, 0.0700, 0.0600, 0.0500, 0.1000, 0.0900, 0.1200, 0.2100),
+"loop": false,
+"offsets": PackedVector2Array(4, 0, 8, 0, 13, -3, 16, -1, 16, 6, 16, 12, 16, 16, 16, 16, 16, 16, 16, 16)
+},
+"fall": {
+"first": 93,
+"durations": PackedFloat32Array(0.0600, 0.0600, 0.0600, 0.0600),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"land": {
+"first": 97,
+"durations": PackedFloat32Array(0.0800, 0.0800, 0.0800, 0.1000, 0.1000),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"arrive": {
+"first": 102,
+"durations": PackedFloat32Array(0.0600, 0.0600, 0.1000, 0.0700, 0.0700, 0.0600, 0.0800, 0.1800),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"cheer": {
+"first": 110,
+"durations": PackedFloat32Array(0.1200, 0.0800, 0.0800, 0.0800, 0.0800, 0.0800, 0.0800, 0.0800, 0.0800, 0.1400, 0.3000),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"sulk": {
+"first": 121,
+"durations": PackedFloat32Array(0.5000, 0.1300, 0.4000, 0.2500, 0.2500),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"knocked": {
+"first": 126,
+"durations": PackedFloat32Array(0.1100, 0.1100, 0.1200),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"slam": {
+"first": 129,
+"durations": PackedFloat32Array(0.0800, 0.0700, 0.0700),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"lie": {
+"first": 132,
+"durations": PackedFloat32Array(0.1800, 0.1800, 0.1800, 0.1800),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"get_up": {
+"first": 136,
+"durations": PackedFloat32Array(0.0900, 0.0800, 0.0800, 0.1300, 0.1300, 0.0800, 0.0600),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"dig": {
+"first": 143,
+"durations": PackedFloat32Array(0.0900, 0.1300, 0.0700, 0.0700, 0.1000, 0.0600, 0.0600, 0.3000, 0.0600, 0.0600),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"dig_up": {
+"first": 153,
+"durations": PackedFloat32Array(0.0900, 0.1100, 0.0530, 0.0530, 0.0530, 0.4200, 0.0800, 0.0700, 0.0700),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"dig_up_shaft": {
+"first": 162,
+"durations": PackedFloat32Array(0.0900, 0.1100, 0.0530, 0.0530, 0.0530, 0.4200, 0.0800, 0.0700, 0.0700),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"dig_down": {
+"first": 171,
+"durations": PackedFloat32Array(0.0900, 0.1300, 0.0650, 0.0650, 0.0600, 0.0600, 0.0600, 0.2500, 0.0600, 0.0800, 0.0800),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"dig_up_side": {
+"first": 182,
+"durations": PackedFloat32Array(0.0900, 0.1200, 0.0720, 0.0720, 0.0720, 0.0720, 0.0720, 0.3100, 0.0600, 0.0600),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"dig_down_side": {
+"first": 192,
+"durations": PackedFloat32Array(0.0900, 0.1200, 0.0720, 0.0720, 0.0720, 0.0720, 0.0720, 0.3100, 0.0600, 0.0600),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"dig_ladder": {
+"first": 202,
+"durations": PackedFloat32Array(0.0600, 0.0700, 0.1000, 0.0800, 0.0800, 0.0800, 0.1100, 0.1300, 0.0600, 0.0900, 0.0700, 0.0700),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"place": {
+"first": 214,
+"durations": PackedFloat32Array(0.0600, 0.0700),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"place_ready": {
+"first": 216,
+"durations": PackedFloat32Array(0.1000, 0.0800, 0.0800, 0.1900, 0.0500),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"call": {
+"first": 221,
+"durations": PackedFloat32Array(0.0900, 0.0600, 0.0700, 0.0700, 0.0700, 0.0600, 0.0900, 0.0600, 0.0700, 0.0700, 0.0700, 0.0600, 0.1200, 0.7000, 0.1200, 0.7000),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"call_low": {
+"first": 237,
+"durations": PackedFloat32Array(0.0800, 0.0700, 0.0800, 0.0700, 0.0800, 0.0700, 0.0800, 0.0700, 0.0800, 0.0700, 0.0800, 0.0700, 0.7000, 0.1200, 0.7800),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"blocked": {
+"first": 252,
+"durations": PackedFloat32Array(0.4000, 0.1000, 0.1100, 0.1100, 0.1100, 0.1100, 0.1100, 0.1100, 0.1100, 0.1100, 0.1000, 0.5200, 0.4000),
+"loop": true,
+"offsets": PackedVector2Array()
+},
+"ladder_hurt": {
+"first": 265,
+"durations": PackedFloat32Array(0.0800, 0.0900, 0.0900),
+"loop": false,
+"offsets": PackedVector2Array()
+},
+"ladder": {
+"first": 268,
+"durations": PackedFloat32Array(0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310),
+"loop": false,
+"offsets": PackedVector2Array(0, 0, 0, -1, 0, -2, 0, -3, 0, -4, 0, -5, 0, -6, 0, -7, 0, -8, 0, -9, 0, -10, 0, -11, 0, -12, 0, -13, 0, -14, 0, -15)
+},
+"ladder_top": {
+"first": 284,
+"durations": PackedFloat32Array(0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310, 0.0310),
+"loop": false,
+"offsets": PackedVector2Array(0, 0, 0, -1, 0, -2, 0, -3, 0, -4, 0, -5, 0, -6, 0, -7, 0, -8, 0, -9, 0, -10, 0, -11, 0, -12, 0, -13, 0, -14, 0, -15)
+}
+}

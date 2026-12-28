@@ -1,7 +1,11 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/troops/troop_miner.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/troops/vision_component.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/troops/miner_sprite.gd" id="3"]
+[ext_resource type="Resource" path="res://assets/troops/miner_lvl1.tres" id="4"]
+[ext_resource type="Resource" path="res://assets/troops/miner_loaded_lvl1.tres" id="5"]
+[ext_resource type="Texture2D" path="res://assets/effects/dig_effects.png" id="6"]
 
 [node name="TroopMiner" type="Node2D"]
 script = ExtResource("1")
@@ -12,12 +16,23 @@ script = ExtResource("1")
 script = ExtResource("2")
 
 [node name="Body" type="Polygon2D" parent="."]
+visible = false
 color = Color(1, 0.7, 0.2, 1)
 polygon = PackedVector2Array(-8, -8, 8, -8, 8, 8, -8, 8)
 
-[node name="TopBody" type="Polygon2D" parent="."]
-color = Color(0.9, 0.78, 0.24, 1)
-polygon = PackedVector2Array(-8, -8, 8, -8, 8, 0, -8, 0)
+[node name="Sprite" type="Sprite2D" parent="."]
+script = ExtResource("3")
+loaded_sheet = ExtResource("5")
+sheet = ExtResource("4")
+
+[node name="Mark" type="Sprite2D" parent="."]
+visible = false
+z_index = 64
+z_as_relative = false
+texture = ExtResource("6")
+centered = false
+region_enabled = true
+region_rect = Rect2(48, 32, 16, 16)
 
 [node name="HealthBar" type="Node2D" parent="."]
 visible = false
