@@ -759,18 +759,18 @@ func test_bedrock_floor_is_lit_like_the_tile_above_it() -> void:
 
 	# The exposed bottom mirrors the visibility of the tile standing on it
 	# instead of fading to black inside its own row.
-	var floor_alpha := manager._get_fog_mask_alpha_at_world(manager.tile_to_world_center(floor_air))
-	var bedrock_alpha := manager._get_fog_mask_alpha_at_world(manager.tile_to_world_center(bedrock))
-	var bedrock_bottom_alpha := manager._get_fog_mask_alpha_at_world(
+	var floor_alpha := manager.fog._get_fog_mask_alpha_at_world(manager.tile_to_world_center(floor_air))
+	var bedrock_alpha := manager.fog._get_fog_mask_alpha_at_world(manager.tile_to_world_center(bedrock))
+	var bedrock_bottom_alpha := manager.fog._get_fog_mask_alpha_at_world(
 		manager.tile_to_world_center(bedrock) + Vector2(0.0, manager.tile_size * 0.49)
 	)
-	var side_alpha := manager._get_fog_mask_alpha_at_world(manager.tile_to_world_center(side_wall))
+	var side_alpha := manager.fog._get_fog_mask_alpha_at_world(manager.tile_to_world_center(side_wall))
 	assert_float(bedrock_alpha).is_equal_approx(floor_alpha, 0.02)
 	assert_float(bedrock_bottom_alpha).is_equal_approx(floor_alpha, 0.02)
 	assert_bool(bedrock_alpha < side_alpha).is_true()
 	# Unexplored bedrock stays dark.
 	var far_bedrock := Vector2i(x + 10, manager.grid_height - 1)
-	assert_float(manager._get_fog_mask_alpha_at_world(
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(
 		manager.tile_to_world_center(far_bedrock)
 	)).is_equal_approx(1.0, 0.02)
 

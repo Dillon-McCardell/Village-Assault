@@ -32,10 +32,10 @@ func test_surface_fog_rounds_steps_without_granting_vision() -> void:
 	var tile := Vector2i(10, 8)
 	var center := manager.tile_to_world_center(tile)
 	var edge := center - Vector2(6, 0)
-	assert_float(manager._get_fog_mask_alpha_at_world(center - Vector2(0, 16))).is_equal(0.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(edge)).is_between(0.01, 0.1)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_between(0.3, 0.5)
-	assert_float(manager._get_fog_mask_alpha_at_world(center + Vector2(0, 32))).is_equal(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center - Vector2(0, 16))).is_equal(0.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(edge)).is_between(0.01, 0.1)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_between(0.3, 0.5)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center + Vector2(0, 32))).is_equal(1.0)
 	assert_bool(manager.is_fog_revealed_to_team(tile, GameState.Team.LEFT)).is_false()
 	assert_float(manager.get_current_fog_visibility_at_world_position(edge, GameState.Team.LEFT)).is_equal(0.0)
 
@@ -50,11 +50,11 @@ func test_surface_fog_rounds_steps_without_granting_vision() -> void:
 	manager.set_current_fog_vision_sources_for_team(GameState.Team.LEFT, [
 		{"center": center, "radius_tiles": 3.0}
 	])
-	manager._update_fog_vision_transition(1.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(edge)).is_equal(0.0)
+	manager.fog._update_fog_vision_transition(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(edge)).is_equal(0.0)
 	manager.set_current_fog_vision_sources_for_team(GameState.Team.LEFT, [])
-	manager._update_fog_vision_transition(1.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(edge)).is_between(0.01, 0.1)
+	manager.fog._update_fog_vision_transition(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(edge)).is_between(0.01, 0.1)
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
@@ -110,7 +110,7 @@ func test_disabling_fog_hides_overlay_and_treats_terrain_as_revealed() -> void:
 		manager.tile_to_world_center(tile),
 		GameState.Team.LEFT
 	)).is_equal_approx(1.0, 0.001)
-	assert_float(manager._get_fog_mask_alpha_at_world(manager.tile_to_world_center(tile))).is_equal_approx(
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(manager.tile_to_world_center(tile))).is_equal_approx(
 		0.0,
 		0.001
 	)
@@ -199,17 +199,17 @@ func test_fog_exploration_raster_tracks_subtile_troop_movement() -> void:
 	var moved_world := center_world + Vector2(float(manager.tile_size) * 0.8, 0.0)
 	var newly_reached_tile := center + Vector2i(4, 0)
 
-	manager.reveal_fog_circle_at_world_for_team(GameState.Team.LEFT, center_world)
+	manager.fog.reveal_fog_circle_at_world_for_team(GameState.Team.LEFT, center_world)
 	assert_bool(manager.is_fog_revealed_to_team(newly_reached_tile, GameState.Team.LEFT)).is_false()
-	manager.reveal_fog_circle_at_world_for_team(GameState.Team.LEFT, moved_world)
+	manager.fog.reveal_fog_circle_at_world_for_team(GameState.Team.LEFT, moved_world)
 
 	var snapshot := manager.get_revealed_fog_snapshot_for_team(GameState.Team.LEFT)
 	var exploration: Dictionary = snapshot[GameState.Team.LEFT]
 	assert_bool(manager.is_fog_revealed_to_team(newly_reached_tile, GameState.Team.LEFT)).is_true()
-	assert_int(exploration.get("width", 0)).is_equal(manager.grid_width * manager.FOG_MASK_PIXELS_PER_TILE)
+	assert_int(exploration.get("width", 0)).is_equal(manager.grid_width * FogOfWar.FOG_MASK_PIXELS_PER_TILE)
 	assert_int((exploration.get("data", PackedByteArray()) as PackedByteArray).size()).is_equal(
-		manager.grid_width * manager.grid_height * manager.FOG_MASK_PIXELS_PER_TILE \
-			* manager.FOG_MASK_PIXELS_PER_TILE
+		manager.grid_width * manager.grid_height * FogOfWar.FOG_MASK_PIXELS_PER_TILE \
+			* FogOfWar.FOG_MASK_PIXELS_PER_TILE
 	)
 
 	_terrain_harness.clear_manager(manager)
@@ -304,22 +304,22 @@ func test_fog_composes_unexplored_explored_and_current_vision_states() -> void:
 	}
 	manager.set_fog_local_team(GameState.Team.LEFT)
 
-	assert_float(manager._get_fog_mask_alpha_at_world(center_world)).is_equal_approx(1.0, 0.001)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center_world)).is_equal_approx(1.0, 0.001)
 
 	manager.reveal_fog_from_source_for_team(GameState.Team.LEFT, source)
-	assert_float(manager._get_fog_mask_alpha_at_world(center_world)).is_equal_approx(
-		manager.fog_explored_opacity,
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center_world)).is_equal_approx(
+		FogOfWar.FOG_EXPLORED_OPACITY,
 		0.01
 	)
 
 	manager.set_current_fog_vision_sources_for_team(GameState.Team.LEFT, [source])
-	manager._update_fog_vision_transition(1.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(center_world)).is_less(0.01)
+	manager.fog._update_fog_vision_transition(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center_world)).is_less(0.01)
 
 	manager.set_current_fog_vision_sources_for_team(GameState.Team.LEFT, [])
-	manager._update_fog_vision_transition(1.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(center_world)).is_equal_approx(
-		manager.fog_explored_opacity,
+	manager.fog._update_fog_vision_transition(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center_world)).is_equal_approx(
+		FogOfWar.FOG_EXPLORED_OPACITY,
 		0.01
 	)
 
@@ -413,10 +413,10 @@ func test_circle_fog_delta_matches_authoritative_feathered_pixels() -> void:
 	for x in range(-4, 5):
 		for y in range(-4, 5):
 			_make_underground_air(manager, center + Vector2i(x, y))
-	var source := manager._normalize_fog_source({"center": manager.tile_to_world_center(center), "radius_tiles": 3.0, "edge_feather_tiles": 1.0, "wall_feather_tiles": 1.0}, true)
+	var source := manager.fog._normalize_fog_source({"center": manager.tile_to_world_center(center), "radius_tiles": 3.0, "edge_feather_tiles": 1.0, "wall_feather_tiles": 1.0}, true)
 	var tiles := manager.reveal_fog_from_source_for_team(0, source)
 	var expected: Dictionary = manager.get_revealed_fog_snapshot_for_team(0)[0]
-	manager._fog_exploration_images_by_team[0] = manager._create_fog_strength_image()
+	manager.fog._fog_exploration_images_by_team[0] = manager.fog._create_fog_strength_image()
 	manager.apply_revealed_fog_delta_for_team(0, tiles, [source])
 	var actual: Dictionary = manager.get_revealed_fog_snapshot_for_team(0)[0]
 	assert_that(actual["data"]).is_equal(expected["data"])
@@ -452,16 +452,16 @@ func test_vision_appears_twice_as_fast_as_it_recedes() -> void:
 	var center := manager.tile_to_world_center(CAVERN_CENTER)
 
 	manager.set_current_fog_vision_sources_for_team(LEFT, [_cavern_source(manager)])
-	manager._update_fog_vision_transition(0.1)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal_approx(0.5, 0.02)
-	manager._update_fog_vision_transition(0.1)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal_approx(0.0, 0.02)
+	manager.fog._update_fog_vision_transition(0.1)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal_approx(0.5, 0.02)
+	manager.fog._update_fog_vision_transition(0.1)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal_approx(0.0, 0.02)
 
 	manager.set_current_fog_vision_sources_for_team(LEFT, [])
-	manager._update_fog_vision_transition(0.1)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal_approx(0.25, 0.02)
-	manager._update_fog_vision_transition(0.3)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal_approx(1.0, 0.02)
+	manager.fog._update_fog_vision_transition(0.1)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal_approx(0.25, 0.02)
+	manager.fog._update_fog_vision_transition(0.3)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal_approx(1.0, 0.02)
 	_clear(manager)
 
 ## What a player can see is a gameplay fact, so it never waits for the fade.
@@ -470,7 +470,7 @@ func test_visibility_changes_at_once_while_the_picture_fades() -> void:
 	var center := manager.tile_to_world_center(CAVERN_CENTER)
 	manager.set_current_fog_vision_sources_for_team(LEFT, [_cavern_source(manager)])
 	assert_float(manager.get_current_fog_visibility_at_world_position(center, LEFT)).is_equal(1.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal(1.0)
 	_clear(manager)
 
 func test_looking_again_from_one_place_is_reported_once_until_terrain_changes() -> void:
@@ -531,17 +531,17 @@ func test_switching_the_local_team_shows_only_what_that_team_knows() -> void:
 	var center := manager.tile_to_world_center(CAVERN_CENTER)
 	manager.reveal_fog_from_source_for_team(LEFT, _cavern_source(manager))
 	manager.set_current_fog_vision_sources_for_team(LEFT, [_cavern_source(manager)])
-	manager._update_fog_vision_transition(1.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal(0.0)
+	manager.fog._update_fog_vision_transition(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal(0.0)
 
 	manager.set_fog_local_team(RIGHT)
-	manager._update_fog_vision_transition(1.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal(1.0)
+	manager.fog._update_fog_vision_transition(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal(1.0)
 
 	manager.set_fog_local_team(LEFT)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal_approx(0.7, 0.01)
-	manager._update_fog_vision_transition(1.0)
-	assert_float(manager._get_fog_mask_alpha_at_world(center)).is_equal(0.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal_approx(0.7, 0.01)
+	manager.fog._update_fog_vision_transition(1.0)
+	assert_float(manager.fog._get_fog_mask_alpha_at_world(center)).is_equal(0.0)
 	_clear(manager)
 
 ## The host answers for both players, whichever team its own screen shows.

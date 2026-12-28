@@ -720,10 +720,10 @@ func test_local_team_change_switches_fog_overlay_team() -> void:
 	var game := _start_host_game()
 
 	game._on_local_state_updated(GameState.Team.LEFT, 100)
-	assert_int(game.territory_manager._fog_local_team).is_equal(GameState.Team.LEFT)
+	assert_int(game.territory_manager.fog._fog_local_team).is_equal(GameState.Team.LEFT)
 
 	game._on_local_state_updated(GameState.Team.RIGHT, 100)
-	assert_int(game.territory_manager._fog_local_team).is_equal(GameState.Team.RIGHT)
+	assert_int(game.territory_manager.fog._fog_local_team).is_equal(GameState.Team.RIGHT)
 
 	_clear_node(game)
 	_reset_runtime_state()

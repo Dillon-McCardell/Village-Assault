@@ -59,18 +59,18 @@ func _advance_brutes(count: int, ticks: int) -> Array:
 
 func test_advancing_over_holes_updates_fog_without_full_rebuilds() -> void:
 	_build_holes_layout()
-	var explored_before: Image = territory._get_or_create_fog_exploration_image(GameState.Team.LEFT).duplicate()
-	var rebuilds_before := territory.fog_mask_full_rebuild_count
+	var explored_before: Image = territory.fog._get_or_create_fog_exploration_image(GameState.Team.LEFT).duplicate()
+	var rebuilds_before := territory.fog.fog_mask_full_rebuild_count
 
 	var units := _advance_brutes(3, 600)
 
-	assert_int(territory.fog_mask_full_rebuild_count).is_equal(rebuilds_before)
+	assert_int(territory.fog.fog_mask_full_rebuild_count).is_equal(rebuilds_before)
 	# The lead Brute actually crossed the first shaft and explored the tunnel.
 	var furthest_x := 0.0
 	for troop in units:
 		furthest_x = maxf(furthest_x, troop.position.x / territory.tile_size)
 	assert_float(furthest_x).is_greater(22.0)
-	var explored_after: Image = territory._get_or_create_fog_exploration_image(GameState.Team.LEFT)
+	var explored_after: Image = territory.fog._get_or_create_fog_exploration_image(GameState.Team.LEFT)
 	assert_bool(explored_after.get_data() == explored_before.get_data()).is_false()
 
 func test_incremental_fog_mask_matches_a_full_rebuild() -> void:
@@ -82,13 +82,13 @@ func test_incremental_fog_mask_matches_a_full_rebuild() -> void:
 	var dt := 1.0 / 60.0
 	for _tick in range(60):
 		territory._process(dt)
-	var incremental: Image = territory._fog_mask_image.duplicate()
-	var target_incremental: Image = territory._fog_current_target_image.duplicate()
+	var incremental: Image = territory.fog._fog_mask_image.duplicate()
+	var target_incremental: Image = territory.fog._fog_current_target_image.duplicate()
 
-	territory._rebuild_current_fog_vision_target()
-	territory._rebuild_fog_mask()
+	territory.fog._rebuild_current_fog_vision_target()
+	territory.fog._rebuild_fog_mask()
 
-	assert_bool(territory._fog_current_target_image.get_data() == target_incremental.get_data()).is_true()
-	assert_bool(territory._fog_mask_image.get_data() == incremental.get_data()).override_failure_message(
+	assert_bool(territory.fog._fog_current_target_image.get_data() == target_incremental.get_data()).is_true()
+	assert_bool(territory.fog._fog_mask_image.get_data() == incremental.get_data()).override_failure_message(
 		"In-place fog mask updates diverged from a full rebuild"
 	).is_true()
