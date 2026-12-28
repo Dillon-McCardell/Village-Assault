@@ -55,6 +55,6 @@ func _draw() -> void:
 			var turn := snappedf((scatter - 0.5) * 9.0 * elapsed, PI / 8.0)
 			draw_set_transform(place.round(), turn)
 			draw_texture_rect_region(
-				TerritoryManager.LADDER_TEXTURE, Rect2(-piece.size * 0.5, piece.size), piece, color
+				TerrainTiles.LADDER_TEXTURE, Rect2(-piece.size * 0.5, piece.size), piece, color
 			)
 	draw_set_transform(Vector2.ZERO)

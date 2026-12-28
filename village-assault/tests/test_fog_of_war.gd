@@ -13,7 +13,7 @@ var _terrain_harness: RefCounted = TERRAIN_TEST_HARNESS.new()
 func _make_underground_air(manager: TerritoryManager, tile: Vector2i) -> void:
 	manager.tile_map.erase_cell(manager.TERRAIN_LAYER, tile)
 	manager.tile_map.erase_cell(manager.RESOURCE_LAYER, tile)
-	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, tile, 0, manager.TILE_UNDERGROUND)
+	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, tile, 0, TerrainTiles.UNDERGROUND)
 	manager._tile_health.erase(tile)
 	manager._invalidate_miner_navigation()
 
@@ -43,7 +43,7 @@ func test_surface_fog_rounds_steps_without_granting_vision() -> void:
 	manager.destroy_tile(tile)
 	var layer := manager.UNDERGROUND_LAYER
 	assert_int(manager.tile_map.get_cell_alternative_tile(layer, tile + Vector2i.UP)).is_equal(
-		manager.OPEN_SKY_ALTERNATIVE
+		TerrainTiles.OPEN_SKY_ALTERNATIVE
 	)
 	assert_int(manager.tile_map.get_cell_alternative_tile(layer, tile)).is_equal(0)
 	assert_array(manager.get_destroyed_terrain_tiles()).contains([tile + Vector2i.UP, tile])
@@ -144,8 +144,8 @@ func test_fog_circle_reveal_does_not_cross_ground_into_disconnected_air() -> voi
 	GameState.set_world_settings(32, 20, 10018)
 	var manager: TerritoryManager = _terrain_harness.create_manager()
 	# Natural caves could connect the two carved tiles; this test needs solid rock.
-	manager.cave_density = 0.0
-	manager.overhang_density = 0.0
+	manager.map.cave_density = 0.0
+	manager.map.overhang_density = 0.0
 	_terrain_harness.mount_manager(manager)
 	var center := Vector2i(12, manager._get_surface_height(12) + 5)
 	var disconnected_air := center + Vector2i(2, 0)

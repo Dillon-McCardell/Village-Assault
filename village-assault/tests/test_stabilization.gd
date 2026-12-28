@@ -128,7 +128,7 @@ func test_blocked_harvest_retries_at_bounded_rate_and_resumes_after_opening_rout
 	territory._gold_tiles[ore] = true
 	territory._ore_health[ore] = 100
 	for y in range(8):
-		territory.tile_map.set_cell(territory.TERRAIN_LAYER, Vector2i(10, y), 0, territory.TILE_DIRT)
+		territory.tile_map.set_cell(territory.TERRAIN_LAYER, Vector2i(10, y), 0, TerrainTiles.DIRT)
 	territory._invalidate_miner_navigation()
 	game.spawn_unit(territory.stand_tile_to_world_position(Vector2i(5, 7)), 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
 	var miner: Node = game.get_unit_by_id(10)

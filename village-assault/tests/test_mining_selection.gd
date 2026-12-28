@@ -324,12 +324,12 @@ func test_confirmed_selection_is_stored_per_miner_and_shown_in_passive_view() ->
 	var territory: TerritoryManager = game.territory_manager
 	assert_int(territory.tile_map.get_cell_source_id(
 		territory.MINING_COMMITTED_LAYER_START, tile_a
-	)).is_equal(territory.MINING_OVERLAY_SOURCE)
+	)).is_equal(MiningOverlay.TILE_SOURCE)
 	assert_vector(territory.tile_map.get_cell_atlas_coords(
 		territory.MINING_COMMITTED_LAYER_START, tile_a
-	)).is_equal(Vector2i(territory.MiningMask.COMMITTED, 0))
+	)).is_equal(Vector2i(MiningOverlay.Mask.ASSIGNED, 0))
 	assert_float(game.territory_manager.tile_map.get_layer_modulate(game.territory_manager.MINING_COMMITTED_LAYER_START).a).is_equal_approx(
-		game.territory_manager.MINING_COMMITTED_ALPHA,
+		MiningOverlay.ASSIGNED_ALPHA,
 		0.001
 	)
 
@@ -351,13 +351,13 @@ func test_invalid_unreachable_tiles_highlight_red_and_are_removed_on_confirm() -
 	var territory: TerritoryManager = game.territory_manager
 	assert_int(territory.tile_map.get_cell_source_id(
 		territory.MINING_INVALID_LAYER, invalid_tile
-	)).is_equal(territory.MINING_OVERLAY_SOURCE)
+	)).is_equal(MiningOverlay.TILE_SOURCE)
 	assert_vector(territory.tile_map.get_cell_atlas_coords(
 		territory.MINING_INVALID_LAYER, invalid_tile
-	)).is_equal(Vector2i(territory.MiningMask.INVALID, 0))
+	)).is_equal(Vector2i(MiningOverlay.Mask.INVALID, 0))
 	assert_vector(territory.tile_map.get_cell_atlas_coords(
 		territory.MINING_DRAFT_LAYER, valid_tile
-	)).is_equal(Vector2i(territory.MiningMask.DRAFT, 0))
+	)).is_equal(Vector2i(MiningOverlay.Mask.DRAFT, 0))
 
 	game.confirm_mining_selection()
 
@@ -807,19 +807,17 @@ func test_harvest_selection_shows_numbered_overlay_and_hides_on_confirm_or_cance
 	game.mining_selection.toggle_ore(ore_b)
 
 	assert_array(game.mining_selection.ore_tiles.keys()).is_equal([ore_a, ore_b])
-	assert_bool(game.territory_manager._harvest_queue_overlay_visible).is_true()
-	assert_array(game.territory_manager._harvest_queue_overlay_tiles).is_equal([ore_a, ore_b])
+	assert_array(game.territory_manager.mining_overlay.queue).is_equal([ore_a, ore_b])
 
 	game.confirm_mining_selection()
-	assert_bool(game.territory_manager._harvest_queue_overlay_visible).is_false()
+	assert_bool(game.territory_manager.mining_overlay.queue.is_empty()).is_true()
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "HarvestButton")
-	assert_bool(game.territory_manager._harvest_queue_overlay_visible).is_true()
-	assert_array(game.territory_manager._harvest_queue_overlay_tiles).is_equal([ore_a, ore_b])
+	assert_array(game.territory_manager.mining_overlay.queue).is_equal([ore_a, ore_b])
 
 	game.cancel_mining_selection()
-	assert_bool(game.territory_manager._harvest_queue_overlay_visible).is_false()
+	assert_bool(game.territory_manager.mining_overlay.queue.is_empty()).is_true()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -891,7 +889,7 @@ func test_full_harvest_miner_does_not_deposit_without_reaching_base() -> void:
 		game.territory_manager.UNDERGROUND_LAYER,
 		stand_tile,
 		0,
-		game.territory_manager.TILE_UNDERGROUND
+		TerrainTiles.UNDERGROUND
 	)
 	var support_tile := stand_tile + Vector2i.DOWN
 	if not game.territory_manager.has_ground_at_tile(support_tile):
@@ -899,7 +897,7 @@ func test_full_harvest_miner_does_not_deposit_without_reaching_base() -> void:
 			game.territory_manager.TERRAIN_LAYER,
 			support_tile,
 			0,
-			game.territory_manager.TILE_DIRT
+			TerrainTiles.DIRT
 		)
 		game.territory_manager._tile_health[support_tile] = game.territory_manager.TILE_HEALTH_DEFAULT
 	miner.position = game.territory_manager.stand_tile_to_world_position(stand_tile)
@@ -938,7 +936,7 @@ func test_single_ore_depletion_keeps_the_job_until_deposit() -> void:
 		game.territory_manager.UNDERGROUND_LAYER,
 		stand_tile,
 		0,
-		game.territory_manager.TILE_UNDERGROUND
+		TerrainTiles.UNDERGROUND
 	)
 	miner.position = game.territory_manager.stand_tile_to_world_position(stand_tile)
 	var ore_order: Array[Vector2i] = [ore_tile]
@@ -988,10 +986,10 @@ func test_unreachable_ore_does_not_take_damage_or_fill_cargo() -> void:
 		for y in range(ore.y - 2, ore.y + 3):
 			var tile := Vector2i(x, y)
 			if tile != ore and territory.is_tile_in_bounds(tile):
-				territory.tile_map.set_cell(territory.TERRAIN_LAYER, tile, 0, territory.TILE_DIRT)
+				territory.tile_map.set_cell(territory.TERRAIN_LAYER, tile, 0, TerrainTiles.DIRT)
 	var attack_tile := ore + Vector2i.LEFT
 	territory.tile_map.erase_cell(territory.TERRAIN_LAYER, attack_tile)
-	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, attack_tile, 0, territory.TILE_UNDERGROUND)
+	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, attack_tile, 0, TerrainTiles.UNDERGROUND)
 	territory._invalidate_miner_navigation()
 	var start := territory.get_standable_tile_for_world_position(territory.get_base_anchor_world(0))
 	miner.position = territory.stand_tile_to_world_position(start)

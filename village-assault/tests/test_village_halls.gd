@@ -100,7 +100,7 @@ func test_protected_dig_shows_invalid_preview_and_only_neighbor_is_assigned() ->
 	assert_bool(game.mining_selection.unreachable_tiles.has(protected_tile)).is_true()
 	assert_int(territory.tile_map.get_cell_source_id(
 		territory.MINING_INVALID_LAYER, protected_tile
-	)).is_equal(territory.MINING_OVERLAY_SOURCE)
+	)).is_equal(MiningOverlay.TILE_SOURCE)
 	var forged: Array[Vector2i] = [protected_tile]
 	assert_dict(game.miner_jobs.assign_group([1], MinerJobs.Type.DIG, forged, false, LEFT)).is_empty()
 	game.confirm_mining_selection()

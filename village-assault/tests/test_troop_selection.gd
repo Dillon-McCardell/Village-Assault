@@ -357,7 +357,7 @@ func test_move_under_overhang_accepts_background_and_rejects_buried_block() -> v
 	var troop := _spawn_troop(game, "troop_miner", 1, 12)
 	game.select_troops_by_ids([1])
 	var backdrop := Vector2i(16, 9)
-	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, backdrop, 0, territory.TILE_DIRT_DARK)
+	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, backdrop, 0, TerrainTiles.DIRT_DARK)
 	assert_bool(territory.is_fog_revealed_to_team(backdrop, GameState.Team.LEFT)).is_false()
 	assert_bool(game.move_feedback.visible).is_false()
 	_right_click_tile(game, backdrop)

@@ -6,45 +6,19 @@ const TERRAIN_TEST_HARNESS: GDScript = preload("res://scripts/testing/terrain_te
 
 var _terrain_harness: RefCounted = TERRAIN_TEST_HARNESS.new()
 
-func _count_connected_tile_regions(tiles: Dictionary) -> int:
-	var remaining: Dictionary = tiles.duplicate()
-	var region_count: int = 0
-	var directions: Array[Vector2i] = [
-		Vector2i.LEFT,
-		Vector2i.RIGHT,
-		Vector2i.UP,
-		Vector2i.DOWN,
-	]
-	while not remaining.is_empty():
-		var start: Vector2i = remaining.keys()[0]
-		var frontier: Array[Vector2i] = [start]
-		var frontier_index: int = 0
-		remaining.erase(start)
-		region_count += 1
-		while frontier_index < frontier.size():
-			var current: Vector2i = frontier[frontier_index]
-			frontier_index += 1
-			for direction in directions:
-				var neighbor: Vector2i = current + direction
-				if not remaining.has(neighbor):
-					continue
-				remaining.erase(neighbor)
-				frontier.append(neighbor)
-	return region_count
-
 func _clear_and_fill_ground(manager: TerritoryManager, tiles: Array[Vector2i]) -> void:
 	manager.tile_map.clear()
 	manager._gold_tiles.clear()
 	manager._tile_health.clear()
 	for tile in tiles:
-		manager.tile_map.set_cell(manager.TERRAIN_LAYER, tile, 0, manager.TILE_DIRT)
+		manager.tile_map.set_cell(manager.TERRAIN_LAYER, tile, 0, TerrainTiles.DIRT)
 		manager._tile_health[tile] = manager.TILE_HEALTH_DEFAULT
 	manager._invalidate_miner_navigation()
 
 func _make_underground_air(manager: TerritoryManager, tile: Vector2i) -> void:
 	manager.tile_map.erase_cell(manager.TERRAIN_LAYER, tile)
 	manager.tile_map.erase_cell(manager.RESOURCE_LAYER, tile)
-	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, tile, 0, manager.TILE_UNDERGROUND)
+	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, tile, 0, TerrainTiles.UNDERGROUND)
 	manager._tile_health.erase(tile)
 	manager._invalidate_miner_navigation()
 
@@ -112,69 +86,6 @@ func test_territory_checks_reject_out_of_bounds_and_cross_team_points() -> void:
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
 
-func test_fixed_map_seed_produces_deterministic_heightmap() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 20, 4444)
-	var manager_a: TerritoryManager = _terrain_harness.create_manager()
-	manager_a.gold_target_ratio = 0.08
-	_terrain_harness.mount_manager(manager_a)
-	var heights_a: Array[int] = manager_a._heightmap.duplicate()
-	var gold_a: Array[String] = _terrain_harness.encode_gold_tiles(manager_a.get_gold_tiles())
-	_terrain_harness.clear_manager(manager_a)
-
-	var manager_b: TerritoryManager = _terrain_harness.create_manager()
-	manager_b.gold_target_ratio = 0.08
-	_terrain_harness.mount_manager(manager_b)
-	var heights_b: Array[int] = manager_b._heightmap.duplicate()
-	var gold_b: Array[String] = _terrain_harness.encode_gold_tiles(manager_b.get_gold_tiles())
-
-	assert_array(heights_b).is_equal(heights_a)
-	assert_array(gold_b).is_equal(gold_a)
-
-	_terrain_harness.clear_manager(manager_b)
-	_terrain_harness.reset_runtime_state()
-
-func test_flat_base_pads_are_preserved_after_terrain_generation() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 20, 5555)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	var flat_width: int = manager._get_flat_width()
-	var base_height := int(clamp(
-		manager.base_surface_height,
-		manager.min_surface_height,
-		manager.max_surface_height
-	))
-
-	for i in range(flat_width):
-		assert_int(manager._heightmap[i]).is_equal(base_height)
-		assert_int(manager._heightmap[manager.grid_width - 1 - i]).is_equal(base_height)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_surface_uses_multiple_elevations_without_exceeding_step_limit() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(96, 40, 735019)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.cave_density = 0.0
-	manager.overhang_density = 0.0
-	_terrain_harness.mount_manager(manager)
-	var elevations: Dictionary = {}
-	var flat_width: int = manager._get_flat_width()
-
-	for x in range(flat_width, manager.grid_width - flat_width):
-		elevations[manager._heightmap[x]] = true
-		if x > flat_width:
-			assert_int(abs(manager._heightmap[x] - manager._heightmap[x - 1])).is_less_equal(
-				manager.max_step
-			)
-
-	assert_int(elevations.size()).is_greater_equal(3)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
 func test_base_anchors_stay_in_their_territories_after_world_size_changes() -> void:
 	_terrain_harness.reset_runtime_state()
 	GameState.set_world_settings(64, 20, 6666)
@@ -219,437 +130,6 @@ func test_world_pixel_rect_matches_world_settings_and_tile_size() -> void:
 
 	assert_float(world_rect.size.x).is_equal(72.0 * 20.0)
 	assert_float(world_rect.size.y).is_equal(24.0 * 20.0)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_gold_tiles_stay_below_surface_and_respect_window_density_limits() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 20, 9991)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.gold_target_ratio = 0.1
-	_terrain_harness.mount_manager(manager)
-
-	assert_int(manager.get_gold_tiles().size()).is_greater(0)
-	_terrain_harness.assert_gold_tiles_respect_rules(self, manager)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_gold_tiles_render_on_resource_layer_without_replacing_surface_grass() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 20, 9992)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.gold_target_ratio = 0.1
-	_terrain_harness.mount_manager(manager)
-
-	assert_int(manager.get_gold_tiles().size()).is_greater(0)
-	for x in range(manager.grid_width):
-		var surface_tile := Vector2i(x, manager._get_surface_height(x))
-		assert_bool(
-			manager._is_material_atlas_coords(
-				manager.tile_map.get_cell_atlas_coords(manager.TERRAIN_LAYER, surface_tile),
-				manager.TILE_GRASS
-			)
-		).is_true()
-		assert_int(
-			manager.tile_map.get_cell_source_id(manager.RESOURCE_LAYER, surface_tile)
-		).is_equal(-1)
-	for raw_tile in manager.get_gold_tiles().keys():
-		var gold_tile: Vector2i = raw_tile
-		assert_bool(
-			manager._is_material_atlas_coords(
-				manager.tile_map.get_cell_atlas_coords(manager.RESOURCE_LAYER, gold_tile),
-				manager.TILE_GOLD
-			)
-		).is_true()
-		assert_bool(
-			manager._is_dirt_atlas_coords(
-				manager.tile_map.get_cell_atlas_coords(manager.TERRAIN_LAYER, gold_tile)
-			)
-		).is_true()
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_terrain_generation_uses_visual_dirt_variants_below_surface() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 24, 99921)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.cave_density = 0.0
-	manager.overhang_density = 0.0
-	_terrain_harness.mount_manager(manager)
-	var dirt_materials: Dictionary = {}
-
-	for x in range(manager.grid_width):
-		var surface_y: int = manager._get_surface_height(x)
-		for y in range(surface_y + 1, manager.grid_height):
-			var atlas_coords := manager.tile_map.get_cell_atlas_coords(
-				manager.TERRAIN_LAYER,
-				Vector2i(x, y)
-			)
-			if manager._is_dirt_atlas_coords(atlas_coords):
-				dirt_materials[atlas_coords.y] = true
-
-	assert_int(dirt_materials.size()).is_greater(3)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_terrain_tileset_loads_editable_png_with_four_variants_per_material() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 24, 999211)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	var source := manager.tile_map.tile_set.get_source(0) as TileSetAtlasSource
-
-	assert_object(source).is_not_null()
-	assert_str(source.texture.resource_path).is_equal("res://assets/terrain/terrain_tiles.png")
-	assert_int(source.get_tiles_count()).is_equal(
-		manager.TERRAIN_MATERIAL_COUNT * manager.TERRAIN_TILE_VARIANT_COUNT
-	)
-	var atlas_image: Image = source.texture.get_image()
-	var transparent_gold_pixels: int = 0
-	var visible_gold_pixels: int = 0
-	for x in range(atlas_image.get_width()):
-		for y in range(manager.TILE_GOLD.y * manager.TERRAIN_TEXTURE_TILE_SIZE, atlas_image.get_height()):
-			if atlas_image.get_pixel(x, y).a < 0.01:
-				transparent_gold_pixels += 1
-			else:
-				visible_gold_pixels += 1
-	assert_int(transparent_gold_pixels).is_greater(0)
-	assert_int(visible_gold_pixels).is_greater(0)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_visual_tile_variants_do_not_repeat_in_diagonal_bands() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(128, 60, 735019)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	var diagonal_matches: int = 0
-	var comparisons: int = 0
-	var variants: Dictionary = {}
-
-	for y in range(1, manager.grid_height):
-		for x in range(manager.grid_width - 1):
-			var current_variant := manager._get_tile_variant(
-				manager.TILE_STONE_DIRT,
-				Vector2i(x, y),
-				7
-			).x
-			var diagonal_variant := manager._get_tile_variant(
-				manager.TILE_STONE_DIRT,
-				Vector2i(x + 1, y - 1),
-				7
-			).x
-			variants[current_variant] = true
-			comparisons += 1
-			if current_variant == diagonal_variant:
-				diagonal_matches += 1
-
-	assert_int(variants.size()).is_equal(manager.TERRAIN_TILE_VARIANT_COUNT)
-	assert_float(float(diagonal_matches) / float(comparisons)).is_less(0.55)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_sedimentary_materials_form_broad_regions_instead_of_tile_noise() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(96, 40, 999212)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.cave_density = 0.0
-	manager.overhang_density = 0.0
-	_terrain_harness.mount_manager(manager)
-	var comparisons: int = 0
-	var material_transitions: int = 0
-
-	for x in range(1, manager.grid_width):
-		for y in range(max(manager._get_surface_height(x), manager._get_surface_height(x - 1)) + 3, manager.grid_height):
-			var current := manager.tile_map.get_cell_atlas_coords(manager.TERRAIN_LAYER, Vector2i(x, y))
-			var left := manager.tile_map.get_cell_atlas_coords(manager.TERRAIN_LAYER, Vector2i(x - 1, y))
-			if current == Vector2i(-1, -1) or left == Vector2i(-1, -1):
-				continue
-			comparisons += 1
-			if current.y != left.y:
-				material_transitions += 1
-
-	assert_int(comparisons).is_greater(0)
-	assert_float(float(material_transitions) / float(comparisons)).is_less(0.2)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_natural_caves_are_background_air_without_collision_ground() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 24, 99922)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.cave_density = 1.0
-	manager.overhang_density = 0.0
-	_terrain_harness.mount_manager(manager)
-
-	assert_int(manager._natural_air_tiles.size()).is_greater(0)
-	var min_cave_x: int = manager.grid_width
-	var max_cave_x: int = -1
-	for raw_tile in manager._natural_air_tiles.keys():
-		var tile: Vector2i = raw_tile
-		min_cave_x = min(min_cave_x, tile.x)
-		max_cave_x = max(max_cave_x, tile.x)
-		assert_bool(manager.has_ground_at_tile(tile)).is_false()
-		assert_bool(manager.is_underground_tile(tile)).is_true()
-		assert_bool(manager.is_walkable_air_tile(tile)).is_true()
-	assert_int(manager._natural_air_tiles.size()).is_greater(30)
-	assert_int(max_cave_x - min_cave_x).is_greater(8)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_tall_maps_distribute_caves_across_multiple_regions() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(128, 60, 735019)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.cave_density = 0.6
-	manager.overhang_density = 0.0
-	_terrain_harness.mount_manager(manager)
-
-	assert_int(_count_connected_tile_regions(manager._natural_air_tiles)).is_greater_equal(3)
-	assert_int(manager._natural_air_tiles.size()).is_greater(120)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_overhangs_create_solid_islands_and_noncollision_background_connectors() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 24, 99923)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.cave_density = 0.0
-	manager.overhang_density = 1.0
-	_terrain_harness.mount_manager(manager)
-	var background_connector_count: int = 0
-
-	assert_int(manager._overhang_tiles.size()).is_greater(0)
-	for raw_tile in manager._overhang_tiles.keys():
-		var tile: Vector2i = raw_tile
-		assert_bool(manager.has_ground_at_tile(tile)).is_true()
-		assert_bool(tile.y < manager._get_surface_height(tile.x)).is_true()
-	for raw_tile in manager._overhang_background_tiles.keys():
-		var tile: Vector2i = raw_tile
-		if tile.y >= manager._get_surface_height(tile.x):
-			continue
-		if manager.has_ground_at_tile(tile):
-			continue
-		background_connector_count += 1
-		assert_bool(manager.move_target_requires_exploration(tile)).is_false()
-		assert_vector(manager.get_move_target_tile(tile)).is_equal(tile)
-		assert_bool(manager.is_underground_tile(tile)).is_true()
-		assert_bool(manager.is_walkable_air_tile(tile)).is_true()
-		assert_bool(manager._is_material_atlas_coords(
-			manager.tile_map.get_cell_atlas_coords(manager.UNDERGROUND_LAYER, tile),
-			manager.TILE_DIRT_DARK
-		)).is_true()
-
-	assert_int(background_connector_count).is_greater(0)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func _troop_reaches_enemy_base(manager: TerritoryManager, size: Vector2i) -> bool:
-	var start := manager.get_base_troop_stand_tile(GameState.Team.LEFT, size.x, size.y)
-	var goal := manager.get_base_troop_stand_tile(GameState.Team.RIGHT, size.x, size.y)
-	var path := manager.find_troop_path_to_nearest_reachable(start, goal, size.x, size.y)
-	return not path.is_empty() and path[path.size() - 1] == goal
-
-func test_every_troop_footprint_can_walk_between_bases_on_generated_maps() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 20, 1, false)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	var overhang_maps: int = 0
-
-	for dims in [Vector2i(64, 20), Vector2i(96, 32)]:
-		for map_seed in range(1, 101):
-			manager.overhang_density = 0.55
-			GameState.set_world_settings(dims.x, dims.y, map_seed, false)
-			if not manager._overhang_tiles.is_empty():
-				overhang_maps += 1
-			for raw_tile in manager._overhang_tiles.keys():
-				var tile: Vector2i = raw_tile
-				assert_int(tile.y).override_failure_message(
-					"seed %d %s: overhang tile %s is below the clearance floor" % [map_seed, dims, tile]
-				).is_less_equal(manager.get_overhang_clearance_floor_y(tile.x))
-			# The surface step limit follows the climb rules, so no seed may
-			# strand any footprint, with or without overhangs.
-			for size in TerritoryManager.TROOP_FOOTPRINTS:
-				assert_bool(_troop_reaches_enemy_base(manager, size)).override_failure_message(
-					"seed %d %s: a %s troop cannot reach the enemy base" % [map_seed, dims, size]
-				).is_true()
-
-	assert_int(overhang_maps).is_greater(150)
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_overhang_clearance_floor_covers_climbs_and_drops_beside_a_column() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(40, 20, 1, false)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	var heights: Array[int] = []
-	heights.resize(40)
-	heights.fill(12)
-	heights[22] = 10
-	manager.apply_test_terrain_layout(heights, [], [])
-	var tallest: int = 0
-	var widest: int = 0
-	for footprint in TerritoryManager.TROOP_FOOTPRINTS:
-		tallest = maxi(tallest, footprint.y)
-		widest = maxi(widest, footprint.x)
-
-	assert_int(manager.get_overhang_clearance_floor_y(10)).is_equal(12 - tallest - 1)
-	# A raised column lowers the floor everywhere a body could stand on it or
-	# step off it: width tiles on either side.
-	assert_int(manager.get_overhang_clearance_floor_y(22 - widest)).is_equal(10 - tallest - 1)
-	assert_int(manager.get_overhang_clearance_floor_y(22 + widest)).is_equal(10 - tallest - 1)
-	assert_int(manager.get_overhang_clearance_floor_y(22 + widest + 1)).is_equal(12 - tallest - 1)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_overhangs_are_deterministic_and_backed_by_a_rock_wall() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(96, 32, 1, false)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-
-	for map_seed in range(1, 41):
-		GameState.set_world_settings(96, 32, map_seed, false)
-		var solid: Dictionary = manager._overhang_tiles.duplicate()
-		var background: Dictionary = manager._overhang_background_tiles.duplicate()
-		GameState.set_world_settings(64, 20, 9999, false)
-		GameState.set_world_settings(96, 32, map_seed, false)
-		assert_dict(manager._overhang_tiles).is_equal(solid)
-		assert_dict(manager._overhang_background_tiles).is_equal(background)
-		for raw_tile in background.keys():
-			var tile: Vector2i = raw_tile
-			assert_bool(manager.has_ground_at_tile(tile)).is_false()
-		# No sky shows between a cap and the ground: the back wall fills it.
-		for raw_tile in solid.keys():
-			var tile: Vector2i = raw_tile
-			# Solid caps never borrow the back-wall material.
-			assert_bool(manager._is_material_atlas_coords(
-				manager.tile_map.get_cell_atlas_coords(manager.TERRAIN_LAYER, tile),
-				manager.TILE_DIRT_DARK
-			)).is_false()
-			if solid.has(tile + Vector2i.DOWN):
-				continue
-			for y in range(tile.y + 1, manager._get_surface_height(tile.x)):
-				assert_bool(background.has(Vector2i(tile.x, y))).override_failure_message(
-					"seed %d: sky gap at %s under the overhang" % [map_seed, Vector2i(tile.x, y)]
-				).is_true()
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_gold_tiles_regenerate_validly_after_world_settings_change() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 20, 9993)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	manager.gold_target_ratio = 0.08
-	_terrain_harness.mount_manager(manager)
-	var original_gold: Array[String] = _terrain_harness.encode_gold_tiles(manager.get_gold_tiles())
-
-	GameState.set_world_settings(96, 30, 9994)
-	await get_tree().process_frame
-
-	var regenerated_gold: Dictionary = manager.get_gold_tiles()
-	assert_array(_terrain_harness.encode_gold_tiles(regenerated_gold)).is_not_equal(original_gold)
-	assert_int(regenerated_gold.size()).is_greater(0)
-	for raw_tile in regenerated_gold.keys():
-		var tile: Vector2i = raw_tile
-		assert_bool(tile.x >= 0 and tile.x < manager.grid_width).is_true()
-		assert_bool(tile.y >= 0 and tile.y < manager.grid_height).is_true()
-	_terrain_harness.assert_gold_tiles_respect_rules(self, manager)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_mining_selection_layers_render_and_clear_independently() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 20, 9995)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	var draft_tile := Vector2i(8, manager._get_surface_height(8))
-	var committed_tile := Vector2i(9, manager._get_surface_height(9))
-
-	manager.set_mining_draft_tiles({draft_tile: true})
-	manager.set_mining_committed_tiles({committed_tile: true})
-
-	assert_int(manager.tile_map.get_cell_source_id(
-		manager.MINING_DRAFT_LAYER, draft_tile
-	)).is_equal(manager.MINING_OVERLAY_SOURCE)
-	assert_int(manager.tile_map.get_cell_source_id(
-		manager.MINING_COMMITTED_LAYER, committed_tile
-	)).is_equal(manager.MINING_OVERLAY_SOURCE)
-	assert_float(manager.tile_map.get_layer_modulate(manager.MINING_DRAFT_LAYER).a).is_equal_approx(
-		manager.MINING_DRAFT_ALPHA,
-		0.001
-	)
-	assert_float(manager.tile_map.get_layer_modulate(manager.MINING_COMMITTED_LAYER).a).is_equal_approx(
-		manager.MINING_COMMITTED_ALPHA,
-		0.001
-	)
-
-	manager.clear_mining_selection_visuals()
-
-	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_DRAFT_LAYER, draft_tile)).is_equal(-1)
-	assert_int(manager.tile_map.get_cell_source_id(manager.MINING_COMMITTED_LAYER, committed_tile)).is_equal(-1)
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_mining_masks_cover_the_tile_and_distinguish_each_state() -> void:
-	_terrain_harness.reset_runtime_state()
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	var source := manager.tile_map.tile_set.get_source(manager.MINING_OVERLAY_SOURCE) as TileSetAtlasSource
-	var image := source.texture.get_image()
-	var size := manager.TERRAIN_TEXTURE_TILE_SIZE
-	var center := size / 2
-	var draft := size * manager.MiningMask.DRAFT
-	var invalid := size * manager.MiningMask.INVALID
-	var committed := size * manager.MiningMask.COMMITTED
-	var minimum_alpha := 1.0
-	for y in range(size):
-		for x in range(size):
-			minimum_alpha = minf(minimum_alpha, image.get_pixel(draft + x, y).a)
-	assert_float(minimum_alpha * manager.MINING_DRAFT_ALPHA).is_greater(0.4)
-	assert_float(image.get_pixel(draft + center, 1).a).is_equal(1.0)
-	assert_float(image.get_pixel(draft + center, 2).a).is_greater(0.7)
-	assert_float(image.get_pixel(invalid + center, center).r).is_equal(1.0)
-	assert_float(image.get_pixel(invalid + center, 4).r).is_less(0.3)
-	assert_float(image.get_pixel(committed + 1, 1).a).is_equal(1.0)
-	assert_float(image.get_pixel(committed + center, 1).a).is_less(0.4)
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_mining_selection_layers_render_above_fog_overlay() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(64, 20, 9997)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-
-	assert_int(manager.tile_map.get_layer_z_index(manager.UNDERGROUND_LAYER)).is_less(
-		manager.FOG_OVERLAY_Z_INDEX
-	)
-	assert_int(manager.FOG_OVERLAY_Z_INDEX).is_less(
-		manager.tile_map.get_layer_z_index(manager.MINING_DRAFT_LAYER)
-	)
-	assert_int(manager.FOG_OVERLAY_Z_INDEX).is_less(
-		manager.tile_map.get_layer_z_index(manager.MINING_INVALID_LAYER)
-	)
-	assert_int(manager.FOG_OVERLAY_Z_INDEX).is_less(
-		manager.tile_map.get_layer_z_index(manager.MINING_COMMITTED_LAYER_START)
-	)
 
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
@@ -790,13 +270,13 @@ func test_dug_surface_tile_opens_to_sky_only_when_the_tile_above_shows_sky() -> 
 	var open_tile := Vector2i(14, 8)
 	var covered_tile := Vector2i(17, 8)
 	# An overhang background connector sits directly above the covered tile.
-	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, covered_tile + Vector2i.UP, 0, manager.TILE_DIRT_DARK)
+	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, covered_tile + Vector2i.UP, 0, TerrainTiles.DIRT_DARK)
 
 	manager.destroy_tile(open_tile)
 	manager.destroy_tile(covered_tile)
 
 	assert_int(manager.tile_map.get_cell_alternative_tile(manager.UNDERGROUND_LAYER, open_tile)) \
-		.is_equal(manager.OPEN_SKY_ALTERNATIVE)
+		.is_equal(TerrainTiles.OPEN_SKY_ALTERNATIVE)
 	assert_int(manager.tile_map.get_cell_alternative_tile(manager.UNDERGROUND_LAYER, covered_tile)) \
 		.is_equal(0)
 	assert_bool(manager.is_underground_tile(covered_tile)).is_true()
@@ -1042,43 +522,13 @@ func test_reveal_ore_from_exposed_tile_marks_team_visibility_only() -> void:
 		break
 	var exposed_tile := ore_tile + Vector2i.LEFT
 	manager.tile_map.erase_cell(manager.TERRAIN_LAYER, exposed_tile)
-	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, exposed_tile, 0, manager.TILE_UNDERGROUND)
+	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, exposed_tile, 0, TerrainTiles.UNDERGROUND)
 
 	var revealed := manager.reveal_ore_from_exposed_tile(exposed_tile, GameState.Team.LEFT)
 
 	assert_array(revealed).is_equal([ore_tile])
 	assert_bool(manager.is_ore_revealed_to_team(ore_tile, GameState.Team.LEFT)).is_true()
 	assert_bool(manager.is_ore_revealed_to_team(ore_tile, GameState.Team.RIGHT)).is_false()
-
-	_terrain_harness.clear_manager(manager)
-	_terrain_harness.reset_runtime_state()
-
-func test_harvest_queue_overlay_only_tracks_current_selection_order() -> void:
-	_terrain_harness.reset_runtime_state()
-	GameState.set_world_settings(32, 20, 10004)
-	var manager: TerritoryManager = _terrain_harness.create_manager()
-	_terrain_harness.mount_manager(manager)
-	var ore_tiles: Array[Vector2i] = []
-	for raw_tile in manager.get_gold_tiles().keys():
-		ore_tiles.append(raw_tile)
-		if ore_tiles.size() == 2:
-			break
-
-	manager.set_harvest_queue_overlay(ore_tiles)
-	assert_bool(manager._harvest_queue_overlay_visible).is_true()
-	assert_array(manager._harvest_queue_overlay_tiles).is_equal(ore_tiles)
-	# Markers drawn by the manager itself sat under its TileMap child, so queued
-	# ore looked unselected. They must render above ore, fog and mining layers.
-	var overlay := manager.get_node("HarvestQueueOverlay") as Node2D
-	assert_bool(overlay.z_as_relative).is_false()
-	assert_int(overlay.z_index).is_greater(manager.FOG_OVERLAY_Z_INDEX)
-	assert_int(overlay.z_index).is_greater(manager.tile_map.get_layer_z_index(manager.RESOURCE_LAYER))
-	for layer in range(manager.MINING_DRAFT_LAYER, manager.MINING_COMMITTED_LAYER_END + 1):
-		assert_int(overlay.z_index).is_greater(manager.tile_map.get_layer_z_index(layer))
-
-	manager.clear_harvest_queue_overlay()
-	assert_bool(manager._harvest_queue_overlay_visible).is_false()
-	assert_array(manager._harvest_queue_overlay_tiles).is_empty()
 
 	_terrain_harness.clear_manager(manager)
 	_terrain_harness.reset_runtime_state()
@@ -1098,7 +548,7 @@ func test_world_state_snapshot_reapplies_destroyed_tiles_depleted_ore_and_reveal
 	assert_bool(manager.is_ore_tile(ore_tile)).is_true()
 	var exposed_tile := ore_tile + Vector2i.LEFT
 	manager.tile_map.erase_cell(manager.TERRAIN_LAYER, exposed_tile)
-	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, exposed_tile, 0, manager.TILE_UNDERGROUND)
+	manager.tile_map.set_cell(manager.UNDERGROUND_LAYER, exposed_tile, 0, TerrainTiles.UNDERGROUND)
 	manager.reveal_ore_from_exposed_tile(exposed_tile, GameState.Team.LEFT)
 	assert_bool(manager.apply_ore_damage(ore_tile, manager.ORE_HEALTH_DEFAULT)).is_true()
 
@@ -1222,7 +672,7 @@ func test_bedrock_is_continuous_and_resists_damage_and_layout_edits() -> void:
 		assert_bool(manager.has_ground_at_tile(tile)).is_true()
 		assert_bool(manager.is_mineable_terrain_tile(tile)).is_false()
 		assert_bool(manager.is_ore_tile(tile)).is_false()
-		assert_int(manager.tile_map.get_cell_alternative_tile(manager.TERRAIN_LAYER, tile)).is_equal(manager.BEDROCK_ALTERNATIVE)
+		assert_int(manager.tile_map.get_cell_alternative_tile(manager.TERRAIN_LAYER, tile)).is_equal(TerrainTiles.BEDROCK_ALTERNATIVE)
 		assert_bool(manager.apply_tile_damage(tile, 999)).is_false()
 		manager.destroy_tile(tile)
 		assert_bool(manager.has_ground_at_tile(tile)).is_true()

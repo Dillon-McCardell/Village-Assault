@@ -22,7 +22,7 @@ from pathlib import Path
 from run_test_session import PROJECT_DIR, ROOT_DIR, SessionError, choose_free_ports, resolve_godot_binary
 
 # Slow suites get a process each, and the others share these many.
-SLOW_SUITES = ["test_territory_manager", "test_miner_ladders"]
+SLOW_SUITES = ["test_map_generator", "test_miner_ladders"]
 SHARED_UNIT_JOBS = 2
 # Suites that ask the real screen for its size. Everything else runs without a window.
 WINDOW_SUITES = ["test_camera_bounds"]

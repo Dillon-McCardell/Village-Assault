@@ -583,7 +583,7 @@ func test_ladders_are_restored_from_a_snapshot_and_cleared_with_the_terrain() ->
 	)
 	assert_array(territory.get_ladder_tiles()).is_equal(tiles)
 	for tile in tiles:
-		assert_int(territory.tile_map.get_cell_source_id(territory.LADDER_LAYER, tile)).is_equal(territory.LADDER_SOURCE)
+		assert_int(territory.tile_map.get_cell_source_id(territory.LADDER_LAYER, tile)).is_equal(TerrainTiles.LADDER_SOURCE)
 	game._sync_placed_ladder(tiles[0])
 	assert_int(territory.get_ladder_tiles().size()).is_equal(2)
 	GameState.set_world_settings(64, 28, 5)
@@ -592,7 +592,7 @@ func test_ladders_are_restored_from_a_snapshot_and_cleared_with_the_terrain() ->
 	_cleanup(game)
 
 func test_ladder_art_fills_the_tile_and_stacks() -> void:
-	var image := TerritoryManager.LADDER_TEXTURE.get_image()
+	var image := TerrainTiles.LADDER_TEXTURE.get_image()
 	assert_vector(image.get_size()).is_equal(Vector2i(64, 16))
 	for variant in range(4):
 		var edges := [0, 0, 0, 0]

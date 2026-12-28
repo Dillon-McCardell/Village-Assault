@@ -196,20 +196,19 @@ func draw(assigned: Dictionary, colors: Dictionary) -> void:
 	# This runs every tick and rebuilding the overlay layers is slow, so only do it when
 	# something changed here or someone else changed the layers.
 	var signature := hash([state, dig_tiles, unreachable_tiles, ore_tiles.keys(), assigned, colors, color])
-	if signature == _drawn_signature and _territory.mining_overlay_revision == _drawn_revision:
+	var overlay := _territory.mining_overlay
+	if signature == _drawn_signature and overlay.revision == _drawn_revision:
 		return
-	_territory.clear_mining_selection_visuals()
+	overlay.clear()
 	if state == State.SELECTING_DIG:
-		_territory.set_mining_draft_tiles(dig_tiles, Color(color, TerritoryManager.MINING_DRAFT_ALPHA))
-		_territory.set_mining_invalid_tiles(unreachable_tiles)
+		overlay.show_draft(dig_tiles, color)
+		overlay.show_invalid(unreachable_tiles)
 	elif state != State.INACTIVE:
-		_territory.set_passive_mining_assignments(assigned, colors)
+		overlay.show_assigned(assigned, colors)
 	if state == State.SELECTING_HARVEST:
-		_territory.set_harvest_queue_overlay(ore_tiles.keys())
-	else:
-		_territory.clear_harvest_queue_overlay()
+		overlay.show_queue(ore_tiles.keys())
 	_drawn_signature = signature
-	_drawn_revision = _territory.mining_overlay_revision
+	_drawn_revision = overlay.revision
 
 func _enter(new_state: State) -> void:
 	state = new_state

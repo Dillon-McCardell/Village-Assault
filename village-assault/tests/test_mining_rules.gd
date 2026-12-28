@@ -165,13 +165,13 @@ func test_drawing_again_without_a_change_touches_nothing() -> void:
 	selection.begin([1] as Array[int], State.SELECTING_DIG)
 	selection.toggle_dig(Vector2i(10, SURFACE))
 	selection.draw({}, {})
-	var revision := territory.mining_overlay_revision
+	var revision := territory.mining_overlay.revision
 	selection.draw({}, {})
-	assert_int(territory.mining_overlay_revision).is_equal(revision)
+	assert_int(territory.mining_overlay.revision).is_equal(revision)
 	assert_int(territory.tile_map.get_used_cells(TerritoryManager.MINING_DRAFT_LAYER).size()).is_equal(1)
 
 	# Someone else clearing the layers brings the marks back.
-	territory.clear_mining_selection_visuals()
+	territory.mining_overlay.clear()
 	selection.draw({}, {})
 	assert_int(territory.tile_map.get_used_cells(TerritoryManager.MINING_DRAFT_LAYER).size()).is_equal(1)
 

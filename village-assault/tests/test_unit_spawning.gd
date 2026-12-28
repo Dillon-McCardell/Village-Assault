@@ -47,13 +47,13 @@ func _carve_tunnel_section(game: Node, air_tiles: Array[Vector2i], support_tiles
 	var territory: TerritoryManager = game.territory_manager
 	for tile in air_tiles:
 		territory.tile_map.erase_cell(territory.TERRAIN_LAYER, tile)
-		territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, tile, 0, territory.TILE_UNDERGROUND)
+		territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, tile, 0, TerrainTiles.UNDERGROUND)
 		territory._tile_health.erase(tile)
 	for tile in support_tiles:
-		territory.tile_map.set_cell(territory.TERRAIN_LAYER, tile, 0, territory.TILE_DIRT)
+		territory.tile_map.set_cell(territory.TERRAIN_LAYER, tile, 0, TerrainTiles.DIRT)
 		territory._tile_health[tile] = territory.TILE_HEALTH_DEFAULT
 	for tile in solid_tiles:
-		territory.tile_map.set_cell(territory.TERRAIN_LAYER, tile, 0, territory.TILE_DIRT)
+		territory.tile_map.set_cell(territory.TERRAIN_LAYER, tile, 0, TerrainTiles.DIRT)
 		territory._tile_health[tile] = territory.TILE_HEALTH_DEFAULT
 	territory._invalidate_miner_navigation()
 
