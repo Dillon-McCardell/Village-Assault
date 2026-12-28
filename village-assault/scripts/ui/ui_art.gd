@@ -13,13 +13,8 @@ const ICON_NAMES: Array[String] = [
 	"confirm", "cancel", "dig", "harvest", "close",
 ]
 
-## Shop and roster icon for each item id or category.
-const ITEM_ICONS: Dictionary = {
-	"troop_grunt": "grunt",
-	"troop_ranger": "ranger",
-	"troop_brute": "brute",
-	"troop_scout": "scout",
-	"troop_miner": "miner",
+## Icons for shop categories. Each troop names its own in TroopCatalog.
+const CATEGORY_ICONS: Dictionary = {
 	"Troops": "troops",
 	"Defense": "defense",
 	"Turret": "turret",
@@ -41,4 +36,5 @@ static func icon(icon_name: String) -> Texture2D:
 	return atlas
 
 static func item_icon(key: String) -> Texture2D:
-	return icon(ITEM_ICONS[key]) if ITEM_ICONS.has(key) else null
+	var icon_name: String = CATEGORY_ICONS.get(key, TroopCatalog.get_icon_name(key))
+	return icon(icon_name) if not icon_name.is_empty() else null

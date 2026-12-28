@@ -98,20 +98,8 @@ const MATCH_READY_RETRY_INTERVAL_SEC: float = 0.5
 const TROOP_CATEGORY: String = "Troops"
 ## item_id -> Vector2i, filled in as they are bought.
 var _troop_sizes: Dictionary = {}
-var _troop_scenes: Dictionary = {
-	"troop_grunt":  preload("res://scenes/troops/troop_grunt.tscn"),
-	"troop_ranger": preload("res://scenes/troops/troop_ranger.tscn"),
-	"troop_brute":  preload("res://scenes/troops/troop_brute.tscn"),
-	"troop_scout":  preload("res://scenes/troops/troop_scout.tscn"),
-	"troop_miner":  preload("res://scenes/troops/troop_miner.tscn"),
-}
-var _troop_items: Dictionary = {
-	"troop_grunt": preload("res://scripts/shop/troops/troop_grunt.gd").new(),
-	"troop_ranger": preload("res://scripts/shop/troops/troop_ranger.gd").new(),
-	"troop_brute": preload("res://scripts/shop/troops/troop_brute.gd").new(),
-	"troop_scout": preload("res://scripts/shop/troops/troop_scout.gd").new(),
-	"troop_miner": preload("res://scripts/shop/troops/troop_miner.gd").new(),
-}
+var _troop_scenes: Dictionary = TroopCatalog.load_scenes()
+var _troop_items: Dictionary = TroopCatalog.create_items()
 var _next_unit_id: int = 1
 var _mining_selection_state: int = MiningSelectionState.INACTIVE
 var _selected_miner_unit_id: int = -1

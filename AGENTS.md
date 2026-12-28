@@ -91,6 +91,8 @@
   spaced out, through `march_pace` on the host, so they take steps and ladders in
   turn. Crowd depth and health bars use z 30-59, below arrows. Tests that need exact
   attack timing set `first_swing_delay` to 0.
+- `TroopCatalog` lists every troop once. Read ids, names, icons, shop items and scenes
+  from it instead of writing another list of troops.
 - For multiplayer-spawned troops, prefer scene-owned visual nodes over dynamically
   created runtime children. Both peers then instantiate the same node tree before
   replicated state begins updating.

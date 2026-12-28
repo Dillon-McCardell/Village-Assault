@@ -52,11 +52,15 @@ fog.
 - **Opening a tile.** `destroy_tile()` and `deplete_ore_tile()` each list everything that
   must hear about it: fog, miner routes, ladders and revealed ore. The two lists can drift
   apart.
-- **A new troop.** The Brute's name appears in seven scripts: `game.gd` (twice), his shop
-  item, `shop_menu.gd`, `troop_command_ui.gd`, `ui_art.gd`, `test_harness.gd` and
-  `test_session_configurator.gd`.
 - **Starting or ending a mining selection.** Five functions each clear about nine variables by
   hand.
+
+## Troops
+
+`troops/troop_catalog.gd` lists every troop once: its shop item, scene and icon. The shop,
+spawning, the command bar and test sessions read from it. To add a troop, write its shop
+item in `shop/troops/` and its scene in `scenes/troops/`, then add one entry.
+`test_troop_catalog.gd` fails if a scene isn't listed or an icon doesn't exist.
 
 ## Fog of war
 

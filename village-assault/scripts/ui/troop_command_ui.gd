@@ -30,14 +30,6 @@ const ROSTER_VIEWPORT_HEIGHT_RATIO: float = 0.4
 const ACTIVE_COLOR := Color(1.0, 1.0, 1.0, 1.0)
 const INACTIVE_COLOR := Color(0.62, 0.6, 0.58, 0.7)
 
-const TYPE_LABELS: Dictionary = {
-	"troop_grunt": "Grunt",
-	"troop_ranger": "Ranger",
-	"troop_brute": "Brute",
-	"troop_scout": "Scout",
-	"troop_miner": "Miner",
-}
-
 const STATUS_ICONS: Dictionary = {
 	0: "I",
 	1: "M",
@@ -375,7 +367,7 @@ func _rebuild_composition_row(cohort: Array[Dictionary], active_ids: Dictionary)
 	for item_id in type_order:
 		var count := int(counts[item_id])
 		var active_count := int(active_counts[item_id])
-		var label := String(TYPE_LABELS.get(item_id, item_id.trim_prefix("troop_").capitalize()))
+		var label := TroopCatalog.get_label(item_id)
 		var count_label := "%d" % count if active_count == count else "%d/%d" % [active_count, count]
 		var entry_controls := HBoxContainer.new()
 		entry_controls.name = "%sCompositionEntry" % label
@@ -529,7 +521,7 @@ func _rebuild_roster() -> void:
 		unit_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		unit_label.custom_minimum_size.x = 72.0
 		unit_label.text = "%s %d" % [
-			String(TYPE_LABELS.get(_roster_item_id, _roster_item_id.trim_prefix("troop_").capitalize())),
+			TroopCatalog.get_label(_roster_item_id),
 			unit_id,
 		]
 		contents.add_child(unit_label)
@@ -600,7 +592,7 @@ func _refresh_roster_rows() -> void:
 		status.text = String(STATUS_ICONS.get(current_status, "?"))
 		status.tooltip_text = String(STATUS_TOOLTIPS.get(current_status, "Unknown action"))
 	_roster_header_label.text = "%s %d" % [
-		String(TYPE_LABELS.get(_roster_item_id, _roster_item_id.trim_prefix("troop_").capitalize())),
+		TroopCatalog.get_label(_roster_item_id),
 		entries.size(),
 	]
 	_updating_roster_controls = true
@@ -735,7 +727,7 @@ func _rebuild_role_menu() -> void:
 	for item_id in item_ids:
 		var group: Dictionary = _role_groups[item_id]
 		var label := Label.new()
-		label.text = String(TYPE_LABELS.get(item_id, item_id.trim_prefix("troop_").capitalize()))
+		label.text = TroopCatalog.get_label(item_id)
 		_role_menu_groups.add_child(label)
 		var action_row := HBoxContainer.new()
 		action_row.add_theme_constant_override("separation", 6)
