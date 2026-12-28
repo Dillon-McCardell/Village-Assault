@@ -435,9 +435,9 @@ func test_generated_miner_colors_come_from_fixed_palette() -> void:
 	_mount_node(game)
 
 	for _i in range(6):
-		var generated: Color = game._generate_miner_top_color()
+		var generated: Color = game.miner_jobs.pick_color()
 		var found := false
-		for palette_color in game.MINER_COLOR_PALETTE:
+		for palette_color in MinerJobs.COLORS:
 			if palette_color.is_equal_approx(generated):
 				found = true
 				break

@@ -85,11 +85,11 @@ func _run(units: Array, seconds: float, done: Callable = func() -> bool: return 
 
 func _dig(game: Node, miner: Node, tiles: Array[Vector2i], auto: bool = false) -> void:
 	miner.issue_tactical_order(DEFEND)
-	miner.set_miner_job(game._build_dig_job(miner.unit_id, tiles, auto))
+	miner.set_miner_job(game.miner_jobs.make_dig(miner.unit_id, tiles, auto))
 
 func _harvest(game: Node, miner: Node, ore: Vector2i) -> void:
 	miner.issue_tactical_order(DEFEND)
-	miner.set_miner_job(game._build_harvest_job(miner.unit_id, [ore] as Array[Vector2i]))
+	miner.set_miner_job(game.miner_jobs.make_harvest(miner.unit_id, [ore] as Array[Vector2i]))
 
 func _is_idle(miner: Node) -> bool:
 	return int(miner.get_miner_job()["job_type"]) == 0
@@ -317,7 +317,7 @@ func test_harvesting_the_ore_underfoot_into_a_cave_does_not_drop_the_miner() -> 
 	_add_ore(territory, Vector2i(20, 8))
 	territory._ore_health[Vector2i(20, 8)] = 1
 	var miner := _spawn(game, "troop_miner", Vector2i(20, 7))
-	var miner_job: Dictionary = game._build_harvest_job(10, [Vector2i(20, 8)] as Array[Vector2i])
+	var miner_job: Dictionary = game.miner_jobs.make_harvest(10, [Vector2i(20, 8)] as Array[Vector2i])
 	miner.set_miner_job(miner_job)
 	assert_bool(_run([miner], 20.0, _is_idle.bind(miner))).is_true()
 	assert_array(_placed).is_equal([Vector2i(20, 8)])

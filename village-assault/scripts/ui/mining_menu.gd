@@ -1,3 +1,4 @@
+class_name MiningMenu
 extends Control
 
 const HUD_LAYOUT: GDScript = preload("res://scripts/ui/hud_layout.gd")

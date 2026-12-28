@@ -26,7 +26,7 @@ func test_runtime_benchmark() -> void:
 				payload["tile_damage"] = 0
 				game.spawn_unit(territory.stand_tile_to_world_position(Vector2i(5 + index, 7)), 0, "troop_miner", index + 1, payload)
 				var miner: Node = game.get_unit_by_id(index + 1)
-				miner.set_miner_job(game._build_dig_job(index + 1, targets, false))
+				miner.set_miner_job(game.miner_jobs.make_dig(index + 1, targets, false))
 				miners.append(miner)
 			var samples: Array[int] = []
 			var started := Time.get_ticks_usec()

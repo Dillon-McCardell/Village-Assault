@@ -7,8 +7,6 @@ const PLAIN_DIRT_SEED: int = 1
 
 const GAME_SCENE: PackedScene = preload("res://scenes/game.tscn")
 var _next_test_port: int = NetworkManager.DEFAULT_PORT + 200
-const MiningSelectionState = preload("res://scripts/game.gd").MiningSelectionState
-const MinerJobType = preload("res://scripts/game.gd").MinerJobType
 const TacticalOrder = preload("res://scripts/game.gd").TacticalOrder
 const MinerRuntimeState = preload("res://scripts/troops/troop_miner.gd").MinerRuntimeState
 const TroopStatus = preload("res://scripts/test_unit.gd").TroopStatus
@@ -120,7 +118,7 @@ func test_role_actions_button_opens_capability_driven_miner_actions() -> void:
 
 	_open_role_menu(game)
 
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.INACTIVE)
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.INACTIVE)
 	assert_bool(_role_menu(game).visible).is_true()
 	assert_bool(game.troop_command_ui.get_role_action_button("miner_dig") != null).is_true()
 	assert_bool(game.troop_command_ui.get_role_action_button("miner_harvest") != null).is_true()
@@ -139,7 +137,7 @@ func test_pressing_role_actions_again_closes_grouped_menu() -> void:
 
 	_role_button(game).emit_signal("pressed")
 
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.INACTIVE)
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.INACTIVE)
 	assert_bool(_role_menu(game).visible).is_false()
 
 	_clear_node(game)
@@ -155,7 +153,7 @@ func test_pressing_other_button_closes_role_actions_menu() -> void:
 	var shop_button := _shop_button(game)
 	shop_button.emit_signal("pressed")
 
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.INACTIVE)
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.INACTIVE)
 	assert_bool(_role_menu(game).visible).is_false()
 
 	_clear_node(game)
@@ -170,8 +168,8 @@ func test_grouped_dig_action_targets_all_active_eligible_miners() -> void:
 	_open_role_menu(game, [1, 2, 3])
 	game.troop_command_ui.get_role_action_button("miner_dig").pressed.emit()
 
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.SELECTING_DIG)
-	assert_array(game.get_selected_miner_unit_ids()).contains_exactly([1, 2])
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.SELECTING_DIG)
+	assert_array(game.mining_selection.unit_ids).contains_exactly([1, 2])
 	assert_bool(_role_menu(game).visible).is_false()
 	assert_bool((_mining_menu(game).get_origin_button() as Button).visible).is_true()
 
@@ -194,9 +192,9 @@ func test_host_partitions_one_dig_plan_across_selected_miners_deterministically(
 		_sample_ground_tile(game, 14),
 	]
 
-	var assignments: Dictionary = game._apply_miner_group_job_request(
+	var assignments: Dictionary = game.miner_jobs.assign_group(
 		[3, 1, 2],
-		MinerJobType.DIG,
+		MinerJobs.Type.DIG,
 		tiles,
 		false,
 		GameState.Team.LEFT
@@ -221,17 +219,17 @@ func test_group_miner_job_rejects_troops_owned_by_another_team() -> void:
 	var tile := _sample_ground_tile(game, 18)
 	var tiles: Array[Vector2i] = [tile]
 
-	var assignments: Dictionary = game._apply_miner_group_job_request(
+	var assignments: Dictionary = game.miner_jobs.assign_group(
 		[9],
-		MinerJobType.DIG,
+		MinerJobs.Type.DIG,
 		tiles,
 		false,
 		GameState.Team.LEFT
 	)
 
 	assert_dict(assignments).is_empty()
-	assert_int(int(enemy.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(
-		MinerJobType.IDLE
+	assert_int(int(enemy.get_miner_job().get("job_type", MinerJobs.Type.IDLE))).is_equal(
+		MinerJobs.Type.IDLE
 	)
 
 	_clear_node(game)
@@ -244,8 +242,8 @@ func test_selecting_miner_enters_tile_selection_for_that_miner() -> void:
 	game.open_miner_picker()
 	(_picker_grid(game).get_child(0) as Button).emit_signal("pressed")
 
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.JOB_PROMPT)
-	assert_int(game.get_selected_miner_unit_id()).is_equal(1)
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.JOB_PROMPT)
+	assert_int(game.mining_selection.unit_ids[0]).is_equal(1)
 	assert_bool(_job_panel(game).visible).is_true()
 
 	_clear_node(game)
@@ -259,8 +257,8 @@ func test_clicking_picker_slot_selects_miner() -> void:
 	var slot := _picker_grid(game).get_child(0) as Button
 	slot.emit_signal("pressed")
 
-	assert_int(game.get_selected_miner_unit_id()).is_equal(1)
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.JOB_PROMPT)
+	assert_int(game.mining_selection.unit_ids[0]).is_equal(1)
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.JOB_PROMPT)
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -276,13 +274,13 @@ func test_job_prompt_allows_dig_and_harvest_paths() -> void:
 
 	_job_checkbox(game).button_pressed = true
 	_press_job_button(game, "DigButton")
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.SELECTING_DIG)
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.SELECTING_DIG)
 
 	game.cancel_mining_selection()
 	game.open_miner_picker()
 	(_picker_grid(game).get_child(0) as Button).emit_signal("pressed")
 	_press_job_button(game, "HarvestButton")
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.SELECTING_HARVEST)
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.SELECTING_HARVEST)
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -313,14 +311,14 @@ func test_confirmed_selection_is_stored_per_miner_and_shown_in_passive_view() ->
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "DigButton")
-	game.toggle_draft_tile(tile_a)
+	game.mining_selection.toggle_dig(tile_a)
 	game.confirm_mining_selection()
 	game.select_miner_for_mining(2)
 	_press_job_button(game, "DigButton")
-	game.toggle_draft_tile(tile_b)
+	game.mining_selection.toggle_dig(tile_b)
 	game.confirm_mining_selection()
 
-	var all_tiles: Dictionary = game.get_all_committed_mining_tiles()
+	var all_tiles: Dictionary = game.miner_jobs.get_assigned_dig_tiles(GameState.local_team)
 	assert_bool((all_tiles.get(1, {}) as Dictionary).has(tile_a)).is_true()
 	assert_bool((all_tiles.get(2, {}) as Dictionary).has(tile_b)).is_true()
 	var territory: TerritoryManager = game.territory_manager
@@ -346,10 +344,10 @@ func test_invalid_unreachable_tiles_highlight_red_and_are_removed_on_confirm() -
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "DigButton")
-	game.toggle_draft_tile(valid_tile)
-	game.toggle_draft_tile(invalid_tile)
+	game.mining_selection.toggle_dig(valid_tile)
+	game.mining_selection.toggle_dig(invalid_tile)
 
-	assert_bool(game.get_current_invalid_mining_tiles().has(invalid_tile)).is_true()
+	assert_bool(game.mining_selection.unreachable_tiles.has(invalid_tile)).is_true()
 	var territory: TerritoryManager = game.territory_manager
 	assert_int(territory.tile_map.get_cell_source_id(
 		territory.MINING_INVALID_LAYER, invalid_tile
@@ -363,8 +361,8 @@ func test_invalid_unreachable_tiles_highlight_red_and_are_removed_on_confirm() -
 
 	game.confirm_mining_selection()
 
-	assert_bool((game.get_all_committed_mining_tiles().get(1, {}) as Dictionary).has(valid_tile)).is_true()
-	assert_bool((game.get_all_committed_mining_tiles().get(1, {}) as Dictionary).has(invalid_tile)).is_false()
+	assert_bool((game.miner_jobs.get_assigned_dig_tiles(GameState.local_team).get(1, {}) as Dictionary).has(valid_tile)).is_true()
+	assert_bool((game.miner_jobs.get_assigned_dig_tiles(GameState.local_team).get(1, {}) as Dictionary).has(invalid_tile)).is_false()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -388,10 +386,10 @@ func test_hidden_cave_air_clicks_and_drags_like_unexplored_terrain() -> void:
 		var click_position := _tile_screen_position(game, raw_tile)
 		game._input(_left_mouse_button_event(click_position, true))
 		game._input(_left_mouse_button_event(click_position, false))
-	assert_bool(game.get_draft_mining_tiles().has(hidden_tile)).is_true()
-	assert_bool(game.get_draft_mining_tiles().has(control_tile)).is_true()
-	assert_bool(game.get_current_invalid_mining_tiles().has(hidden_tile)).is_true()
-	assert_bool(game.get_current_invalid_mining_tiles().has(control_tile)).is_true()
+	assert_bool(game.mining_selection.dig_tiles.has(hidden_tile)).is_true()
+	assert_bool(game.mining_selection.dig_tiles.has(control_tile)).is_true()
+	assert_bool(game.mining_selection.unreachable_tiles.has(hidden_tile)).is_true()
+	assert_bool(game.mining_selection.unreachable_tiles.has(control_tile)).is_true()
 
 	# Dragging a column from the surface chains validity through the hidden
 	# air tile just like it would through unexplored solid terrain.
@@ -404,9 +402,9 @@ func test_hidden_cave_air_clicks_and_drags_like_unexplored_terrain() -> void:
 		_tile_screen_position(game, _sample_ground_tile(game, 12, 2)), false
 	))
 	for extra_depth in range(0, 3):
-		assert_bool(game.get_draft_mining_tiles().has(_sample_ground_tile(game, 12, extra_depth))).is_true()
-	assert_bool(game.get_current_invalid_mining_tiles().has(hidden_tile)).is_false()
-	assert_bool(game.get_current_invalid_mining_tiles().has(control_tile)).is_true()
+		assert_bool(game.mining_selection.dig_tiles.has(_sample_ground_tile(game, 12, extra_depth))).is_true()
+	assert_bool(game.mining_selection.unreachable_tiles.has(hidden_tile)).is_false()
+	assert_bool(game.mining_selection.unreachable_tiles.has(control_tile)).is_true()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -422,26 +420,26 @@ func test_discovery_prunes_explored_air_from_draft_for_owning_team_only() -> voi
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "DigButton")
 	for extra_depth in range(0, 3):
-		game.toggle_draft_tile(_sample_ground_tile(game, 12, extra_depth))
-	game.toggle_draft_tile(hidden_tile)
-	assert_bool(game.get_draft_mining_tiles().has(hidden_tile)).is_true()
+		game.mining_selection.toggle_dig(_sample_ground_tile(game, 12, extra_depth))
+	game.mining_selection.toggle_dig(hidden_tile)
+	assert_bool(game.mining_selection.dig_tiles.has(hidden_tile)).is_true()
 
 	# The other team's discovery must not touch this team's selection.
 	territory.reveal_fog_tiles_for_team(GameState.Team.RIGHT, [hidden_tile])
-	assert_bool(game.get_draft_mining_tiles().has(hidden_tile)).is_true()
+	assert_bool(game.mining_selection.dig_tiles.has(hidden_tile)).is_true()
 
 	# The owning team's discovery drops the tile and clears its overlay while
 	# the rest of the selection survives.
 	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
-	assert_bool(game.get_draft_mining_tiles().has(hidden_tile)).is_false()
+	assert_bool(game.mining_selection.dig_tiles.has(hidden_tile)).is_false()
 	assert_int(territory.tile_map.get_cell_source_id(
 		territory.MINING_DRAFT_LAYER, hidden_tile
 	)).is_equal(-1)
 	for extra_depth in range(0, 3):
-		assert_bool(game.get_draft_mining_tiles().has(_sample_ground_tile(game, 12, extra_depth))).is_true()
+		assert_bool(game.mining_selection.dig_tiles.has(_sample_ground_tile(game, 12, extra_depth))).is_true()
 
 	game.confirm_mining_selection()
-	var committed: Dictionary = game.get_all_committed_mining_tiles().get(1, {})
+	var committed: Dictionary = game.miner_jobs.get_assigned_dig_tiles(GameState.local_team).get(1, {})
 	assert_bool(committed.has(hidden_tile)).is_false()
 	assert_bool(committed.has(_sample_ground_tile(game, 12))).is_true()
 
@@ -458,7 +456,7 @@ func test_committed_dig_job_keeps_hidden_air_until_owning_team_explores_it() -> 
 	var hidden_tile := _sample_ground_tile(game, 12, 3)
 	territory.destroy_tile(hidden_tile)
 	var dig_order: Array[Vector2i] = [solid_tile, hidden_tile]
-	miner.set_miner_job(game._build_dig_job(1, dig_order, false))
+	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order, false))
 
 	miner._physics_process(0.01)
 	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_true()
@@ -471,7 +469,7 @@ func test_committed_dig_job_keeps_hidden_air_until_owning_team_explores_it() -> 
 	miner._physics_process(0.01)
 	assert_bool(_job_dig_tiles(miner).has(hidden_tile)).is_false()
 	assert_bool(_job_dig_tiles(miner).has(solid_tile)).is_true()
-	assert_int(int(miner.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(MinerJobType.DIG)
+	assert_int(int(miner.get_miner_job().get("job_type", MinerJobs.Type.IDLE))).is_equal(MinerJobs.Type.DIG)
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -482,15 +480,15 @@ func test_host_validates_hidden_air_dig_tiles_per_requesting_team() -> void:
 	var hidden_tile := _sample_ground_tile(game, 12, 3)
 	territory.destroy_tile(hidden_tile)
 	var dig_order: Array[Vector2i] = [hidden_tile]
-	var payload: Dictionary = game._build_dig_job(1, dig_order, false)
+	var payload: Dictionary = game.miner_jobs.make_dig(1, dig_order, false)
 
-	assert_bool(game._validate_requested_miner_job(payload, GameState.Team.LEFT)).is_true()
-	assert_bool(game._validate_requested_miner_job(payload, GameState.Team.RIGHT)).is_true()
+	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.LEFT)).is_true()
+	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.RIGHT)).is_true()
 
 	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [hidden_tile])
 
-	assert_bool(game._validate_requested_miner_job(payload, GameState.Team.LEFT)).is_false()
-	assert_bool(game._validate_requested_miner_job(payload, GameState.Team.RIGHT)).is_true()
+	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.LEFT)).is_false()
+	assert_bool(game.miner_jobs.is_allowed(payload, GameState.Team.RIGHT)).is_true()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -506,18 +504,18 @@ func test_miner_assignment_mines_tile_into_underground_air() -> void:
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "DigButton")
-	game.toggle_draft_tile(tile)
+	game.mining_selection.toggle_dig(tile)
 	game.confirm_mining_selection()
 
 	for _i in range(200):
 		miner._physics_process(0.05)
-		if int(miner.get_miner_job().get("job_type", MinerJobType.IDLE)) == MinerJobType.IDLE:
+		if int(miner.get_miner_job().get("job_type", MinerJobs.Type.IDLE)) == MinerJobs.Type.IDLE:
 			break
 
 	assert_bool(game.territory_manager.has_ground_at_tile(tile)).is_false()
 	assert_bool(game.territory_manager.is_underground_tile(tile)).is_true()
-	assert_int(int(miner.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(
-		MinerJobType.IDLE
+	assert_int(int(miner.get_miner_job().get("job_type", MinerJobs.Type.IDLE))).is_equal(
+		MinerJobs.Type.IDLE
 	)
 	assert_int(miner.current_order).is_equal(TacticalOrder.DEFEND)
 	assert_int(miner.current_status).is_equal(TroopStatus.DEFENDING)
@@ -578,14 +576,14 @@ func test_tactical_order_cancels_active_miner_job() -> void:
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "DigButton")
-	game.toggle_draft_tile(tile)
+	game.mining_selection.toggle_dig(tile)
 	game.confirm_mining_selection()
-	assert_int(int(miner.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(MinerJobType.DIG)
+	assert_int(int(miner.get_miner_job().get("job_type", MinerJobs.Type.IDLE))).is_equal(MinerJobs.Type.DIG)
 
 	var accepted: bool = game.issue_troop_order_for_units([1], TacticalOrder.DEFEND)
 
 	assert_bool(accepted).is_true()
-	assert_int(int(miner.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(MinerJobType.IDLE)
+	assert_int(int(miner.get_miner_job().get("job_type", MinerJobs.Type.IDLE))).is_equal(MinerJobs.Type.IDLE)
 	assert_int(miner.current_order).is_equal(TacticalOrder.DEFEND)
 
 	_clear_node(game)
@@ -628,7 +626,7 @@ func test_miner_digging_only_explores_fog_from_the_troop_vision_scan() -> void:
 	game.territory_manager.destroy_tile(stand_tile)
 	miner.position = game.territory_manager.stand_tile_to_world_position(stand_tile)
 	var dig_order: Array[Vector2i] = [tile]
-	miner.set_miner_job(game._build_dig_job(1, dig_order, false))
+	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order, false))
 
 	for _i in range(12):
 		miner._physics_process(0.5)
@@ -759,7 +757,7 @@ func test_miner_falls_after_destroying_supporting_block() -> void:
 	miner.position = game.territory_manager.stand_tile_to_world_position(stand_tile)
 	game.territory_manager._tile_health[support_tile] = 1
 	var dig_order: Array[Vector2i] = [support_tile]
-	miner.set_miner_job(game._build_dig_job(1, dig_order, false))
+	miner.set_miner_job(game.miner_jobs.make_dig(1, dig_order, false))
 
 	var start_y := miner.position.y
 	miner._physics_process(0.5)
@@ -787,7 +785,7 @@ func test_left_click_toggles_ground_tile_only_while_selecting() -> void:
 	game._input(_left_mouse_button_event(click_position, true))
 	game._input(_left_mouse_button_event(click_position, false))
 
-	assert_bool(game.get_draft_mining_tiles().has(tile)).is_true()
+	assert_bool(game.mining_selection.dig_tiles.has(tile)).is_true()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -805,10 +803,10 @@ func test_harvest_selection_shows_numbered_overlay_and_hides_on_confirm_or_cance
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "HarvestButton")
-	game.toggle_draft_ore_tile(ore_a)
-	game.toggle_draft_ore_tile(ore_b)
+	game.mining_selection.toggle_ore(ore_a)
+	game.mining_selection.toggle_ore(ore_b)
 
-	assert_array(game.get_draft_harvest_tiles()).is_equal([ore_a, ore_b])
+	assert_array(game.mining_selection.ore_tiles.keys()).is_equal([ore_a, ore_b])
 	assert_bool(game.territory_manager._harvest_queue_overlay_visible).is_true()
 	assert_array(game.territory_manager._harvest_queue_overlay_tiles).is_equal([ore_a, ore_b])
 
@@ -833,8 +831,8 @@ func test_hidden_ore_cannot_be_selected_for_harvest() -> void:
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "HarvestButton")
-	assert_bool(game.toggle_draft_ore_tile(ore_tile)).is_false()
-	assert_array(game.get_draft_harvest_tiles()).is_empty()
+	assert_bool(game.mining_selection.toggle_ore(ore_tile)).is_false()
+	assert_array(game.mining_selection.ore_tiles.keys()).is_empty()
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -852,12 +850,12 @@ func test_harvest_confirm_commits_ordered_ore_queue() -> void:
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "HarvestButton")
-	game.toggle_draft_ore_tile(ore_a)
-	game.toggle_draft_ore_tile(ore_b)
+	game.mining_selection.toggle_ore(ore_a)
+	game.mining_selection.toggle_ore(ore_b)
 	game.confirm_mining_selection()
 
 	var job: Dictionary = miner.get_miner_job()
-	assert_int(int(job.get("job_type", MinerJobType.IDLE))).is_equal(MinerJobType.HARVEST)
+	assert_int(int(job.get("job_type", MinerJobs.Type.IDLE))).is_equal(MinerJobs.Type.HARVEST)
 	assert_array(job.get("assigned_ore_tiles", [])).is_equal([ore_a, ore_b])
 
 	_clear_node(game)
@@ -870,12 +868,12 @@ func test_role_actions_menu_is_available_again_after_confirm() -> void:
 
 	game.select_miner_for_mining(1)
 	_press_job_button(game, "DigButton")
-	game.toggle_draft_tile(tile)
+	game.mining_selection.toggle_dig(tile)
 	game.confirm_mining_selection()
 
 	_open_role_menu(game)
 
-	assert_int(game.get_mining_selection_state()).is_equal(MiningSelectionState.CONFIRMED)
+	assert_int(game.mining_selection.state).is_equal(MiningSelection.State.CONFIRMED)
 	assert_bool(_role_menu(game).visible).is_true()
 
 	_clear_node(game)
@@ -906,7 +904,7 @@ func test_full_harvest_miner_does_not_deposit_without_reaching_base() -> void:
 		game.territory_manager._tile_health[support_tile] = game.territory_manager.TILE_HEALTH_DEFAULT
 	miner.position = game.territory_manager.stand_tile_to_world_position(stand_tile)
 	var ore_order: Array[Vector2i] = [ore_tile]
-	miner.set_miner_job(game._build_harvest_job(1, ore_order))
+	miner.set_miner_job(game.miner_jobs.make_harvest(1, ore_order))
 	miner._runtime_snapshot["cargo_full"] = true
 	miner._runtime_snapshot["ore_hits_since_last_deposit"] = 2
 
@@ -944,7 +942,7 @@ func test_single_ore_depletion_keeps_the_job_until_deposit() -> void:
 	)
 	miner.position = game.territory_manager.stand_tile_to_world_position(stand_tile)
 	var ore_order: Array[Vector2i] = [ore_tile]
-	miner.set_miner_job(game._build_harvest_job(1, ore_order))
+	miner.set_miner_job(game.miner_jobs.make_harvest(1, ore_order))
 	miner._runtime_snapshot["ore_hits_since_last_deposit"] = 1
 	game.territory_manager._ore_health[ore_tile] = 1
 
@@ -959,7 +957,7 @@ func test_single_ore_depletion_keeps_the_job_until_deposit() -> void:
 	assert_bool(bool(miner.get_runtime_snapshot().get("cargo_full", false))).is_true()
 	# This pocket has no way out, and the status must say so.
 	assert_int(int(miner.get_runtime_snapshot().get("runtime_state", -1))).is_equal(MinerRuntimeState.BLOCKED)
-	assert_int(int(miner.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(MinerJobType.HARVEST)
+	assert_int(int(miner.get_miner_job().get("job_type", MinerJobs.Type.IDLE))).is_equal(MinerJobs.Type.HARVEST)
 	assert_array(miner.get_miner_job().get("assigned_ore_tiles", [])).is_empty()
 
 	var territory := game.territory_manager as TerritoryManager
@@ -971,8 +969,8 @@ func test_single_ore_depletion_keeps_the_job_until_deposit() -> void:
 	miner._physics_process(0.1)
 
 	assert_int(GameState.get_money_for_peer(1)).is_equal(money_before_deposit + 20)
-	assert_int(int(miner.get_miner_job().get("job_type", MinerJobType.IDLE))).is_equal(
-		MinerJobType.IDLE
+	assert_int(int(miner.get_miner_job().get("job_type", MinerJobs.Type.IDLE))).is_equal(
+		MinerJobs.Type.IDLE
 	)
 	assert_int(miner.current_order).is_equal(TacticalOrder.DEFEND)
 	assert_int(miner.current_status).is_equal(TroopStatus.DEFENDING)
@@ -1001,7 +999,7 @@ func test_unreachable_ore_does_not_take_damage_or_fill_cargo() -> void:
 	assert_array(territory.find_miner_path(start, goals)).is_empty()
 	territory.reveal_ore_tiles_for_team(0, [ore])
 	var targets: Array[Vector2i] = [ore]
-	miner.set_miner_job(game._build_harvest_job(1, targets))
+	miner.set_miner_job(game.miner_jobs.make_harvest(1, targets))
 	var health_before := territory.get_ore_health(ore)
 	miner._attack_cooldown = 0.0
 	miner._physics_process(0.1)

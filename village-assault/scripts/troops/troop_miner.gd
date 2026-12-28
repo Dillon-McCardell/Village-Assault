@@ -11,12 +11,6 @@ const MAX_FALL_SPEED: float = 400.0
 ## Shortest time between two ladders built by the same miner.
 const LADDER_INTERVAL_SEC: float = 1.0
 
-enum MinerJobType {
-	IDLE,
-	DIG,
-	HARVEST,
-}
-
 enum MinerRuntimeState {
 	IDLE,
 	MOVING_TO_DIG_TARGET,
@@ -108,7 +102,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_path_retry_remaining = maxf(0.0, _path_retry_remaining - delta)
 	_ladder_cooldown = maxf(0.0, _ladder_cooldown - delta)
-	if int(_job_payload.get("job_type", MinerJobType.IDLE)) == MinerJobType.IDLE:
+	if int(_job_payload.get("job_type", MinerJobs.Type.IDLE)) == MinerJobs.Type.IDLE:
 		super._physics_process(delta)
 		_refresh_runtime_snapshot()
 		return
@@ -131,10 +125,10 @@ func _physics_process(delta: float) -> void:
 		return
 	if current_stand_tile == INVALID_TILE:
 		current_stand_tile = _territory_manager.get_standable_tile_for_world_position(position)
-	match int(_job_payload.get("job_type", MinerJobType.IDLE)):
-		MinerJobType.DIG:
+	match int(_job_payload.get("job_type", MinerJobs.Type.IDLE)):
+		MinerJobs.Type.DIG:
 			_process_dig_job(delta, current_stand_tile)
-		MinerJobType.HARVEST:
+		MinerJobs.Type.HARVEST:
 			_process_harvest_job(delta, current_stand_tile)
 		_:
 			_set_runtime_state(MinerRuntimeState.IDLE)
@@ -182,13 +176,13 @@ func get_passive_status_text() -> String:
 			return "Returning"
 		MinerRuntimeState.BLOCKED:
 			return "Blocked"
-	var job_type := int(_job_payload.get("job_type", MinerJobType.IDLE))
+	var job_type := int(_job_payload.get("job_type", MinerJobs.Type.IDLE))
 	match job_type:
-		MinerJobType.DIG:
+		MinerJobs.Type.DIG:
 			if bool(_job_payload.get("dig_auto_harvest_first_ore", false)):
 				return "Dig + Auto"
 			return "Dig"
-		MinerJobType.HARVEST:
+		MinerJobs.Type.HARVEST:
 			return "Harvest"
 		_:
 			return "Idle"
@@ -478,7 +472,7 @@ func _try_auto_convert_to_harvest(revealed_tiles: Array[Vector2i]) -> bool:
 	DebugConsole.log_msg("MiningJob: miner=%d auto_convert ore=%s" % [unit_id, str(best_tile)])
 	set_miner_job({
 		"unit_id": unit_id,
-		"job_type": MinerJobType.HARVEST,
+		"job_type": MinerJobs.Type.HARVEST,
 		"dig_auto_harvest_first_ore": false,
 		"dig_tiles": [],
 		"dig_tiles_lookup": {},
@@ -584,7 +578,7 @@ func _sanitize_job_payload(job_payload: Dictionary) -> Dictionary:
 	if job_payload.is_empty():
 		return sanitized
 	sanitized["unit_id"] = int(job_payload.get("unit_id", unit_id))
-	sanitized["job_type"] = int(job_payload.get("job_type", MinerJobType.IDLE))
+	sanitized["job_type"] = int(job_payload.get("job_type", MinerJobs.Type.IDLE))
 	sanitized["dig_auto_harvest_first_ore"] = bool(job_payload.get("dig_auto_harvest_first_ore", false))
 	sanitized["dig_tiles"] = _typed_vector_array(job_payload.get("dig_tiles", []))
 	sanitized["dig_tiles_lookup"] = _build_lookup(sanitized["dig_tiles"])
@@ -592,16 +586,16 @@ func _sanitize_job_payload(job_payload: Dictionary) -> Dictionary:
 	sanitized["assigned_ore_lookup"] = _build_lookup(sanitized["assigned_ore_tiles"])
 	sanitized["active_ore_index"] = maxi(0, int(job_payload.get("active_ore_index", 0)))
 	sanitized["miner_color"] = job_payload.get("miner_color", miner_top_color)
-	if sanitized["job_type"] == MinerJobType.DIG and (sanitized["dig_tiles"] as Array[Vector2i]).is_empty():
-		sanitized["job_type"] = MinerJobType.IDLE
-	if sanitized["job_type"] == MinerJobType.HARVEST and (sanitized["assigned_ore_tiles"] as Array[Vector2i]).is_empty():
-		sanitized["job_type"] = MinerJobType.IDLE
+	if sanitized["job_type"] == MinerJobs.Type.DIG and (sanitized["dig_tiles"] as Array[Vector2i]).is_empty():
+		sanitized["job_type"] = MinerJobs.Type.IDLE
+	if sanitized["job_type"] == MinerJobs.Type.HARVEST and (sanitized["assigned_ore_tiles"] as Array[Vector2i]).is_empty():
+		sanitized["job_type"] = MinerJobs.Type.IDLE
 	return sanitized
 
 func _make_idle_job() -> Dictionary:
 	return {
 		"unit_id": unit_id,
-		"job_type": MinerJobType.IDLE,
+		"job_type": MinerJobs.Type.IDLE,
 		"dig_auto_harvest_first_ore": false,
 		"dig_tiles": [],
 		"dig_tiles_lookup": {},

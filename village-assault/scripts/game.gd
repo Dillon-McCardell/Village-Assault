@@ -6,21 +6,6 @@ signal match_finished(winner_team: int)
 signal test_unit_spawned(unit_id: int)
 signal mining_selection_confirmed(payload: Dictionary)
 
-enum MiningSelectionState {
-	INACTIVE,
-	PICKING_MINER,
-	JOB_PROMPT,
-	SELECTING_DIG,
-	SELECTING_HARVEST,
-	CONFIRMED,
-}
-
-enum MinerJobType {
-	IDLE,
-	DIG,
-	HARVEST,
-}
-
 enum TacticalOrder {
 	MOVE,
 	ADVANCE,
@@ -44,8 +29,12 @@ var _last_move_click_world: Variant = null
 @onready var debug_info_label: Label = $DebugLayer/DebugInfoLabel
 const DEBUG_INFO_REFRESH_INTERVAL_SEC: float = 0.25
 var _debug_info_refresh_remaining: float = 0.0
-@onready var mining_menu: Control = $CanvasLayer/UI/MiningMenu
+@onready var mining_menu: MiningMenu = $CanvasLayer/UI/MiningMenu
 @onready var troop_command_ui: TroopCommandUI = $CanvasLayer/UI/TroopCommandUI
+## What this player is marking to dig or harvest. See MiningSelection.
+@onready var mining_selection := MiningSelection.new(territory_manager, mining_menu)
+## The rules for Miners' jobs. See MinerJobs.
+@onready var miner_jobs := MinerJobs.new(territory_manager, units_root)
 const MINER_SCRIPT: GDScript = preload("res://scripts/troops/troop_miner.gd")
 
 var _test_unit_scene: PackedScene = preload("res://scenes/test_unit.tscn")
@@ -58,8 +47,6 @@ var _manual_pauser_team: int = GameState.Team.NONE
 var _disconnect_suspended: bool = false
 var _pending_restore_peer: int = 0
 var _combat_cache_frame: int = -1
-var _mining_visuals_signature: int = 0
-var _mining_visuals_revision: int = -1
 var _combat_nodes: Array[Node] = []
 ## Per-team fog vision sources, rebuilt at most once per physics frame.
 var _team_vision_frame: int = -1
@@ -101,19 +88,6 @@ var _troop_sizes: Dictionary = {}
 var _troop_scenes: Dictionary = TroopCatalog.load_scenes()
 var _troop_items: Dictionary = TroopCatalog.create_items()
 var _next_unit_id: int = 1
-var _mining_selection_state: int = MiningSelectionState.INACTIVE
-var _selected_miner_unit_id: int = -1
-var _selected_miner_unit_ids: Array[int] = []
-var _draft_mining_tiles: Dictionary = {}
-var _draft_mining_order: Array[Vector2i] = []
-var _invalid_draft_mining_tiles: Dictionary = {}
-var _draft_harvest_order: Array[Vector2i] = []
-var _draft_harvest_lookup: Dictionary = {}
-var _draft_auto_harvest_first_ore: bool = false
-var _miner_colors: Dictionary = {}
-var _stroke_toggled_tiles: Dictionary = {}
-var _selection_drag_active: bool = false
-var _stroke_select_mode: Variant = null
 var _fog_reveal_scan_remaining: float = 0.0
 var _fog_vision_refresh_remaining: float = 0.0
 var _selection_cohort_ids: Array[int] = []
@@ -127,7 +101,6 @@ var _troop_command_right_dragged: bool = false
 var _selected_tactical_order: int = TacticalOrder.MOVE
 var _troop_command_ui_refresh_remaining: float = 0.0
 
-const MAX_MINERS_PER_PLAYER: int = 6
 const FOG_REVEAL_SCAN_INTERVAL_SEC: float = 0.15
 const FOG_VISION_REFRESH_INTERVAL_SEC: float = 0.05
 const TROOP_VISIBILITY_FADE_DURATION_SEC: float = 0.2
@@ -135,20 +108,6 @@ const TROOP_VISIBILITY_FADE_DURATION_SEC: float = 0.2
 const TROOP_SEEN_ALPHA: float = 0.5
 const TROOP_SELECTION_DRAG_THRESHOLD: float = 6.0
 const TROOP_COMMAND_UI_REFRESH_INTERVAL_SEC: float = 0.1
-const MINER_COLOR_PALETTE: Array[Color] = [
-	Color(0.20, 0.70, 0.90, 1.0),
-	Color(0.95, 0.45, 0.75, 1.0),
-	Color(0.90, 0.72, 0.20, 1.0),
-	Color(0.30, 0.82, 0.46, 1.0),
-	Color(0.98, 0.56, 0.24, 1.0),
-	Color(0.42, 0.62, 0.96, 1.0),
-	Color(0.18, 0.78, 0.72, 1.0),
-	Color(0.86, 0.38, 0.52, 1.0),
-	Color(0.62, 0.52, 0.92, 1.0),
-	Color(0.78, 0.84, 0.28, 1.0),
-	Color(0.94, 0.62, 0.86, 1.0),
-	Color(0.34, 0.88, 0.58, 1.0),
-]
 
 func _has_active_multiplayer_peer() -> bool:
 	return multiplayer.multiplayer_peer != null
@@ -167,7 +126,7 @@ func _physics_process(delta: float) -> void:
 	_resolve_pending_hall_destruction()
 	_retry_match_ready_report(delta)
 	_process_spawn_queue()
-	_prune_dead_miner_state()
+	_update_mining_selection()
 	_prune_troop_selection()
 	_process_loose_ladders(delta)
 	_refresh_troop_command_ui(delta)
@@ -222,16 +181,12 @@ func _ready() -> void:
 	_disconnect_overlay.return_to_menu_pressed.connect(_on_disconnect_return_to_menu)
 
 	spawn_button.pressed.connect(_on_spawn_pressed)
-	if mining_menu.has_signal("confirm_pressed"):
-		mining_menu.confirm_pressed.connect(confirm_mining_selection)
-	if mining_menu.has_signal("cancel_pressed"):
-		mining_menu.cancel_pressed.connect(cancel_mining_selection)
-	if mining_menu.has_signal("miner_selected"):
-		mining_menu.miner_selected.connect(select_miner_for_mining)
-	if mining_menu.has_signal("dig_job_requested"):
-		mining_menu.dig_job_requested.connect(_on_dig_job_requested)
-	if mining_menu.has_signal("harvest_job_requested"):
-		mining_menu.harvest_job_requested.connect(_on_harvest_job_requested)
+	mining_menu.confirm_pressed.connect(confirm_mining_selection)
+	mining_menu.cancel_pressed.connect(cancel_mining_selection)
+	mining_menu.miner_selected.connect(select_miner_for_mining)
+	mining_menu.dig_job_requested.connect(mining_selection.choose_dig)
+	mining_menu.harvest_job_requested.connect(mining_selection.choose_harvest)
+	mining_selection.changed.connect(_draw_mining_selection)
 	if troop_command_ui != null:
 		troop_command_ui.order_requested.connect(_on_tactical_order_requested)
 		troop_command_ui.restore_all_requested.connect(restore_full_troop_selection)
@@ -249,7 +204,7 @@ func _ready() -> void:
 	_update_camera_limits()
 	territory_manager.set_fog_of_war_enabled(GameState.fog_of_war_enabled)
 	territory_manager.set_fog_local_team(GameState.local_team)
-	_refresh_mining_selection_visuals()
+	_draw_mining_selection()
 	_use_monospace_console_font()
 	DebugConsole.set_label(debug_overlay)
 	UserSettings.debug_overlay_changed.connect(_apply_debug_overlay_setting)
@@ -336,7 +291,7 @@ func _on_match_state_updated(phase: int, winner_team: int) -> void:
 		_match_finished_emitted = false
 		_result_panel.hide_result()
 		return
-	if _mining_selection_state != MiningSelectionState.INACTIVE:
+	if mining_selection.state != MiningSelection.State.INACTIVE:
 		cancel_mining_selection()
 	clear_troop_selection()
 	_troop_selection_drag_active = false
@@ -465,7 +420,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
 		_handle_mining_selection_input(event)
-		if _is_mining_interaction_active():
+		if mining_selection.is_active():
 			return
 		_handle_troop_selection_input(event)
 
@@ -558,7 +513,7 @@ func _on_world_settings_updated(_map_width: int, _map_height: int, _map_seed: in
 	territory_manager.set_fog_local_team(GameState.local_team)
 	if GameState.local_team != GameState.Team.NONE and not _camera_anchor_initialized:
 		_update_camera_anchor()
-	_refresh_mining_selection_visuals()
+	_draw_mining_selection()
 
 func _on_fog_settings_updated(fog_enabled: bool) -> void:
 	territory_manager.set_fog_of_war_enabled(fog_enabled)
@@ -618,7 +573,7 @@ func _process_spawn_queue() -> void:
 		DebugConsole.log_msg("DISCARD: no spawn payload for item_id '%s'" % request.get("item_id", ""))
 		return
 	if request["item_id"] == "troop_miner":
-		spawn_payload["miner_top_color"] = _generate_miner_top_color()
+		spawn_payload["miner_top_color"] = miner_jobs.pick_color()
 	DebugConsole.log_msg("Spawning %s at %s team %d" % [request["item_id"], str(pos), team])
 	spawn_unit(pos, team, request["item_id"], _next_available_unit_id(), spawn_payload, true)
 
@@ -668,7 +623,8 @@ func spawn_unit(
 	if unit.has_method("_snap_to_ground"):
 		unit._snap_to_ground()
 	if item_id == "troop_miner":
-		_register_spawned_miner(unit_id, unit, spawn_payload)
+		unit.set_miner_top_color(spawn_payload.get("miner_top_color", unit.MINER_DEFAULT_COLOR))
+		unit.set_miner_job(miner_jobs.make_idle(unit_id))
 
 func get_troop_spawn_payload(item_id: String) -> Dictionary:
 	var item = _troop_items.get(item_id)
@@ -830,38 +786,6 @@ func on_troop_combat_bucket_changed(node: Node2D, bucket: int) -> void:
 		new_indices.insert(new_indices.bsearch(index), index)
 		buckets[bucket] = new_indices
 		node_buckets[node] = bucket
-
-func get_local_miners() -> Array:
-	var miners: Array = []
-	for child in _get_fog_vision_source_nodes():
-		if child == null or not is_instance_valid(child):
-			continue
-		if not child.has_method("get_unit_id") or not child.has_method("get_team"):
-			continue
-		if str(child.item_id) != "troop_miner":
-			continue
-		if child.get_team() != GameState.local_team:
-			continue
-		if child.has_method("is_alive") and not child.is_alive():
-			continue
-		var unit_id := int(child.get_unit_id())
-		var miner_color: Color = _miner_colors.get(unit_id, Color(0.9, 0.78, 0.24, 1.0))
-		if child.has_method("get_miner_top_color"):
-			miner_color = child.get_miner_top_color()
-			_miner_colors[unit_id] = miner_color
-		var status_text := "Idle"
-		if child.has_method("get_passive_status_text"):
-			status_text = child.get_passive_status_text()
-		miners.append({
-			"unit_id": unit_id,
-			"color": miner_color,
-			"status": status_text,
-			"node": child,
-		})
-	miners.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return int(a["unit_id"]) < int(b["unit_id"])
-	)
-	return miners
 
 func get_local_troops() -> Array:
 	var troops: Array = []
@@ -1048,153 +972,6 @@ func issue_troop_order_for_units(unit_ids: Array, order: int, target_world: Vari
 	_request_issue_troop_order.rpc_id(1, unit_ids, order, target_tile)
 	return true
 
-func get_selected_miner_unit_id() -> int:
-	return _selected_miner_unit_id
-
-func get_selected_miner_unit_ids() -> Array[int]:
-	return _selected_miner_unit_ids.duplicate()
-
-func get_current_invalid_mining_tiles() -> Dictionary:
-	return _invalid_draft_mining_tiles.duplicate(true)
-
-func get_all_committed_mining_tiles() -> Dictionary:
-	var assignments: Dictionary = {}
-	for miner in get_local_miners():
-		var node: Variant = miner.get("node")
-		if node == null or not node.has_method("get_miner_job"):
-			continue
-		var job: Dictionary = node.get_miner_job()
-		if int(job.get("job_type", MinerJobType.IDLE)) != MinerJobType.DIG:
-			continue
-		var committed_tiles: Dictionary = {}
-		for tile in _typed_tile_array(job.get("dig_tiles", [])):
-			committed_tiles[tile] = true
-		assignments[int(miner["unit_id"])] = committed_tiles
-	return assignments
-
-func get_all_committed_harvest_orders() -> Dictionary:
-	var assignments: Dictionary = {}
-	for miner in get_local_miners():
-		var node: Variant = miner.get("node")
-		if node == null or not node.has_method("get_miner_job"):
-			continue
-		var job: Dictionary = node.get_miner_job()
-		if int(job.get("job_type", MinerJobType.IDLE)) != MinerJobType.HARVEST:
-			continue
-		assignments[int(miner["unit_id"])] = _typed_tile_array(job.get("assigned_ore_tiles", []))
-	return assignments
-
-func _register_spawned_miner(unit_id: int, unit: Node2D, spawn_payload: Dictionary) -> void:
-	var top_color: Color = spawn_payload.get("miner_top_color", Color(0.9, 0.78, 0.24, 1.0))
-	_miner_colors[unit_id] = top_color
-	if unit.has_method("set_miner_top_color"):
-		unit.set_miner_top_color(top_color)
-	if unit.has_method("set_miner_job"):
-		unit.set_miner_job(_make_idle_job(unit_id, top_color))
-
-func _prune_dead_miner_state() -> void:
-	var live_miner_ids: Dictionary = {}
-	for miner in get_local_miners():
-		var unit_id := int(miner["unit_id"])
-		live_miner_ids[unit_id] = true
-		if not _miner_colors.has(unit_id):
-			_miner_colors[unit_id] = miner.get("color", Color(0.9, 0.78, 0.24, 1.0))
-	for unit_id in _selected_miner_unit_ids.duplicate():
-		if not live_miner_ids.has(unit_id):
-			_selected_miner_unit_ids.erase(unit_id)
-	if not _selected_miner_unit_ids.is_empty():
-		_selected_miner_unit_id = _selected_miner_unit_ids[0]
-	elif _selected_miner_unit_id != -1 and not live_miner_ids.has(_selected_miner_unit_id):
-		cancel_mining_selection()
-	_refresh_mining_selection_visuals()
-
-func _generate_miner_top_color() -> Color:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	var used_palette_indices: Dictionary = {}
-	for child in units_root.get_children():
-		if child == null or not is_instance_valid(child):
-			continue
-		if str(child.get("item_id")) != "troop_miner":
-			continue
-		var miner_color: Color = Color.WHITE
-		if child.has_method("get_miner_top_color"):
-			miner_color = child.get_miner_top_color()
-		for i in range(MINER_COLOR_PALETTE.size()):
-			if MINER_COLOR_PALETTE[i].is_equal_approx(miner_color):
-				used_palette_indices[i] = true
-				break
-	var available_indices: Array[int] = []
-	for i in range(MINER_COLOR_PALETTE.size()):
-		if not used_palette_indices.has(i):
-			available_indices.append(i)
-	if available_indices.is_empty():
-		return MINER_COLOR_PALETTE[0]
-	return MINER_COLOR_PALETTE[available_indices[rng.randi_range(0, available_indices.size() - 1)]]
-
-func _get_selected_miner_color() -> Color:
-	return _miner_colors.get(_selected_miner_unit_id, Color(1, 1, 1, TerritoryManager.MINING_DRAFT_ALPHA))
-
-func _get_miner_job(unit_id: int) -> Dictionary:
-	var miner := get_unit_by_id(unit_id)
-	if miner == null or not is_instance_valid(miner) or not miner.has_method("get_miner_job"):
-		return {}
-	return miner.get_miner_job()
-
-func _make_idle_job(unit_id: int, miner_color: Color = Color.WHITE) -> Dictionary:
-	return {
-		"unit_id": unit_id,
-		"job_type": MinerJobType.IDLE,
-		"dig_auto_harvest_first_ore": false,
-		"dig_tiles": [],
-		"dig_tiles_lookup": {},
-		"assigned_ore_tiles": [],
-		"assigned_ore_lookup": {},
-		"active_ore_index": 0,
-		"miner_color": miner_color,
-	}
-
-func _build_dig_job(unit_id: int, tile_order: Array[Vector2i], auto_harvest: bool) -> Dictionary:
-	var tile_lookup: Dictionary = {}
-	for tile in tile_order:
-		tile_lookup[tile] = true
-	return {
-		"unit_id": unit_id,
-		"job_type": MinerJobType.DIG if not tile_order.is_empty() else MinerJobType.IDLE,
-		"dig_auto_harvest_first_ore": auto_harvest,
-		"dig_tiles": tile_order.duplicate(),
-		"dig_tiles_lookup": tile_lookup,
-		"assigned_ore_tiles": [],
-		"assigned_ore_lookup": {},
-		"active_ore_index": 0,
-		"miner_color": _miner_colors.get(unit_id, Color.WHITE),
-	}
-
-func _build_harvest_job(unit_id: int, ore_order: Array[Vector2i]) -> Dictionary:
-	var ore_lookup: Dictionary = {}
-	for tile in ore_order:
-		ore_lookup[tile] = true
-	return {
-		"unit_id": unit_id,
-		"job_type": MinerJobType.HARVEST if not ore_order.is_empty() else MinerJobType.IDLE,
-		"dig_auto_harvest_first_ore": false,
-		"dig_tiles": [],
-		"dig_tiles_lookup": {},
-		"assigned_ore_tiles": ore_order.duplicate(),
-		"assigned_ore_lookup": ore_lookup,
-		"active_ore_index": 0,
-		"miner_color": _miner_colors.get(unit_id, Color.WHITE),
-	}
-
-func _apply_miner_job(unit_id: int, job_payload: Dictionary) -> void:
-	var miner := get_unit_by_id(unit_id)
-	if miner == null or not is_instance_valid(miner) or not miner.has_method("set_miner_job"):
-		return
-	if int(job_payload.get("job_type", MinerJobType.IDLE)) != MinerJobType.IDLE \
-		and miner.has_method("issue_tactical_order"):
-		miner.issue_tactical_order(TacticalOrder.DEFEND)
-	miner.set_miner_job(job_payload)
-
 func _on_territory_tile_destroyed(tile_pos: Vector2i) -> void:
 	if not _is_multiplayer_server():
 		return
@@ -1224,7 +1001,8 @@ func _on_ore_depleted(tile_pos: Vector2i) -> void:
 	_sync_depleted_ore.rpc(tile_pos.x, tile_pos.y)
 
 func _on_fog_revealed_for_team(team: int, tiles: Array, circles: Array = []) -> void:
-	_prune_explored_air_from_draft_mining(team)
+	if team == GameState.local_team:
+		mining_selection.drop_explored_caves()
 	if not _is_multiplayer_server():
 		return
 	var peer_id := GameState.get_peer_id_for_team(team)
@@ -1271,7 +1049,7 @@ func _sync_placed_ladder(tile_pos: Vector2i) -> void:
 @rpc("authority", "reliable")
 func _sync_fallen_ladders(tiles: Array) -> void:
 	if territory_manager != null:
-		territory_manager.remove_ladders(_typed_tile_array(tiles))
+		territory_manager.remove_ladders(MinerJobs.to_tiles(tiles))
 
 @rpc("authority", "reliable", "call_local")
 func _sync_destroyed_tile(tile_x: int, tile_y: int) -> void:
@@ -1283,14 +1061,15 @@ func _sync_destroyed_tile(tile_x: int, tile_y: int) -> void:
 func _sync_revealed_ore(team: int, tiles: Array) -> void:
 	if territory_manager == null:
 		return
-	territory_manager.reveal_ore_tiles_for_team(team, _typed_tile_array(tiles))
+	territory_manager.reveal_ore_tiles_for_team(team, MinerJobs.to_tiles(tiles))
 
 @rpc("authority", "reliable", "call_local")
 func _sync_revealed_fog(team: int, tiles: Array, circles: Array = []) -> void:
 	if territory_manager == null:
 		return
-	territory_manager.apply_revealed_fog_delta_for_team(team, _typed_tile_array(tiles), circles)
-	_prune_explored_air_from_draft_mining(team)
+	territory_manager.apply_revealed_fog_delta_for_team(team, MinerJobs.to_tiles(tiles), circles)
+	if team == GameState.local_team:
+		mining_selection.drop_explored_caves()
 
 @rpc("authority", "reliable", "call_local")
 func _sync_depleted_ore(tile_x: int, tile_y: int) -> void:
@@ -1317,30 +1096,6 @@ func _sync_world_state_snapshot(
 	)
 
 @rpc("any_peer", "reliable")
-func _request_assign_miner_job(unit_id: int, job_payload: Dictionary) -> void:
-	if not _is_multiplayer_server():
-		return
-	var requester_id := multiplayer.get_remote_sender_id()
-	if requester_id == 0:
-		requester_id = 1
-	var requester_team := GameState.get_team_for_peer(requester_id)
-	if not GameState.is_match_active():
-		DebugConsole.log_msg("MiningRPC: reject miner=%d reason=match_not_active" % unit_id)
-		return
-	var miner := get_unit_by_id(unit_id)
-	if miner == null or not is_instance_valid(miner):
-		return
-	if str(miner.get("item_id")) != "troop_miner":
-		return
-	if int(miner.get("team")) != requester_team:
-		return
-	if not _validate_requested_miner_job(job_payload, requester_team):
-		DebugConsole.log_msg("MiningRPC: reject miner=%d payload=%s" % [unit_id, str(job_payload)])
-		return
-	DebugConsole.log_msg("MiningRPC: accept miner=%d payload=%s" % [unit_id, str(job_payload)])
-	_apply_miner_job(unit_id, job_payload)
-
-@rpc("any_peer", "reliable")
 func _request_assign_miner_group_job(
 	unit_ids: Array,
 	job_type: int,
@@ -1352,88 +1107,13 @@ func _request_assign_miner_group_job(
 	var requester_id := multiplayer.get_remote_sender_id()
 	if requester_id == 0:
 		requester_id = 1
-	_apply_miner_group_job_request(
+	miner_jobs.assign_group(
 		unit_ids,
 		job_type,
-		_typed_tile_array(tile_order),
+		MinerJobs.to_tiles(tile_order),
 		auto_harvest,
 		GameState.get_team_for_peer(requester_id)
 	)
-
-func _apply_miner_group_job_request(
-	unit_ids: Array,
-	job_type: int,
-	tile_order: Array[Vector2i],
-	auto_harvest: bool,
-	requester_team: int
-) -> Dictionary:
-	if requester_team == GameState.Team.NONE:
-		return {}
-	if not GameState.is_match_active():
-		DebugConsole.log_msg("MiningRPC: reject group job reason=match_not_active")
-		return {}
-	var action_id := "miner_dig" if job_type == MinerJobType.DIG else "miner_harvest"
-	var typed_unit_ids: Array[int] = []
-	for raw_unit_id in unit_ids:
-		var unit_id := int(raw_unit_id)
-		var miner := get_unit_by_id(unit_id)
-		if miner == null or not is_instance_valid(miner):
-			return {}
-		if int(miner.get("team")) != requester_team:
-			return {}
-		if not _troop_supports_role_action(miner, action_id):
-			return {}
-		typed_unit_ids.append(unit_id)
-	if typed_unit_ids.is_empty():
-		return {}
-	typed_unit_ids.sort()
-	var validation_job := (
-		_build_dig_job(typed_unit_ids[0], tile_order, auto_harvest)
-		if job_type == MinerJobType.DIG
-		else _build_harvest_job(typed_unit_ids[0], tile_order)
-	)
-	if not _validate_requested_miner_job(validation_job, requester_team):
-		return {}
-	var assignments := _partition_miner_work(typed_unit_ids, tile_order)
-	for unit_id in typed_unit_ids:
-		var assigned_tiles: Array[Vector2i] = assignments.get(unit_id, [])
-		var job := (
-			_build_dig_job(unit_id, assigned_tiles, auto_harvest)
-			if job_type == MinerJobType.DIG
-			else _build_harvest_job(unit_id, assigned_tiles)
-		)
-		_apply_miner_job(unit_id, job)
-	return assignments
-
-const UNREACHABLE_WORK_COST: int = 1000000
-
-func _partition_miner_work(unit_ids: Array[int], tile_order: Array[Vector2i]) -> Dictionary:
-	var ordered_unit_ids := unit_ids.duplicate()
-	ordered_unit_ids.sort()
-	var assignments: Dictionary = {}
-	var travel_costs: Dictionary = {}
-	for unit_id in ordered_unit_ids:
-		var miner := get_unit_by_id(unit_id)
-		var start := territory_manager.get_standable_tile_for_world_position(miner.position)
-		travel_costs[unit_id] = territory_manager.get_miner_work_costs(start, tile_order)
-		assignments[unit_id] = [] as Array[Vector2i]
-	for tile in tile_order:
-		var best_unit_id := -1
-		var best_score := INF
-		var best_workload := 0
-		for unit_id in ordered_unit_ids:
-			var assigned_tiles: Array[Vector2i] = assignments[unit_id]
-			var workload := assigned_tiles.size()
-			var score := float(int(travel_costs[unit_id].get(tile, UNREACHABLE_WORK_COST)) + workload)
-			if best_unit_id == -1 \
-				or score < best_score \
-				or (is_equal_approx(score, best_score) and workload < best_workload) \
-				or (is_equal_approx(score, best_score) and workload == best_workload and unit_id < best_unit_id):
-				best_unit_id = unit_id
-				best_score = score
-				best_workload = workload
-		(assignments[best_unit_id] as Array[Vector2i]).append(tile)
-	return assignments
 
 func _troop_supports_role_action(troop: Node, action_id: String) -> bool:
 	if not troop.has_method("get_role_actions"):
@@ -1508,41 +1188,6 @@ func _troop_order_rejection(unit_ids: Array, order: int, target: Vector2i, reque
 		if start_tile == Vector2i(-1, -1):
 			return "troop has no footing"
 	return ""
-
-func _validate_requested_miner_job(job_payload: Dictionary, requester_team: int) -> bool:
-	var job_type := int(job_payload.get("job_type", MinerJobType.IDLE))
-	match job_type:
-		MinerJobType.DIG:
-			for tile in _typed_tile_array(job_payload.get("dig_tiles", [])):
-				if not territory_manager.is_dig_selectable_tile(tile, requester_team):
-					return false
-			return true
-		MinerJobType.HARVEST:
-			for tile in _typed_tile_array(job_payload.get("assigned_ore_tiles", [])):
-				if not territory_manager.is_ore_tile(tile):
-					return false
-				if not territory_manager.is_ore_revealed_to_team(tile, requester_team):
-					return false
-			return true
-		_:
-			return true
-
-func _typed_tile_array(raw_tiles: Variant) -> Array[Vector2i]:
-	var typed_tiles: Array[Vector2i] = []
-	if raw_tiles is Array:
-		for raw_tile in raw_tiles:
-			typed_tiles.append(raw_tile)
-	return typed_tiles
-
-func _has_any_committed_mining_assignments() -> bool:
-	for miner in get_local_miners():
-		var node: Variant = miner.get("node")
-		if node == null or not node.has_method("get_miner_job"):
-			continue
-		var job: Dictionary = node.get_miner_job()
-		if int(job.get("job_type", MinerJobType.IDLE)) != MinerJobType.IDLE:
-			return true
-	return false
 
 func _process_troop_fog_reveal(delta: float) -> void:
 	if not GameState.fog_of_war_enabled or not _is_multiplayer_server() or territory_manager == null:
@@ -1998,34 +1643,75 @@ func get_test_snapshot() -> Dictionary:
 		"revealed_fog_snapshot": territory_manager.get_revealed_fog_snapshot() if territory_manager != null else {},
 	}
 
-func open_miner_picker(eligible_miners: Variant = null) -> void:
-	_prune_dead_miner_state()
-	_selected_miner_unit_id = -1
-	_selected_miner_unit_ids.clear()
-	_draft_mining_tiles.clear()
-	_draft_mining_order.clear()
-	_draft_harvest_order.clear()
-	_draft_harvest_lookup.clear()
-	_invalid_draft_mining_tiles.clear()
-	_draft_auto_harvest_first_ore = false
-	_mining_selection_state = MiningSelectionState.PICKING_MINER
-	_selection_drag_active = false
-	_stroke_toggled_tiles.clear()
-	_stroke_select_mode = null
-	territory_manager.clear_harvest_queue_overlay()
-	if mining_menu.has_method("show_pickaxe_state"):
-		mining_menu.show_pickaxe_state()
-	if mining_menu.has_method("show_miner_picker"):
-		var miners: Array = eligible_miners if eligible_miners is Array else get_local_miners()
-		mining_menu.show_miner_picker(miners)
-	_refresh_mining_selection_visuals()
+func open_miner_picker(miners: Variant = null) -> void:
+	_update_mining_selection()
+	mining_selection.pick_from(miners if miners is Array else miner_jobs.get_miners(GameState.local_team))
 
-func enter_mining_mode() -> void:
-	open_miner_picker()
+func select_miner_for_mining(unit_id: int) -> void:
+	mining_selection.edit(unit_id, miner_jobs.get_job(unit_id))
+
+func cancel_mining_selection() -> void:
+	mining_selection.cancel(miner_jobs.has_work(GameState.local_team))
+
+func confirm_mining_selection() -> void:
+	var order := mining_selection.take_order()
+	if order.is_empty():
+		cancel_mining_selection()
+		return
+	var unit_ids: Array[int] = order["unit_ids"]
+	var job_type: int = order["job_type"]
+	var tiles: Array[Vector2i] = order["tiles"]
+	DebugConsole.log_msg("MiningJob: confirm miners=%s type=%d tiles=%s" % [str(unit_ids), job_type, str(tiles)])
+	var assignments: Dictionary = {}
+	if not _has_active_multiplayer_peer() or _is_multiplayer_server():
+		assignments = miner_jobs.assign_group(
+			unit_ids, job_type, tiles, order["auto_harvest"], GameState.local_team
+		)
+	else:
+		_request_assign_miner_group_job.rpc_id(1, unit_ids, job_type, tiles, order["auto_harvest"])
+	_draw_mining_selection()
+	mining_selection_confirmed.emit({
+		"unit_id": unit_ids[0],
+		"unit_ids": unit_ids,
+		"job_type": job_type,
+		"tiles": tiles if job_type == MinerJobs.Type.DIG else [],
+		"tile_order": tiles if job_type == MinerJobs.Type.DIG else [],
+		"ore_order": tiles if job_type == MinerJobs.Type.HARVEST else [],
+		"assignments": assignments,
+	})
+
+## Miners die and finish jobs at any time, so this runs every tick.
+func _update_mining_selection() -> void:
+	var living: Dictionary = {}
+	for miner in miner_jobs.get_miners(GameState.local_team):
+		living[miner["unit_id"]] = true
+	mining_selection.keep_only(living, miner_jobs.has_work(GameState.local_team))
+	_draw_mining_selection()
+
+func _draw_mining_selection() -> void:
+	var colors: Dictionary = {}
+	for miner in miner_jobs.get_miners(GameState.local_team):
+		colors[miner["unit_id"]] = miner["color"]
+	mining_selection.draw(miner_jobs.get_assigned_dig_tiles(GameState.local_team), colors)
+
+func _handle_mining_selection_input(event: InputEvent) -> void:
+	if not mining_selection.is_marking():
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if not event.pressed:
+			mining_selection.end_stroke()
+		elif not _is_pointer_over_blocking_ui():
+			mining_selection.begin_stroke(_screen_to_tile(event.position))
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		if not _is_pointer_over_blocking_ui():
+			mining_selection.drag_to(_screen_to_tile(event.position))
+
+func _screen_to_tile(screen_pos: Vector2) -> Vector2i:
+	return territory_manager.world_to_tile(_screen_to_world_position(screen_pos))
 
 func _connect_picker_cancel_buttons() -> void:
-	var confirm_button := mining_menu.get_origin_button() as Button if mining_menu.has_method("get_origin_button") else null
-	var cancel_button := mining_menu.get_cancel_button() as Button if mining_menu.has_method("get_cancel_button") else null
+	var confirm_button := mining_menu.get_origin_button()
+	var cancel_button := mining_menu.get_cancel_button()
 	for node in $CanvasLayer/UI.find_children("", "Button", true, false):
 		var button := node as Button
 		if button == null:
@@ -2041,237 +1727,14 @@ func _connect_picker_cancel_buttons() -> void:
 		button.pressed.connect(_on_non_mining_button_pressed)
 
 func _on_non_mining_button_pressed() -> void:
-	if _mining_selection_state != MiningSelectionState.INACTIVE:
+	if mining_selection.state != MiningSelection.State.INACTIVE:
 		cancel_mining_selection()
 	if troop_command_ui != null:
 		troop_command_ui.close_roster()
 		troop_command_ui.close_role_menu()
 
-func select_miner_for_mining(unit_id: int) -> void:
-	var committed_job := _get_miner_job(unit_id)
-	_selected_miner_unit_id = unit_id
-	_selected_miner_unit_ids = [unit_id]
-	_draft_mining_tiles.clear()
-	_draft_mining_order.clear()
-	_draft_harvest_order.clear()
-	_draft_harvest_lookup.clear()
-	_invalid_draft_mining_tiles.clear()
-	if int(committed_job.get("job_type", MinerJobType.IDLE)) == MinerJobType.DIG:
-		_draft_mining_order = _typed_tile_array(committed_job.get("dig_tiles", []))
-		for tile in _draft_mining_order:
-			_draft_mining_tiles[tile] = true
-		_draft_auto_harvest_first_ore = bool(committed_job.get("dig_auto_harvest_first_ore", false))
-	elif int(committed_job.get("job_type", MinerJobType.IDLE)) == MinerJobType.HARVEST:
-		_draft_harvest_order = _typed_tile_array(committed_job.get("assigned_ore_tiles", []))
-		for tile in _draft_harvest_order:
-			_draft_harvest_lookup[tile] = true
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
-	_mining_selection_state = MiningSelectionState.JOB_PROMPT
-	_selection_drag_active = false
-	_stroke_toggled_tiles.clear()
-	_stroke_select_mode = null
-	if mining_menu.has_method("show_job_prompt"):
-		mining_menu.show_job_prompt(_draft_auto_harvest_first_ore)
-	territory_manager.clear_harvest_queue_overlay()
-	_refresh_mining_selection_visuals()
-
-func _on_dig_job_requested(auto_harvest_first_ore: bool) -> void:
-	if _selected_miner_unit_ids.is_empty():
-		return
-	_draft_auto_harvest_first_ore = auto_harvest_first_ore
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
-	_mining_selection_state = MiningSelectionState.SELECTING_DIG
-	if mining_menu.has_method("show_confirm_state"):
-		mining_menu.show_confirm_state()
-	territory_manager.clear_harvest_queue_overlay()
-	_refresh_mining_selection_visuals()
-
-func _on_harvest_job_requested() -> void:
-	if _selected_miner_unit_ids.is_empty():
-		return
-	_mining_selection_state = MiningSelectionState.SELECTING_HARVEST
-	if mining_menu.has_method("show_confirm_state"):
-		mining_menu.show_confirm_state()
-	territory_manager.set_harvest_queue_overlay(_draft_harvest_order)
-	_refresh_mining_selection_visuals()
-
-func cancel_mining_selection() -> void:
-	_draft_mining_tiles.clear()
-	_draft_mining_order.clear()
-	_draft_harvest_order.clear()
-	_draft_harvest_lookup.clear()
-	_invalid_draft_mining_tiles.clear()
-	_draft_auto_harvest_first_ore = false
-	_selection_drag_active = false
-	_stroke_toggled_tiles.clear()
-	_stroke_select_mode = null
-	_selected_miner_unit_id = -1
-	_selected_miner_unit_ids.clear()
-	territory_manager.clear_harvest_queue_overlay()
-	if not _has_any_committed_mining_assignments():
-		_mining_selection_state = MiningSelectionState.INACTIVE
-	else:
-		_mining_selection_state = MiningSelectionState.CONFIRMED
-	if mining_menu.has_method("show_pickaxe_state"):
-		mining_menu.show_pickaxe_state()
-	_refresh_mining_selection_visuals()
-
-func confirm_mining_selection() -> void:
-	var selected_unit_ids := _selected_miner_unit_ids.duplicate()
-	if selected_unit_ids.is_empty() and _selected_miner_unit_id != -1:
-		selected_unit_ids.append(_selected_miner_unit_id)
-	if selected_unit_ids.is_empty():
-		cancel_mining_selection()
-		return
-	selected_unit_ids.sort()
-	var job_type := MinerJobType.IDLE
-	var work_order: Array[Vector2i] = []
-	if _mining_selection_state == MiningSelectionState.SELECTING_DIG:
-		for raw_tile in _invalid_draft_mining_tiles.keys():
-			var tile: Vector2i = raw_tile
-			_draft_mining_tiles.erase(tile)
-			_draft_mining_order.erase(tile)
-		job_type = MinerJobType.DIG
-		work_order = _draft_mining_order.duplicate()
-	elif _mining_selection_state == MiningSelectionState.SELECTING_HARVEST:
-		job_type = MinerJobType.HARVEST
-		work_order = _draft_harvest_order.duplicate()
-	DebugConsole.log_msg("MiningJob: confirm miners=%s type=%d tiles=%s" % [
-		str(selected_unit_ids),
-		job_type,
-		str(work_order),
-	])
-	var assignments: Dictionary = {}
-	if not _has_active_multiplayer_peer() or _is_multiplayer_server():
-		assignments = _apply_miner_group_job_request(
-			selected_unit_ids,
-			job_type,
-			work_order,
-			_draft_auto_harvest_first_ore,
-			GameState.local_team
-		)
-	else:
-		_request_assign_miner_group_job.rpc_id(
-			1,
-			selected_unit_ids,
-			job_type,
-			work_order,
-			_draft_auto_harvest_first_ore
-		)
-	_draft_mining_tiles.clear()
-	_draft_mining_order.clear()
-	_draft_harvest_order.clear()
-	_draft_harvest_lookup.clear()
-	_invalid_draft_mining_tiles.clear()
-	_draft_auto_harvest_first_ore = false
-	_selection_drag_active = false
-	_stroke_toggled_tiles.clear()
-	_stroke_select_mode = null
-	_mining_selection_state = MiningSelectionState.CONFIRMED
-	territory_manager.clear_harvest_queue_overlay()
-	_selected_miner_unit_id = -1
-	_selected_miner_unit_ids.clear()
-	if mining_menu.has_method("show_pickaxe_state"):
-		mining_menu.show_pickaxe_state()
-	_refresh_mining_selection_visuals()
-	mining_selection_confirmed.emit({
-		"unit_id": selected_unit_ids[0],
-		"unit_ids": selected_unit_ids,
-		"job_type": job_type,
-		"tiles": work_order if job_type == MinerJobType.DIG else [],
-		"tile_order": work_order if job_type == MinerJobType.DIG else [],
-		"ore_order": work_order if job_type == MinerJobType.HARVEST else [],
-		"assignments": assignments,
-	})
-
-func toggle_draft_tile(tile: Vector2i) -> bool:
-	if _mining_selection_state != MiningSelectionState.SELECTING_DIG:
-		return false
-	if not territory_manager.is_dig_selectable_tile(tile, GameState.local_team) \
-		and not territory_manager.is_protected_terrain_tile(tile):
-		return false
-	if _draft_mining_tiles.has(tile):
-		_draft_mining_tiles.erase(tile)
-		_draft_mining_order.erase(tile)
-		_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
-		_refresh_mining_selection_visuals()
-		return false
-	_draft_mining_tiles[tile] = true
-	if not _draft_mining_order.has(tile):
-		_draft_mining_order.append(tile)
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
-	_refresh_mining_selection_visuals()
-	return true
-
-## Discovery pruning: once hidden cave air becomes explored for the local team it
-## behaves like ordinary air again, so drop it from the draft dig selection.
-## Only the fog delta for the local team can change local selections.
-func _prune_explored_air_from_draft_mining(team: int) -> void:
-	if team != GameState.local_team or territory_manager == null:
-		return
-	if _mining_selection_state != MiningSelectionState.SELECTING_DIG or _draft_mining_tiles.is_empty():
-		return
-	var removed := false
-	for raw_tile in _draft_mining_tiles.keys():
-		var tile: Vector2i = raw_tile
-		if territory_manager.is_dig_selectable_tile(tile, team) \
-			or territory_manager.is_protected_terrain_tile(tile) \
-			or territory_manager.has_ground_at_tile(tile):
-			continue
-		_draft_mining_tiles.erase(tile)
-		_draft_mining_order.erase(tile)
-		removed = true
-	if not removed:
-		return
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, team)
-	_refresh_mining_selection_visuals()
-
-func toggle_draft_ore_tile(tile: Vector2i) -> bool:
-	if _mining_selection_state != MiningSelectionState.SELECTING_HARVEST:
-		return false
-	if not territory_manager.is_ore_tile(tile):
-		DebugConsole.log_msg("MiningJob: reject harvest tile=%s reason=not_ore" % str(tile))
-		return false
-	if not territory_manager.is_ore_revealed_to_team(tile, GameState.local_team):
-		DebugConsole.log_msg("MiningJob: reject harvest tile=%s reason=hidden" % str(tile))
-		return false
-	if _draft_harvest_lookup.has(tile):
-		_draft_harvest_lookup.erase(tile)
-		_draft_harvest_order.erase(tile)
-	else:
-		_draft_harvest_lookup[tile] = true
-		_draft_harvest_order.append(tile)
-	territory_manager.set_harvest_queue_overlay(_draft_harvest_order)
-	return true
-
-func get_committed_mining_tiles() -> Dictionary:
-	if _selected_miner_unit_id != -1:
-		var job := _get_miner_job(_selected_miner_unit_id)
-		var committed: Dictionary = {}
-		for tile in _typed_tile_array(job.get("dig_tiles", [])):
-			committed[tile] = true
-		return committed
-	return {}
-
-func get_draft_mining_tiles() -> Dictionary:
-	return _draft_mining_tiles.duplicate(true)
-
-func get_draft_harvest_tiles() -> Array[Vector2i]:
-	return _draft_harvest_order.duplicate()
-
-func get_mining_selection_state() -> int:
-	return _mining_selection_state
-
 func world_to_screen_position(world_pos: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform() * world_pos
-
-func _is_mining_interaction_active() -> bool:
-	return _mining_selection_state in [
-		MiningSelectionState.PICKING_MINER,
-		MiningSelectionState.JOB_PROMPT,
-		MiningSelectionState.SELECTING_DIG,
-		MiningSelectionState.SELECTING_HARVEST,
-	]
 
 func _handle_troop_selection_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -2377,7 +1840,7 @@ func _normalized_screen_rect(start: Vector2, finish: Vector2) -> Rect2:
 func _on_tactical_order_requested(order: int) -> void:
 	if get_active_troop_selection_ids().is_empty():
 		return
-	if _is_mining_interaction_active():
+	if mining_selection.is_active():
 		cancel_mining_selection()
 	_selected_tactical_order = order
 	if order != TacticalOrder.MOVE:
@@ -2405,85 +1868,9 @@ func _on_role_action_requested(action_id: String, unit_ids: Array) -> void:
 		return
 	match action_id:
 		"miner_dig":
-			_begin_miner_role_targeting(eligible_unit_ids, MiningSelectionState.SELECTING_DIG)
+			mining_selection.begin(eligible_unit_ids, MiningSelection.State.SELECTING_DIG)
 		"miner_harvest":
-			_begin_miner_role_targeting(eligible_unit_ids, MiningSelectionState.SELECTING_HARVEST)
-
-func _begin_miner_role_targeting(unit_ids: Array[int], selection_state: int) -> void:
-	_draft_mining_tiles.clear()
-	_draft_mining_order.clear()
-	_draft_harvest_order.clear()
-	_draft_harvest_lookup.clear()
-	_invalid_draft_mining_tiles.clear()
-	_draft_auto_harvest_first_ore = false
-	_selection_drag_active = false
-	_stroke_toggled_tiles.clear()
-	_stroke_select_mode = null
-	_selected_miner_unit_ids = unit_ids.duplicate()
-	_selected_miner_unit_id = unit_ids[0]
-	_mining_selection_state = selection_state
-	if mining_menu.has_method("show_confirm_state"):
-		mining_menu.show_confirm_state()
-	if selection_state == MiningSelectionState.SELECTING_HARVEST:
-		territory_manager.set_harvest_queue_overlay(_draft_harvest_order)
-	else:
-		territory_manager.clear_harvest_queue_overlay()
-	_refresh_mining_selection_visuals()
-
-func _handle_mining_selection_input(event: InputEvent) -> void:
-	if _mining_selection_state == MiningSelectionState.PICKING_MINER:
-		_handle_miner_picker_input(event)
-		return
-	if _mining_selection_state != MiningSelectionState.SELECTING_DIG and _mining_selection_state != MiningSelectionState.SELECTING_HARVEST:
-		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			if _is_pointer_over_blocking_ui():
-				return
-			_selection_drag_active = true
-			_stroke_toggled_tiles.clear()
-			_stroke_select_mode = null
-			_apply_drag_tile_from_screen_position(event.position)
-		else:
-			_selection_drag_active = false
-			_stroke_toggled_tiles.clear()
-			_stroke_select_mode = null
-		return
-	if event is InputEventMouseMotion and _selection_drag_active:
-		if _is_pointer_over_blocking_ui():
-			return
-		if (event.button_mask & (1 << (MOUSE_BUTTON_LEFT - 1))) == 0:
-			return
-		_apply_drag_tile_from_screen_position(event.position)
-
-func _apply_drag_tile_from_screen_position(screen_pos: Vector2) -> void:
-	var world_pos := _screen_to_world_position(screen_pos)
-	var tile := territory_manager.world_to_tile(world_pos)
-	if _stroke_toggled_tiles.has(tile):
-		return
-	_stroke_toggled_tiles[tile] = true
-	if _mining_selection_state == MiningSelectionState.SELECTING_HARVEST:
-		toggle_draft_ore_tile(tile)
-		return
-	if not territory_manager.is_dig_selectable_tile(tile, GameState.local_team) \
-		and not territory_manager.is_protected_terrain_tile(tile):
-		return
-	if _stroke_select_mode == null:
-		_stroke_select_mode = toggle_draft_tile(tile)
-		return
-	if _stroke_select_mode:
-		if _draft_mining_tiles.has(tile):
-			return
-		_draft_mining_tiles[tile] = true
-		if not _draft_mining_order.has(tile):
-			_draft_mining_order.append(tile)
-	else:
-		if not _draft_mining_tiles.has(tile):
-			return
-		_draft_mining_tiles.erase(tile)
-		_draft_mining_order.erase(tile)
-	_invalid_draft_mining_tiles = territory_manager.get_invalid_mining_selection_tiles(_draft_mining_tiles, GameState.local_team)
-	_refresh_mining_selection_visuals()
+			mining_selection.begin(eligible_unit_ids, MiningSelection.State.SELECTING_HARVEST)
 
 func _screen_to_world_position(screen_pos: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform().affine_inverse() * screen_pos
@@ -2499,45 +1886,3 @@ func _is_pointer_over_blocking_ui() -> bool:
 	if hovered is Button or hovered is LineEdit or hovered is OptionButton or hovered is CheckBox:
 		return true
 	return hovered.mouse_filter == Control.MOUSE_FILTER_STOP
-
-func _handle_miner_picker_input(_event: InputEvent) -> void:
-	return
-
-func _refresh_mining_selection_visuals() -> void:
-	if territory_manager == null:
-		return
-	var passive_assignments := get_all_committed_mining_tiles()
-	var active_color := _get_selected_miner_color()
-	# This runs every physics tick. Rebuilding TileMap overlay layers is costly,
-	# so skip when neither the inputs nor the layers have changed since.
-	var signature := hash([
-		_mining_selection_state, _draft_mining_tiles, _invalid_draft_mining_tiles,
-		passive_assignments, _miner_colors, _draft_harvest_order, active_color,
-	])
-	if signature == _mining_visuals_signature \
-			and territory_manager.mining_overlay_revision == _mining_visuals_revision:
-		return
-	match _mining_selection_state:
-		MiningSelectionState.SELECTING_DIG:
-			territory_manager.clear_mining_selection_visuals()
-			territory_manager.set_mining_draft_tiles(
-				_draft_mining_tiles,
-				Color(active_color.r, active_color.g, active_color.b, territory_manager.MINING_DRAFT_ALPHA)
-			)
-			territory_manager.set_mining_invalid_tiles(_invalid_draft_mining_tiles)
-			territory_manager.clear_harvest_queue_overlay()
-		MiningSelectionState.SELECTING_HARVEST:
-			territory_manager.set_mining_draft_tiles({})
-			territory_manager.set_mining_invalid_tiles({})
-			territory_manager.set_passive_mining_assignments(passive_assignments, _miner_colors)
-			territory_manager.set_harvest_queue_overlay(_draft_harvest_order)
-		MiningSelectionState.CONFIRMED, MiningSelectionState.PICKING_MINER, MiningSelectionState.JOB_PROMPT:
-			territory_manager.set_mining_draft_tiles({})
-			territory_manager.set_mining_invalid_tiles({})
-			territory_manager.set_passive_mining_assignments(passive_assignments, _miner_colors)
-			territory_manager.clear_harvest_queue_overlay()
-		_:
-			territory_manager.clear_mining_selection_visuals()
-			territory_manager.clear_harvest_queue_overlay()
-	_mining_visuals_signature = signature
-	_mining_visuals_revision = territory_manager.mining_overlay_revision
