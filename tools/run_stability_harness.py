@@ -18,6 +18,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--godot-bin")
     parser.add_argument("--artifacts-dir")
+    parser.add_argument("--port", type=int)
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--seed", type=int, default=424242)
     args = parser.parse_args()
@@ -27,7 +28,7 @@ def main() -> int:
     scenario["map"]["seed"] = args.seed
     scenario_path = artifacts / "scenario.json"
     scenario_path.write_text(json.dumps(scenario))
-    port = choose_free_port()
+    port = args.port or choose_free_port()
     run_id = "stability"
     processes = []
     commands = {"host": [], "client": []}
