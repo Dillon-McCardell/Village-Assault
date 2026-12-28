@@ -130,7 +130,7 @@ func test_ladders_need_support_and_stay_air_for_everything_else() -> void:
 	var tile := Vector2i(20, 10)
 	assert_bool(territory.is_walkable_air_tile(tile)).is_true()
 	assert_bool(territory.is_underground_tile(tile)).is_true()
-	assert_bool(territory._is_underground_air_fog_candidate(tile)).is_true()
+	assert_bool(territory.fog._is_underground_air_fog_candidate(tile)).is_true()
 	assert_bool(territory.is_mineable_terrain_tile(tile)).is_false()
 	assert_float(territory.find_ground_on_segment(
 		territory.tile_to_world_center(Vector2i(24, 10)), territory.tile_to_world_center(tile)

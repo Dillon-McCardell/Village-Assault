@@ -184,6 +184,7 @@ tools/
   build_troop_art.sh      Exports the troop art from Aseprite
   build_release.py        Builds the installers
 art/                      Concept art
+docs/architecture.md      Which script owns which rule, and its tests
 ```
 
 The host decides everything that affects the match. The other player's game shows the

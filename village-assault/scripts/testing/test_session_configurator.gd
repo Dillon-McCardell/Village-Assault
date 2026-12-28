@@ -1,13 +1,6 @@
 class_name TestSessionConfigurator
 extends RefCounted
 
-const VALID_TROOP_TYPES: Array[String] = [
-	"troop_brute",
-	"troop_grunt",
-	"troop_miner",
-	"troop_ranger",
-	"troop_scout",
-]
 const VALID_TEAMS: Array[String] = ["left", "right"]
 
 var errors: PackedStringArray = []
@@ -298,7 +291,7 @@ func _validate_troops(
 			validation_errors.append("troops[%d] must be an object" % index)
 			continue
 		var troop: Dictionary = raw_troop
-		if String(troop.get("type", "")) not in VALID_TROOP_TYPES:
+		if String(troop.get("type", "")) not in TroopCatalog.get_ids():
 			validation_errors.append("troops[%d].type is not a supported troop" % index)
 		if String(troop.get("team", "")).to_lower() not in VALID_TEAMS:
 			validation_errors.append("troops[%d].team must be left or right" % index)

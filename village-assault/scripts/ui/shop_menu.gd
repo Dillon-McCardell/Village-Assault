@@ -12,12 +12,8 @@ signal item_purchased(item_id: String, price: int)
 @export var spacing: Vector2 = Vector2(8, 8)
 @export var margin: Vector2 = Vector2(16, 16)
 
-const ITEM_SCRIPTS: Array = [
-	preload("res://scripts/shop/troops/troop_grunt.gd"),
-	preload("res://scripts/shop/troops/troop_ranger.gd"),
-	preload("res://scripts/shop/troops/troop_brute.gd"),
-	preload("res://scripts/shop/troops/troop_scout.gd"),
-	preload("res://scripts/shop/troops/troop_miner.gd"),
+## Troops come first, from TroopCatalog.
+const OTHER_ITEM_SCRIPTS: Array = [
 	preload("res://scripts/shop/defense/defense_gate.gd"),
 	preload("res://scripts/shop/defense/defense_stairs.gd"),
 	preload("res://scripts/shop/defense/defense_tower.gd"),
@@ -68,10 +64,10 @@ func _unhandled_input(event: InputEvent) -> void:
 func _build_shop_data() -> void:
 	_shop_data.clear()
 	var categories: Dictionary = {}
-	for script in ITEM_SCRIPTS:
-		var item := (script as GDScript).new() as ShopItem
-		if item == null:
-			continue
+	var shop_items: Array = TroopCatalog.create_items().values()
+	for script in OTHER_ITEM_SCRIPTS:
+		shop_items.append((script as GDScript).new())
+	for item: ShopItem in shop_items:
 		if not categories.has(item.category):
 			categories[item.category] = []
 		categories[item.category].append(item)

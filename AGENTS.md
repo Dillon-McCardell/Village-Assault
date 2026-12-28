@@ -91,6 +91,8 @@
   spaced out, through `march_pace` on the host, so they take steps and ladders in
   turn. Crowd depth and health bars use z 30-59, below arrows. Tests that need exact
   attack timing set `first_swing_delay` to 0.
+- `TroopCatalog` lists every troop once. Read ids, names, icons, shop items and scenes
+  from it instead of writing another list of troops.
 - For multiplayer-spawned troops, prefer scene-owned visual nodes over dynamically
   created runtime children. Both peers then instantiate the same node tree before
   replicated state begins updating.
@@ -205,6 +207,11 @@
 
 ## Terrain, Fog, and Worker Jobs
 
+- `docs/architecture.md` maps what `game.gd` and `territory_manager.gd` do, who owns
+  each piece of state, and how to move a piece into its own file.
+- Fog of war lives in `FogOfWar` (`territory_manager.fog`). The host owns what each
+  team has explored; each peer works out current vision and draws its own mask. The
+  fog functions on `TerritoryManager` only pass calls on.
 - Keep excavation state separate from harvesting state: terrain health, underground
   air, ore health, ore reveal state, and overlays have distinct lifecycles.
 - Add TileMap gameplay layers with explicit TileMap and layer z-index/modulate settings.
@@ -219,7 +226,7 @@
   tests assert that, and `test_fog_performance.gd` checks the in-place mask
   matches a full rebuild pixel for pixel.
 - Fog circles cache the underground air they reach, and exploration skips stamps
-  it already applied. Call `_invalidate_fog_terrain_caches()` from any new path
+  it already applied. Call `fog.forget_terrain()` from any new path
   that changes terrain connectivity.
 - Model long-running worker behavior with separate assigned-job and runtime-state
   payloads. Runtime branches such as Dig becoming Harvest must be explicit
