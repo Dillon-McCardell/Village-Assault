@@ -31,8 +31,10 @@
     --add res://tests/test_unit_spawning.gd
   ```
 
-- Do not run Godot-based tests in parallel. GdUnit scenes and multiplayer harnesses can
-  contend for local ENet ports and produce misleading failures.
+- `tools/run_all_tests.sh` runs suites side by side and is safe to use as it is. Don't
+  start other Godot tests beside it, or two at once by hand: unit suites use fixed ENet
+  ports and would give misleading failures. Use `--only NAME` for part of it. Give a new
+  suite ports that no other suite uses.
 
 ## Release Builds
 
@@ -261,8 +263,9 @@
   ```
 
   This runs the complete GdUnit suite, game and lobby reconnect harnesses, and the
-  two-peer scenarios in sequence, including `army_benchmark`: 100 troops per side
-  in battle, failing if either peer's p99 frame time exceeds its budget.
+  two-peer scenarios side by side in about 45 seconds. `army_benchmark` runs last and
+  alone: 100 troops per side in battle, failing if either peer's p99 frame time exceeds
+  its budget.
 - Use `./tools/run_test_session.py <scenario.json>` for deterministic map-dependent
   visual or multiplayer QA. Pass `--players 2` for host/client windows or
   `--headless --exit-after-ready` for setup smoke tests. Scenario documentation lives

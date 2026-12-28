@@ -14,18 +14,32 @@ coverage:
 ./tools/run_all_tests.sh
 ```
 
-It runs every automated suite sequentially:
+It takes about 45 seconds and runs:
 
-- full `GdUnit4` coverage under `village-assault/tests/`
-- reconnect harness `game_reconnect`
-- reconnect harness `lobby_reconnect`
+- every GdUnit4 suite under `village-assault/tests/`, in five processes
+- both reconnect checks: in a game and in the lobby
 - two-player scenarios: grouped mining, Village Hall assault, Ranger arrows, Grunt
   fights on blocks and ladders, Grunt and Brute reactions (arriving, falling, knockdowns,
   the result), a crowd in one spot, Miner ladders, match lifecycle and a 200-troop battle
-- admission and repeated reconnect stability harness (two cycles)
+- the admission and repeated reconnect stability check (two cycles)
 
-Use it for the final check of any change. Run single suites while you iterate, and never
-run Godot tests in parallel: they share network ports.
+These run side by side, up to one job for every two CPU cores. The 200-troop battle
+measures frame times, so it runs last by itself. Every job finishes even if another
+fails, and the end of the output shows what failed and where its log is.
+
+| Option | Use |
+|---|---|
+| `--only fog` | Only suites and scenarios with "fog" in their name |
+| `--jobs 1` | One at a time, to check whether a failure comes from running together |
+| `--no-headless` | Show the windows of the multiplayer checks |
+
+A new `test_*.gd` file or a change to a suite needs nothing extra. Add a new scenario to
+`SCENARIOS` in `tools/run_all_tests.py`. Unit tests run without a window, except the
+suites in `WINDOW_SUITES`.
+
+Use this for the final check of any change. Don't start other Godot tests beside it: the
+unit suites use fixed network ports, so only the runner knows what can overlap. For the
+same reason, give each new suite its own ports.
 
 ## Release Builds
 

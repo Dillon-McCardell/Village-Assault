@@ -61,6 +61,7 @@ class EventReader:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Run the local reconnection acceptance harness.")
     parser.add_argument("--godot-bin", help="Path to the Godot executable.")
+    parser.add_argument("--port", type=int, help="Port for the host. Default: any free one.")
     parser.add_argument(
         "--artifacts-dir",
         help="Directory for child event and log artifacts. Defaults to a temp directory.",
@@ -218,7 +219,7 @@ def main() -> int:
     args = parse_args()
     godot_bin = resolve_godot_binary(args.godot_bin)
     artifacts_dir = make_artifacts_dir(args.artifacts_dir)
-    port = choose_free_port()
+    port = args.port or choose_free_port()
     run_id = time.strftime("reconnect_%Y%m%d_%H%M%S")
 
     processes: list[subprocess.Popen[Any]] = []

@@ -40,6 +40,7 @@ def parse_args() -> argparse.Namespace:
         "tools/build_release.py --with-test-harness.",
     )
     parser.add_argument("--artifacts-dir", help="Directory for event and process logs.")
+    parser.add_argument("--port", type=int, help="Port for the host. Default: any free one.")
     parser.add_argument("--timeout-sec", type=float, default=DEFAULT_TIMEOUT_SEC)
     parser.add_argument("--headless", action="store_true")
     parser.add_argument(
@@ -92,10 +93,20 @@ def load_scenario(path_value: str) -> tuple[Path, dict[str, Any]]:
     return path, scenario
 
 
+def choose_free_ports(count: int) -> list[int]:
+    """Different free ports. They are held until all are chosen, so none repeats."""
+    sockets = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(count)]
+    try:
+        for sock in sockets:
+            sock.bind((DEFAULT_ADDRESS, 0))
+        return [int(sock.getsockname()[1]) for sock in sockets]
+    finally:
+        for sock in sockets:
+            sock.close()
+
+
 def choose_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind((DEFAULT_ADDRESS, 0))
-        return int(sock.getsockname()[1])
+    return choose_free_ports(1)[0]
 
 
 def make_artifacts_dir(explicit_dir: str | None) -> Path:
@@ -393,7 +404,7 @@ def main() -> int:
         else:
             launch_command = [resolve_godot_binary(args.godot_bin), "--path", str(PROJECT_DIR)]
         artifacts_dir = make_artifacts_dir(args.artifacts_dir)
-        port = choose_free_port()
+        port = args.port or choose_free_port()
         run_id = time.strftime("session_%Y%m%d_%H%M%S")
 
         host = launch_process(
