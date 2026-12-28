@@ -7,6 +7,6 @@ order, left to right and top to bottom.
 - 02 `open_visor` is a candidate for level 2. Higher levels should look older and
   meaner.
 
-`ladder_options/` has the previews for climbing and fighting on ladders. Climb 1 (his
-back to us) and fight 1 (poke) were chosen, then redrawn with shorter arms and boots on
-the rungs. The bonk, stomp and daredevil fights could suit higher levels.
+For ladders, he climbs with his back to us and pokes with his knife. Those were chosen from
+five climbs and three fights, then redrawn with shorter arms and boots on the rungs. The
+fights that weren't picked could suit higher levels: a bonk and stomp, and a daredevil one.

@@ -33,7 +33,8 @@ script, and use the file for touch-ups.
    weapon in front of a troop never crosses its face, and from behind a raised arm passes
    behind its head.
 
-Options that weren't picked stay in `art/NAME/`, with a README of what was chosen.
+Styles stay in `art/NAME/`, with a README of what was chosen for each animation. Attach
+animation previews to the troop's GitHub issue instead of committing them.
 
 ## Rules
 
@@ -53,19 +54,6 @@ Options that weren't picked stay in `art/NAME/`, with a README of what was chose
   game moves the troop.
 - The export measures how high the head is in each frame, and the health bar follows it.
   Keep the head near the middle of the frame.
-- `climb` and `roll` play while stepping up or down one block. Set the troop's
-  `climb_sec` and `drop_sec` to their lengths. Each tag's user data lists where the feet go in
-  each frame as `x,y` pairs from the tile being left (x forward, y down). No pixel may
-  overlap the block. `daze` is a walk that plays right after a roll.
-- `ladder` and `ladder_top` show his back, because he faces the rungs. Each has 16
-  frames, one per pixel climbed, and plays backward on the way down. `ladder_top` is the
-  last tile, where there are no rungs left to reach for. The game picks the frame from
-  his height, so a planted hand or boot must drop exactly 1 px per frame. Boots go on the
-  rungs, between the rails.
-- `ladder_up` and `ladder_down` are attacks on someone above or below, with the same
-  frame times as `attack`. `ladder_hurt` matches `hurt`. Boots stay on one rung, in row
-  30, or row 22 for `ladder_down`, which is drawn 8 px higher to fit the knife below him.
-  A sheet without a `ladder` tag keeps walking and attacking normally on ladders.
 
 ## Animations
 
@@ -106,6 +94,7 @@ These come in sets: `attack_up` with `attack_down`, `fall` with `land`, `cheer` 
   draws it that far from an edge.
 - **`climb` and `roll`:** each tag's user data lists where the feet go in each frame as
   `x,y` pairs from the tile being left (x forward, y down). No pixel may overlap the block.
+  Set the troop's `climb_sec` and `drop_sec` to their lengths.
 - **`attack_up`, `attack_down`, `cheer` and `arrive`** use the same `x,y` pairs for hops,
   measured from where he stands. `attack_down` is drawn 4 px back and 8 px up, with `4,8`
   in every frame, to fit the knife below him.

@@ -2,8 +2,8 @@
 
 Village Assault has two layers of automated testing:
 
-- Property-style unit/integration coverage via [GdUnit4](https://github.com/MikeSchulze/gdUnit4)
-- A local multi-process acceptance harness for the client mid-game reconnect flow
+- Unit and scene tests with [GdUnit4](https://github.com/MikeSchulze/gdUnit4)
+- Two real game processes that play, disconnect and reconnect, then compare what they saw
 
 ## Canonical Test Command
 
@@ -20,11 +20,12 @@ It runs every automated suite sequentially:
 - reconnect harness `game_reconnect`
 - reconnect harness `lobby_reconnect`
 - two-player scenarios: grouped mining, Village Hall assault, Ranger arrows, Grunt
-  animation on blocks and ladders, Grunt reactions (arriving, falling, knockdowns, the result), a crowd in one spot, Miner ladders, match lifecycle and a 200-troop battle
+  fights on blocks and ladders, Grunt and Brute reactions (arriving, falling, knockdowns,
+  the result), a crowd in one spot, Miner ladders, match lifecycle and a 200-troop battle
 - admission and repeated reconnect stability harness (two cycles)
 
-Prefer this command for future Codex verification unless you are intentionally
-scoping down to a smaller target while iterating.
+Use it for the final check of any change. Run single suites while you iterate, and never
+run Godot tests in parallel: they share network ports.
 
 ## Release Builds
 
@@ -52,8 +53,8 @@ created.
 
 ## GdUnit4 Tests
 
-The GdUnit4 suites live in `village-assault/tests/`. They run 100 randomized
-iterations per property with deterministic seeds.
+The suites live in `village-assault/tests/`. The first comment in each file says what it
+covers.
 
 ### From the CLI
 
@@ -91,47 +92,28 @@ Or pass the binary path inline:
 
 ### Test Suites
 
-| File | Covers |
+| Area | Suites (`test_*.gd`) |
 |---|---|
-| `test_territory_manager.gd` | Heightmap generation, spawn bounds, base anchors, world sizing, deterministic gold ore generation, ore depth constraints, ore density-window limits, and terrain/resource layer rendering |
-| `test_village_halls.gd` | Hall placement, protected digging, combat priority, range, blocked attacks and one-time destruction |
-| `test_unit_spawning.gd` | Spawn queue FIFO, troop scene mapping, invalid request rejection |
-| `test_disconnect_handling.gd` | State preservation, team reservation, restore round-trip, state erasure, pause/unpause |
-| `test_passive_income.gd` | Host-authoritative passive income timing, accumulation, scene gating, and inactive-peer exclusion |
-| `test_reconnect_routing.gd` | Scene redirect and restored reconnect state after transport recovery |
-| `test_game_ui.gd` | Game HUD status text and scene-level UI behavior |
-| `test_troop_combat.gd` | Troop stat payloads, spawn-time stat initialization, damage/defense resolution, enemy combat, survivor movement, friendly non-engagement, debug spawn grunt stats |
+| Terrain, ore and paths | `territory_manager`, `miner_ladders` |
+| Fog of war | `fog_of_war`, `fog_performance` |
+| Mining orders | `mining_selection` |
+| Troops: list, spawning, arrival, selection | `troop_catalog`, `unit_spawning`, `troop_arrival`, `troop_selection` |
+| Combat | `troop_combat`, `combat_spatial_index`, `ranger_arrows`, `heavy_blow`, `knockdown` |
+| Troop art | `troop_sprites`, `ladder_sprites`, `brute_sprites`, `troop_crowd` |
+| Halls, match flow and money | `village_halls`, `match_lifecycle`, `passive_income` |
+| Joining, leaving and reconnecting | `disconnect_handling`, `reconnect_routing`, `lobby_leave`, `stabilization` |
+| Screens and camera | `game_ui`, `shop_layout`, `debug_overlay`, `camera_behavior`, `camera_bounds` |
+| Tools and releases | `test_session_configurator`, `release_build` |
+
+[docs/architecture.md](docs/architecture.md) says which script holds each rule.
+
+Tests that click or dig at chosen tiles need a fixed map seed. On a random map the tile
+may turn out to be ore or a cave.
 
 ### Shared Test Helpers
 
-- `res://scripts/testing/terrain_test_harness.gd` provides a reusable terrain
-  fixture for world-generation tests:
-  - resets multiplayer and world runtime state
-  - creates and mounts a `TerritoryManager` with a `WorldTileMap`
-  - encodes deterministic gold-tile snapshots for equality assertions
-  - asserts ore rule compliance for depth and 10x10 density windows
-
-Use it for any future mining/resource suites so ore-validation logic stays
-centralized instead of being copied into each test file.
-
-### Ore Generation Coverage
-
-The ore-generation feature is currently validated at the GdUnit layer rather
-than the multi-process reconnect harness. The terrain suite verifies:
-
-- deterministic ore placement for a fixed map seed
-- minimum ore depth below each local surface column
-- the `max 2 gold tiles in any 10x10 window` rule
-- correct separation of terrain tiles vs. resource-layer gold tiles
-- valid ore regeneration after world size/seed updates
-
-To run just the ore-related terrain coverage:
-
-```bash
-export GODOT_BIN=/path/to/godot
-cd village-assault
-./addons/gdUnit4/runtest.sh --godot_binary "$GODOT_BIN" --add res://tests/test_territory_manager.gd
-```
+`scripts/testing/terrain_test_harness.gd` sets up a `TerritoryManager` without the rest of
+the game, and has checks for the ore rules. Use it for terrain, ore and fog tests.
 
 ## Reconnection Acceptance Harness
 
@@ -173,7 +155,7 @@ be inspected afterward.
 
 ## Stabilization and performance checks
 
-`tools/run_all_tests.sh` now also verifies player admission and two repeated
+`tools/run_all_tests.sh` also verifies player admission and two repeated
 reconnect cycles while combat and worker jobs run. It compares troop health,
 orders, jobs, cargo, money, destroyed terrain, depleted/revealed ore, and team fog.
 It checks that unrelated clients cannot take a reserved slot and that a remote
@@ -204,6 +186,11 @@ cd village-assault
 
 It reports simulation CPU p50/p95, miner path-search counts, and friendly-army
 combat lookup cost. It is synchronous, uses fixed seeds, and does not measure
-rendered FPS. Machine-dependent timing thresholds are deliberately not unit-test
-assertions. Results and workload limitations are in
-[the stabilization report](docs/audits/stabilization-results.md).
+rendered FPS. Timings depend on the computer, so no test checks them. For real frame
+times, run the `army_benchmark` scenario with rendering.
+
+The Python log checks have their own tests:
+
+```sh
+python3 -m unittest discover -s tools -p 'test_*.py'
+```

@@ -29,6 +29,5 @@ is `village-assault/assets/troops/brute_lvl1.aseprite`.
 | Sulk | A, lowers the mace | Drops the mace, waits for orders |
 | Ladder fight | B, ram and stomp, redrawn in the climb's squeezed-in pose | Club, hook and drop |
 
-In the game a blow on a ladder only hurts, so nobody is knocked past him. The windup lasts 0.9 seconds, and he strikes every 3 seconds. After an audit of every
-frame, the picks were redrawn so that no arm or mace crosses his face, and the finished
-ones come from `tools/art/draw_brute.lua`. `previews/` has the options that weren't picked.
+After an audit of every frame, the picks were redrawn so that no arm or mace crosses his
+face. The finished ones come from `tools/art/draw_brute.lua`.

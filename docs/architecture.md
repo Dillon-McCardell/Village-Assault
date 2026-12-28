@@ -48,12 +48,12 @@ fog.
 
 - **A new kind of terrain change.** Ladders needed a signal, a handler, a network call, an
   argument in three snapshot functions and a reset, split across both scripts. Player-built
-  terrain (#36) would repeat all of it.
+  terrain (#36) would repeat all of it (#66).
 - **Opening a tile.** `destroy_tile()` and `deplete_ore_tile()` each list everything that
   must hear about it: fog, miner routes, ladders and revealed ore. The two lists can drift
   apart.
-- **Starting or ending a mining selection.** Five functions each clear about nine variables by
-  hand.
+- **Starting or ending a mining selection.** Five functions each clear about nine
+  variables by hand (#67).
 
 ## Troops
 
