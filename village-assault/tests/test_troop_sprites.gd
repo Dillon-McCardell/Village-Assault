@@ -74,18 +74,20 @@ func test_sheets_are_crisp_aligned_and_use_few_colors() -> void:
 		var frames := 0
 		for animation in sheet.animations:
 			frames += sheet.animations[animation]["durations"].size()
+		var columns := sheet.columns if sheet.columns > 0 else frames
 		assert_vector(image.get_size()).override_failure_message("%s has uneven frames" % path).is_equal(
-			Vector2i(sheet.frame_size.x * frames, sheet.frame_size.y * 2)
+			Vector2i(sheet.frame_size.x * columns, sheet.frame_size.y * 2 * ceili(float(frames) / columns))
 		)
+		# Whole pixels at once, because a big sheet has millions.
 		var colors: Dictionary = {}
 		var soft_pixels := 0
-		for x in range(image.get_width()):
-			for y in range(image.get_height()):
-				var pixel := image.get_pixel(x, y)
-				if pixel.a == 0.0:
-					continue
-				soft_pixels += int(pixel.a < 1.0)
-				colors[pixel.to_html(false)] = true
+		image.convert(Image.FORMAT_RGBA8)
+		for pixel in image.get_data().to_int32_array():
+			var alpha := (pixel >> 24) & 0xff
+			if alpha == 0 or colors.has(pixel):
+				continue
+			colors[pixel] = true
+			soft_pixels += int(alpha != 0xff)
 		assert_int(soft_pixels).override_failure_message("%s has soft pixels" % path).is_equal(0)
 		assert_int(colors.size()).override_failure_message("%s uses %d colors" % [path, colors.size()]).is_less_equal(MAX_COLORS)
 
@@ -93,6 +95,8 @@ func test_feet_touch_the_ground_line_in_every_standing_frame() -> void:
 	for sheet in _sheets():
 		var image := sheet.texture.get_image()
 		for animation: String in ["idle", "walk", "attack", "death", "hurt", "daze"]:
+			if not sheet.animations.has(animation):
+				continue
 			var data: Dictionary = sheet.animations[animation]
 			for index in range(data["durations"].size()):
 				for team in [LEFT, RIGHT]:

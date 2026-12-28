@@ -1,6 +1,6 @@
 ## Feature: troop-knockdown
 ## A heavy blow throws a troop back two blocks, onto the ground, and it gets up
-## again. Nothing in a normal match causes one yet, so these simulate it.
+## again. test_heavy_blow.gd covers the Brute, who strikes them.
 extends GdUnitTestSuite
 
 const GAME := preload("res://scenes/game.tscn")
@@ -9,7 +9,7 @@ const Phase = preload("res://scripts/test_unit.gd").KnockPhase
 const LEFT := GameState.Team.LEFT
 const RIGHT := GameState.Team.RIGHT
 const TICK := 1.0 / 60.0
-const KINDS := ["troop_grunt", "troop_scout", "troop_ranger", "troop_brute", "troop_miner"]
+const KINDS := ["troop_grunt", "troop_scout", "troop_ranger", "troop_miner"]
 const DOWN_SEC := 2.1 # flight, lying down and getting up, with a little to spare
 
 var game: Node
@@ -138,6 +138,7 @@ func test_a_wall_stops_him_early() -> void:
 func test_a_wide_troop_fits_wherever_it_lands() -> void:
 	_set_ground({24: 10})
 	var brute := _troop("troop_brute", Vector2i(20, 11))
+	brute.can_be_knocked_down = true
 	brute.take_heavy_blow(1, 1.0)
 	_run(brute, 0.5)
 	assert_vector(brute.position).is_equal(territory.troop_stand_tile_to_world_position(Vector2i(22, 11), 2))
@@ -166,16 +167,22 @@ func test_past_a_ledge_he_falls_to_the_ground_below() -> void:
 	_run(troop, 1.6, false)
 	assert_int(troop.knock_phase).is_equal(Phase.NONE)
 
-func test_knocked_off_a_ladder_he_falls_to_the_bottom() -> void:
+func test_on_a_ladder_he_is_hurt_but_keeps_hold() -> void:
 	_set_ground({22: 17})
 	for y in range(12, 17):
 		assert_bool(territory.place_ladder(Vector2i(22, y))).is_true()
 	var troop := _troop("troop_grunt", Vector2i(22, 14))
-	troop.position = Vector2(22.5 * 16.0, 14.0 * 16.0 + 5.0)
+	# Partway up, and standing on top. Otherwise he'd be thrown past whoever hit him.
+	for y in [14.0 * 16.0 + 5.0, 12.0 * 16.0]:
+		troop.position = Vector2(22.5 * 16.0, y)
+		troop.take_heavy_blow(1, 1.0)
+		assert_int(troop.knock_phase).is_equal(Phase.NONE)
+		assert_float(troop.position.y).is_equal(y)
+	assert_int(troop.current_health).is_equal(98)
+	# At the foot of it he stands on the ground like anyone else.
+	troop.position = territory.stand_tile_to_world_position(Vector2i(22, 16))
 	troop.take_heavy_blow(1, 1.0)
-	_run(troop, 1.2)
-	assert_int(troop.knock_phase).is_equal(Phase.DOWN)
-	assert_vector(troop.position).is_equal(territory.stand_tile_to_world_position(Vector2i(22, 16)))
+	assert_int(troop.knock_phase).is_equal(Phase.FLYING)
 
 func test_halfway_through_a_step_he_lands_on_solid_ground() -> void:
 	# A step up to the right at column 22: the low side is column 21.

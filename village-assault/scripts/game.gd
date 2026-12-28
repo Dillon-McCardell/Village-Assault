@@ -738,8 +738,8 @@ func _get_combat_buckets(team: int) -> Dictionary:
 	return _combat_buckets_by_team[team]
 
 ## First live enemy of `team`, in stable group order, within `attack_range` of
-## `world_pos`. When pursuit_radius >= 0 the enemy must also lie within that
-## radius of pursuit_anchor. Uses the spatial index; checks are all live.
+## `world_pos`. Wide troops can be reached from a little further away. When
+## pursuit_radius >= 0 the enemy must also lie within that radius of pursuit_anchor. Uses the spatial index; checks are all live.
 func find_enemy_in_range(
 	team: int,
 	world_pos: Vector2,
@@ -759,7 +759,7 @@ func find_enemy_in_range(
 			var node := enemies[index] as Node2D
 			if not is_instance_valid(node):
 				continue
-			if world_pos.distance_to(node.position) > attack_range:
+			if world_pos.distance_to(node.position) > attack_range + node.body_reach:
 				continue
 			if pursuit_radius >= 0.0 and pursuit_anchor.distance_to(node.position) > pursuit_radius:
 				continue
@@ -774,19 +774,20 @@ func find_enemy_in_range(
 func get_enemies_in_range(team: int, world_pos: Vector2, attack_range: float) -> Array[Node2D]:
 	var buckets := _get_combat_buckets(team)
 	var enemies: Array[Node] = _combat_candidates_by_team[team]
-	var range_squared := attack_range * attack_range
+	var reach := attack_range + COMBAT_BUCKET_MARGIN
 	# Vector2i sorts by x then y: squared distance, then group order.
 	var keys: Array[Vector2i] = []
 	for bucket in range(
-		floori((world_pos.x - attack_range) / COMBAT_BUCKET_WIDTH),
-		floori((world_pos.x + attack_range) / COMBAT_BUCKET_WIDTH) + 1
+		floori((world_pos.x - reach) / COMBAT_BUCKET_WIDTH),
+		floori((world_pos.x + reach) / COMBAT_BUCKET_WIDTH) + 1
 	):
 		for index in buckets.get(bucket, PackedInt32Array()):
 			var node := enemies[index] as Node2D
 			if not is_instance_valid(node) or not node.is_alive():
 				continue
 			var distance_squared := world_pos.distance_squared_to(node.position)
-			if distance_squared <= range_squared:
+			var node_reach: float = attack_range + node.body_reach
+			if distance_squared <= node_reach * node_reach:
 				keys.append(Vector2i(int(distance_squared), index))
 	keys.sort()
 	var result: Array[Node2D] = []

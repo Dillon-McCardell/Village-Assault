@@ -62,9 +62,21 @@
   in `TroopRemains`, because the troop itself is freed at once.
 - `take_heavy_blow()` knocks a troop back two blocks and down for 1.5 s. The host runs it
   in `_process_knockdown()`, before anything else a troop does, and only `knock_phase`
-  and the position are replicated. Nothing in a normal match calls it yet (#62). A kind
-  of troop with work of its own drops it in `_on_knocked_down()`, and one with its own
-  `_physics_process` must call `_process_knockdown()` first.
+  and the position are replicated. A kind of troop with work of its own drops it in
+  `_on_knocked_down()`, and one with its own `_physics_process` must call
+  `_process_knockdown()` first.
+- A troop with a `blow_windup` (the Brute) strikes heavy blows instead of single hits.
+  `attack_count` goes up when the windup starts, so both peers animate it, and
+  `_land_heavy_blow()` picks victims when it lands: the nearest `max_blow_victims` in
+  reach and in front, never through ground. The limit of 3 keeps him about as strong as
+  before; with none, 60 Grunts couldn't beat him. He stands still until he has recovered.
+  Nobody is knocked off a ladder, because he would fall past the troop blocking his way.
+- Attack ranges are measured from a troop's middle, plus the target's `body_reach`, so a
+  wide troop can be hit from beside it. Give a wide attacker a longer `attack_range`.
+- For sprites, a wide troop's art is drawn with a ladder under its left half and flipped
+  for the other. Next to a drop `_get_footing()` draws it back over solid ground, though
+  it really stands half over the edge. Steps of two blocks (`climb_two`, `roll_two`) are
+  told apart from one block by how far across he has moved.
 - Purchases arrive behind their Hall at any pixel (`get_arrival_position()`) and stay
   there until they have a reason to move. `arrival_age` is sent only when a troop first
   appears on a peer, so `SummonSmoke` never replays old arrivals. Troops spawned any

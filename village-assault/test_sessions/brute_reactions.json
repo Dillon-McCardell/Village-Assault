@@ -1,0 +1,42 @@
+{
+  "name": "Brutes arrive, climb steps and a ladder, fall, fight groups of Grunts, and see the result",
+  "map": {
+    "width": 64,
+    "height": 24,
+    "seed": 33,
+    "surface_y": 8,
+    "fill": {"rects": [
+      {"position": [34, 7], "size": [9, 1]}, {"position": [37, 5], "size": [3, 2]}, {"position": [48, 4], "size": [2, 1]}
+    ]},
+    "carve": {"rects": [{"position": [26, 8], "size": [2, 6]}]}
+  },
+  "troops": [
+    {"team": "left", "type": "troop_brute", "tile": [14, 7], "unit_id": 101},
+    {"team": "right", "type": "troop_grunt", "tile": [18, 7], "unit_id": 102, "spawn_payload": {"health": 60}},
+    {"team": "right", "type": "troop_grunt", "tile": [19, 7], "unit_id": 103, "spawn_payload": {"health": 60}},
+    {"team": "right", "type": "troop_brute", "tile": [44, 7], "unit_id": 104},
+    {"team": "left", "type": "troop_brute", "tile": [23, 7], "unit_id": 105},
+    {"team": "right", "type": "troop_grunt", "tile": [26, 13], "unit_id": 106},
+    {"team": "right", "type": "troop_brute", "tile": [48, 3], "unit_id": 107}
+  ],
+  "camera": {"default": {"tile": [31, 7], "zoom": 1.6}},
+  "automation": {
+    "type": "troop_animation",
+    "ladders": [[26, 13], [26, 12], [26, 11], [26, 10], [26, 9], [26, 8]],
+    "move_to": {
+      "101": [14, 7], "104": [31, 7], "105": [26, 13], "106": [28, 7], "107": [48, 7]
+    },
+    "dig": [[48, 4], [49, 4]],
+    "buy": ["left", "right"],
+    "buy_item": "troop_brute",
+    "reconnect": true,
+    "winner": "left",
+    "animations": [
+      "arrive_right", "arrive_left", "attack_right", "ladder_hurt_right", "knocked_left", "get_up_left",
+      "climb_left", "climb_two_left", "roll_two_left", "roll_left", "fall_left", "land_left",
+      "ladder_top_right", "ladder_high_right", "ladder_right", "ladder_down_right"
+    ],
+    "finale_animations": ["cheer_right", "sulk_left"],
+    "timeout_sec": 30
+  }
+}

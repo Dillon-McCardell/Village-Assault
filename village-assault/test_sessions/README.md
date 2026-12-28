@@ -54,7 +54,7 @@ To verify match results, reconnect restoration and a rematch on both peers, run:
 
 The client sends a Grunt to attack the left Hall, then the host sends a Brute
 to attack the right Hall. Each orders Defend after the first hit. Both peers
-must observe 999 HP on the left and 994 on the right. Visible runs save both
+must observe 999 HP on the left and 982 on the right. Visible runs save both
 screens to the printed artifact directory. Add `--headless` to skip rendering.
 
 ## Scenario Schema
@@ -139,11 +139,12 @@ the right team is `_left`. `grunt_duel.json` and `grunt_ladder.json` use this. W
 `--screenshot` it captures the first moment of each.
 
 It can also simulate what fighting alone won't cause. `heavy_blows` knocks troops down
-(unit id to direction, 1 or -1), `buy` summons a Grunt for each team named, and `dig`
-removes ground tiles 2.5 s in. Both peers must draw the same number of arrivals in the
+(unit id to direction, 1 or -1), `buy` summons a Grunt (or
+`buy_item`) for each team named, and `dig` removes ground tiles 2.5 s in. Both peers must draw the same number of arrivals in the
 same places. With `reconnect` the client then drops out and returns, and nobody may
 arrive again. `winner` ends the match, after which each peer must show
-`finale_animations`. `grunt_reactions.json` uses all of these.
+`finale_animations`. `grunt_reactions.json` uses all of these, and `brute_reactions.json`
+does the same for the Brute, whose blows need no simulating.
 
 With `type: "troop_crowd"`, every troop moves to the same `tile`. Once they settle, the
 client disconnects and returns. Both peers must draw the same arrangement before and

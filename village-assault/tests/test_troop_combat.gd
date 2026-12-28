@@ -302,7 +302,8 @@ func test_enemy_troops_attack_until_one_dies_and_survivor_resumes_marching() -> 
 	left.issue_tactical_order(TacticalOrder.ADVANCE)
 	right.issue_tactical_order(TacticalOrder.ADVANCE)
 
-	for _i in range(3):
+	# The Brute's blows land a while after they start.
+	for _i in range(6):
 		left._physics_process(left.attack_interval)
 		right._physics_process(right.attack_interval)
 

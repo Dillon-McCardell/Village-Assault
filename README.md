@@ -69,7 +69,7 @@ frame rate, connection status and a log.
 | Grunt | $10 | 10 | 1 | 0 | Being cheap and brave |
 | Scout | $12 | 25 | 2 | 0 | Seeing farther than anyone else |
 | Ranger | $15 | 40 | 3 | 5 | Shooting from 10 blocks away |
-| Brute | $25 | 150 | 6 | 20 | Taking hits. It's two blocks wide and tall, so it needs bigger tunnels |
+| Brute | $25 | 150 | 6 | 20 | Slow, heavy blows that knock down up to three enemies at once. He's two blocks wide and tall, so he needs bigger tunnels |
 | Miner | $70 | 5 | 1 | 0 | Digging and hauling gold. Up to 6 per team |
 
 Defense is subtracted from each hit, but every hit does at least 1 damage.

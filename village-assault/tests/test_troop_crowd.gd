@@ -375,4 +375,7 @@ func test_every_sheet_lists_a_head_height_for_each_frame() -> void:
 	for file in DirAccess.get_files_at("res://assets/troops/"):
 		if file.ends_with(".tres"):
 			var sheet: TroopSheet = load("res://assets/troops/" + file)
-			assert_int(sheet.head_heights.size()).is_equal(sheet.texture.get_width() / sheet.frame_size.x)
+			var frames := 0
+			for animation in sheet.animations:
+				frames += sheet.animations[animation]["durations"].size()
+			assert_int(sheet.head_heights.size()).is_equal(frames)

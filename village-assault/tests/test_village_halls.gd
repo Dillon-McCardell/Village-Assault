@@ -171,7 +171,10 @@ func test_only_advancing_combat_troops_can_damage_the_opposing_hall() -> void:
 	var right: Node = game.halls[RIGHT]
 	brute.issue_tactical_order(Order.ADVANCE)
 	brute._physics_process(0.01)
-	assert_int(right.current_health).is_equal(994)
+	assert_int(right.current_health).is_equal(1000)
+	brute._physics_process(brute.blow_windup)
+	# Three times his damage to troops, because he strikes a third as often.
+	assert_int(right.current_health).is_equal(982)
 	for order in [Order.RETREAT, Order.DEFEND, Order.MOVE]:
 		brute.issue_tactical_order(order, Vector2i(50, 8))
 		assert_object(brute._get_enemy_target()).is_null()
@@ -180,7 +183,7 @@ func test_only_advancing_combat_troops_can_damage_the_opposing_hall() -> void:
 	var miner := _troop("troop_miner", LEFT, 56, 2)
 	miner.issue_tactical_order(Order.ADVANCE)
 	miner._physics_process(1.1)
-	assert_int(right.current_health).is_equal(994)
+	assert_int(right.current_health).is_equal(982)
 	assert_int(game.halls[LEFT].current_health).is_equal(1000)
 
 func test_destroyed_event_is_authoritative_and_only_fires_once() -> void:

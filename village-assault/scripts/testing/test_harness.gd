@@ -721,7 +721,7 @@ func _start_troop_animation(game: Node, automation: Dictionary) -> void:
 			unit.take_heavy_blow(1, float(blows[str(unit.unit_id)]))
 	for side: String in automation.get("buy", []):
 		var team := GameState.Team.LEFT if side == "left" else GameState.Team.RIGHT
-		GameState.enqueue_spawn({"item_id": "troop_grunt", "team": team})
+		GameState.enqueue_spawn({"item_id": automation.get("buy_item", "troop_grunt"), "team": team})
 	# Falls are short, so nothing else should be starting at the same time.
 	await get_tree().create_timer(DIG_DELAY_SEC).timeout
 	for raw_tile in automation.get("dig", []):

@@ -1,6 +1,7 @@
 -- Exports one troop .aseprite file for the game: a sheet PNG with the blue team
 -- on the top row and the red team below, plus a TroopSheet resource with the
--- animation timing. It only reads the .aseprite file.
+-- animation timing. A sheet too wide for one texture continues in more pairs of rows.
+-- It only reads the .aseprite file.
 -- Run: aseprite -b --script-param src=FILE.aseprite --script tools/art/export_troop.lua
 local RED = { ["57caff"] = "ff8066", ["3b8fd6"] = "d9574f", ["28569b"] = "ab3841" }
 local LOOPS = { idle = true, walk = true, fall = true, cheer = true, sulk = true, lie = true }
@@ -18,27 +19,32 @@ local function color(h)
 end
 
 local w, h, count = spr.width, spr.height, #spr.frames
-local sheet = Image(w * count, h * 2, ColorMode.RGB)
+local columns = w * count <= 8192 and count or 4096 // w
+local sheet = Image(w * columns, h * 2 * math.ceil(count / columns), ColorMode.RGB)
+-- Where a frame starts, counting from 0. The red team is one row further down.
+local function corner(f) return (f % columns) * w, (f // columns) * h * 2 end
 for f = 1, count do
   local image = Image(w, h, ColorMode.RGB)
   image:drawSprite(spr, f)
+  local left, top = corner(f - 1)
   for it in image:pixels() do
     local value = it()
     local alpha = pc.rgbaA(value)
     assert(alpha == 0 or alpha == 255, "soft pixel in frame " .. f)
     if alpha == 255 then
-      sheet:drawPixel((f - 1) * w + it.x, it.y, value)
+      sheet:drawPixel(left + it.x, top + it.y, value)
       local red = RED[hex(value)]
-      sheet:drawPixel((f - 1) * w + it.x, h + it.y, red and color(red) or value)
+      sheet:drawPixel(left + it.x, top + h + it.y, red and color(red) or value)
     end
   end
 end
 sheet:saveAs(base .. ".png")
 
-local pivot
+local pivot, body_width
 for _, slice in ipairs(spr.slices) do
   if slice.name == "body" and slice.pivot then
     pivot = Point(slice.bounds.x + slice.pivot.x, slice.bounds.y + slice.pivot.y)
+    body_width = slice.bounds.width
   end
 end
 assert(pivot, "the sprite needs a 'body' slice with a pivot at the feet")
@@ -48,9 +54,10 @@ assert(pivot, "the sprite needs a 'body' slice with a pivot at the feet")
 local heads = {}
 for f = 0, count - 1 do
   local top = pivot.y
+  local left, row = corner(f)
   for y = 0, pivot.y - 1 do
     for x = pivot.x - 5, pivot.x + 3 do
-      if top == pivot.y and pc.rgbaA(sheet:getPixel(f * w + x, y)) > 0 then top = y end
+      if top == pivot.y and pc.rgbaA(sheet:getPixel(left + x, row + y)) > 0 then top = y end
     end
   end
   heads[#heads + 1] = tostring(pivot.y - top)
@@ -82,10 +89,13 @@ script = ExtResource("1")
 texture = ExtResource("2")
 frame_size = Vector2i(%d, %d)
 foot = Vector2i(%d, %d)
-head_heights = PackedInt32Array(%s)
+%shead_heights = PackedInt32Array(%s)
 animations = {
 %s
 }
-]], res, w, h, pivot.x, pivot.y, table.concat(heads, ", "), table.concat(entries, ",\n")))
+]], res, w, h, pivot.x, pivot.y,
+  -- Left out when they are the defaults.
+  (columns < count and "columns = " .. columns .. "\n" or "") .. (body_width ~= 16 and "width_tiles = " .. body_width // 16 .. "\n" or ""),
+  table.concat(heads, ", "), table.concat(entries, ",\n")))
 file:close()
 print("exported " .. count .. " frames, " .. #spr.tags .. " animations")
