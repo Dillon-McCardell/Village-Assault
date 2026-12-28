@@ -87,7 +87,7 @@ func test_protected_dig_shows_invalid_preview_and_only_neighbor_is_assigned() ->
 	var miner := _troop("troop_miner", LEFT, 8)
 	var protected_tile := territory.get_hall_foundation(LEFT).position
 	var adjacent := protected_tile + Vector2i.LEFT
-	game.select_troops_by_ids([1])
+	game.troop_selection.select([1])
 	game._on_role_action_requested("miner_dig", [1] as Array[int])
 	for tile in [protected_tile, adjacent]:
 		var event := InputEventMouseButton.new()
@@ -97,12 +97,12 @@ func test_protected_dig_shows_invalid_preview_and_only_neighbor_is_assigned() ->
 		game._input(event)
 		event.pressed = false
 		game._input(event)
-	assert_bool(game.get_current_invalid_mining_tiles().has(protected_tile)).is_true()
+	assert_bool(game.mining_selection.unreachable_tiles.has(protected_tile)).is_true()
 	assert_int(territory.tile_map.get_cell_source_id(
 		territory.MINING_INVALID_LAYER, protected_tile
-	)).is_equal(territory.MINING_OVERLAY_SOURCE)
+	)).is_equal(MiningOverlay.TILE_SOURCE)
 	var forged: Array[Vector2i] = [protected_tile]
-	assert_dict(game._apply_miner_group_job_request([1], game.MinerJobType.DIG, forged, false, LEFT)).is_empty()
+	assert_dict(game.miner_jobs.assign_group([1], MinerJobs.Type.DIG, forged, false, LEFT)).is_empty()
 	game.confirm_mining_selection()
 	assert_array(miner.get_miner_job().dig_tiles).contains_exactly([adjacent])
 	for tick in range(100):

@@ -373,7 +373,7 @@ func test_death_leaves_a_picture_that_is_not_a_unit() -> void:
 	assert_int(remains._remains[0].facing).is_equal(-1)
 	await get_tree().process_frame
 	assert_int(game.units_root.get_child_count()).is_equal(0)
-	assert_object(game.find_enemy_in_range(LEFT, remains._remains[0].feet, 50.0)).is_null()
+	assert_object(game.enemies.find_in_range(LEFT, remains._remains[0].feet, 50.0)).is_null()
 	remains._process(sheet.get_length(&"death"))
 	assert_int(remains.get_count()).is_equal(1)
 	remains._process(remains.fade_sec + 0.01)
@@ -390,15 +390,15 @@ func test_remains_are_capped() -> void:
 
 func test_enemy_deaths_stay_hidden_in_fog() -> void:
 	GameState.fog_of_war_enabled = true
-	territory.set_fog_of_war_enabled(true)
+	territory.fog.set_fog_of_war_enabled(true)
 	var carved: Array[Vector2i] = [Vector2i(20, 15), Vector2i(21, 15)]
 	territory.apply_test_terrain_layout([] as Array[int], carved, [] as Array[Vector2i])
 	GameState.local_team = LEFT
-	territory.set_fog_local_team(LEFT)
+	territory.fog.set_fog_local_team(LEFT)
 	var spot := territory.tile_to_world_center(Vector2i(20, 15))
-	assert_float(game.get_fog_alpha_at(spot, RIGHT)).is_equal(0.0)
-	assert_float(game.get_fog_alpha_at(spot, LEFT)).is_equal(1.0)
-	assert_float(game.get_fog_alpha_at(territory.tile_to_world_center(Vector2i(20, 11)), RIGHT)).is_equal(1.0)
+	assert_float(game.team_vision.get_alpha_at(spot, RIGHT)).is_equal(0.0)
+	assert_float(game.team_vision.get_alpha_at(spot, LEFT)).is_equal(1.0)
+	assert_float(game.team_vision.get_alpha_at(territory.tile_to_world_center(Vector2i(20, 11)), RIGHT)).is_equal(1.0)
 
 # --- Reactions ---
 

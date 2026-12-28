@@ -83,7 +83,7 @@ func _apply_explored_fog(raw_entries: Variant, territory: TerritoryManager) -> v
 		var entry: Dictionary = raw_entry
 		var team := _team_from_string(String(entry.get("team", "")))
 		var tiles := _collect_edit_tiles(entry, territory)
-		territory.apply_revealed_fog_tiles_for_team(team, tiles)
+		territory.fog.apply_revealed_fog_tiles_for_team(team, tiles)
 
 func spawn_troops(game: Node, scenario: Dictionary) -> Array[int]:
 	var spawned_ids: Array[int] = []

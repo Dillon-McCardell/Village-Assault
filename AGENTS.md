@@ -192,7 +192,7 @@
 - Paths across climbs and drops must contain each intermediate stand tile. Advance path
   progress after reaching that tile's exact world position; deriving progress only from
   the current grid tile can cause freezing and visual vibration near transitions.
-- Target acquisition goes through `game.find_enemy_in_range()`, a per-frame spatial
+- Target acquisition goes through `game.enemies.find_in_range()`, a per-frame spatial
   index of enemies bucketed by x. Troops keep it current through
   `NOTIFICATION_LOCAL_TRANSFORM_CHANGED`, so mid-frame moves and teleports in
   tests stay exact. Avoid per-troop scans over every enemy: they are O(n²) and
@@ -205,7 +205,7 @@
 - `troop_ranger.gd` repeats its sight and arc searches only every
   `target_scan_interval`. Use `_get_enemy_target()` in tests for an immediate answer.
 - Rangers only shoot troops their player can see. The host asks
-  `game.is_troop_visible_to_team()`, which works for both teams, unlike
+  `game.team_vision.can_see()`, which works for both teams, unlike
   `get_current_fog_visibility_at_world_position()`, whose sources the host only
   refreshes for its own team. Vision is cached per physics frame; tests that move
   troops within one frame must call `game._invalidate_combat_cache()`.
@@ -215,11 +215,16 @@
 
 ## Terrain, Fog, and Worker Jobs
 
-- `docs/architecture.md` maps what `game.gd` and `territory_manager.gd` do, who owns
-  each piece of state, and how to move a piece into its own file.
-- Fog of war lives in `FogOfWar` (`territory_manager.fog`). The host owns what each
-  team has explored; each peer works out current vision and draws its own mask. The
-  fog functions on `TerritoryManager` only pass calls on.
+- `docs/architecture.md` says which file holds each rule, who owns its state, and how to
+  add a kind of terrain change. Read it before adding to `game.gd` or
+  `territory_manager.gd`: those two connect the parts, and rules go in the parts.
+- Every terrain change goes out through `TerritoryManager.changed` and comes in through
+  `apply_changes()`. Don't add a network call per kind of change.
+- `MapGenerator` must depend only on the map's size and seed, because each peer builds the
+  map itself. If `test_known_seeds_still_make_the_same_maps` fails, players on different
+  versions would get different maps.
+- The host owns what each team has explored. Each peer works out current vision and draws
+  its own fog mask (`FogOfWar`).
 - Keep excavation state separate from harvesting state: terrain health, underground
   air, ore health, ore reveal state, and overlays have distinct lifecycles.
 - Add TileMap gameplay layers with explicit TileMap and layer z-index/modulate settings.

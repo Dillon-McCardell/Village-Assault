@@ -128,7 +128,7 @@ func _resolve_host_step(index: int, from: Vector2) -> void:
 	var territory: TerritoryManager = _game.territory_manager
 	var ground_entry := territory.find_ground_on_segment(from, to)
 	var best_entry := INF
-	var victim: Node2D = _game.find_enemy_on_segment(arrow.team, from, to)
+	var victim: Node2D = _game.enemies.find_on_segment(arrow.team, from, to)
 	if victim != null:
 		best_entry = Ballistics.segment_rect_entry(from, to, victim.get_hit_rect())
 	var hall: Structure = _game.get_opposing_hall(arrow.team)
@@ -231,7 +231,7 @@ func _draw() -> void:
 	for arrow in _arrows:
 		# Enemy arrows obey the same fog as the troops that fire them.
 		if local_team != GameState.Team.NONE and arrow.team != local_team \
-				and territory.get_current_fog_visibility_at_world_position(arrow.tip, local_team) < HIDDEN_FOG_VISIBILITY:
+				and territory.fog.get_current_fog_visibility_at_world_position(arrow.tip, local_team) < HIDDEN_FOG_VISIBILITY:
 			continue
 		draw_set_transform(arrow.tip, arrow.angle)
 		# The tip sits at the origin and the shaft trails behind it.

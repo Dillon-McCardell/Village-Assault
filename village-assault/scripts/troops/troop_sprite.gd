@@ -569,9 +569,9 @@ func _get_ladder_step_spot() -> Vector2:
 func _find_enemies() -> Array[Node2D]:
 	var enemies: Array[Node2D] = []
 	var game := get_tree().current_scene
-	if game != null and game.has_method("get_enemies_in_range"):
+	if game != null and "enemies" in game:
 		# Clients see the enemy a moment late, so look slightly past its reach.
-		enemies = game.get_enemies_in_range(_troop.team, _troop.position, _troop.attack_range + 4.0)
+		enemies = game.enemies.find_all_in_range(_troop.team, _troop.position, _troop.attack_range + 4.0)
 	return enemies
 
 ## Where an enemy's feet are drawn, apart from any room it makes for others.

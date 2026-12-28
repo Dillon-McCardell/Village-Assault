@@ -364,18 +364,18 @@ func _prepare_stability_state(game: Node) -> void:
 	ore_tiles.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y if a.y != b.y else a.x < b.x)
 	if ore_tiles.size() >= 2:
 		territory.reveal_ore_tiles_for_team(GameState.Team.RIGHT, [ore_tiles[0], ore_tiles[1]])
-		game._on_ore_revealed_for_team(GameState.Team.RIGHT, [ore_tiles[0], ore_tiles[1]])
+		territory.changed.emit({"revealed_ore": {GameState.Team.RIGHT: [ore_tiles[0], ore_tiles[1]]}}, GameState.Team.NONE)
 		territory.apply_ore_damage(ore_tiles[1], 10000)
 		var miner: Node = game.get_unit_by_id(201)
 		var targets: Array[Vector2i] = [ore_tiles[0]]
-		miner.set_miner_job(game._build_harvest_job(201, targets))
+		miner.set_miner_job(game.miner_jobs.make_harvest(201, targets))
 		miner._runtime_snapshot["cargo_full"] = true
 		miner._runtime_snapshot["ore_hits_since_last_deposit"] = 2
 		miner._set_runtime_state(5)
 		miner._refresh_runtime_snapshot()
 	var tile := Vector2i(30, territory.get_surface_tile_y_at_x(30.0 * territory.tile_size))
 	territory.destroy_tile(tile)
-	territory.reveal_fog_circle_for_team(GameState.Team.RIGHT, tile, 5.0)
+	territory.fog.reveal_fog_circle_for_team(GameState.Team.RIGHT, tile, 5.0)
 	var left: Node2D = game.get_unit_by_id(101)
 	var right: Node2D = game.get_unit_by_id(102)
 	left.position = territory.get_base_anchor_world(0)
@@ -388,7 +388,7 @@ func _prepare_stability_state(game: Node) -> void:
 	var digger: Node = game.get_unit_by_id(202)
 	var dig_tile := Vector2i(40, territory.get_surface_tile_y_at_x(40.0 * territory.tile_size))
 	var dig_targets: Array[Vector2i] = [dig_tile]
-	digger.set_miner_job(game._build_dig_job(202, dig_targets, false))
+	digger.set_miner_job(game.miner_jobs.make_dig(202, dig_targets, false))
 
 func _drive_custom_session_automation() -> void:
 	if not _custom_session_ready or _custom_automation_complete_sent:
@@ -748,7 +748,7 @@ func _drive_miner_ladders(game: Node, automation: Dictionary) -> void:
 					ore.append(Vector2i(int(raw_tile[0]), int(raw_tile[1])))
 				territory.reveal_ore_tiles_for_team(miner.team, ore)
 				_ladder_target_money = GameState.get_money_for_peer(GameState.get_peer_id_for_team(miner.team)) + 20
-				game._apply_miner_group_job_request([miner.unit_id], 2, ore, false, miner.team)
+				game.miner_jobs.assign_group([miner.unit_id], 2, ore, false, miner.team)
 		"await_deposit":
 			var deposited := false
 			if _role == ROLE_HOST:
@@ -870,8 +870,9 @@ func _drive_hall_assault(game: Node) -> void:
 	if _role == ROLE_HOST and left.current_health == left.max_health:
 		return
 	var ids: Array = []
-	for troop in game.get_local_troops():
-		ids.append(troop.unit_id)
+	for troop in game.units_root.get_children():
+		if troop.team == GameState.local_team and troop.is_alive():
+			ids.append(troop.unit_id)
 	if not _custom_automation_command_sent:
 		_custom_automation_command_sent = true
 		game.issue_troop_order_for_units(ids, game.TacticalOrder.ADVANCE)
@@ -905,12 +906,12 @@ func _issue_grouped_mining_command(
 	unit_ids: Array[int],
 	tiles: Array[Vector2i]
 ) -> bool:
-	game.call("select_troops_by_ids", unit_ids)
-	if game.call("get_active_troop_selection_ids") != unit_ids:
+	game.troop_selection.select(unit_ids)
+	if game.troop_selection.get_active_ids() != unit_ids:
 		return false
 	game.call("_on_role_action_requested", "miner_dig", unit_ids)
 	for tile in tiles:
-		if not bool(game.call("toggle_draft_tile", tile)):
+		if not bool(game.mining_selection.toggle_dig(tile)):
 			return false
 	game.call("confirm_mining_selection")
 	_emit_event("custom_session_command_issued", {

@@ -50,7 +50,6 @@ const ARRIVAL_HIDDEN_SEC: float = 0.4
 const ARRIVAL_OVER_SEC: float = 2.0
 
 @export var speed: float = 32.0
-@export var stop_range: float = 12.0
 ## Seconds to step up or down one tile. Zero moves at the normal speed. Match
 ## these to the length of the troop's `climb` and `roll` animations.
 @export_range(0.0, 5.0, 0.01) var climb_sec: float = 0.0
@@ -311,13 +310,13 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_LOCAL_TRANSFORM_CHANGED or not is_inside_tree():
 		return
 	var scene := get_tree().current_scene
-	if scene == null or not scene.has_method("on_troop_combat_bucket_changed"):
+	if scene == null or not "enemies" in scene:
 		return
-	var bucket := floori(position.x / float(scene.COMBAT_BUCKET_WIDTH))
+	var bucket := EnemyIndex.get_bucket(position.x)
 	if bucket == _combat_bucket:
 		return
 	_combat_bucket = bucket
-	scene.on_troop_combat_bucket_changed(self, bucket)
+	scene.enemies.move(self, bucket)
 
 func _physics_process(delta: float) -> void:
 	if not _has_simulation_authority():
@@ -393,7 +392,7 @@ func _get_enemy_target() -> Node2D:
 	if current_order == TacticalOrder.RETREAT:
 		return null
 	var scene := get_tree().current_scene
-	if scene != null and scene.has_method("find_enemy_in_range"):
+	if scene != null and "enemies" in scene:
 		var pursuit_anchor := Vector2.ZERO
 		var pursuit_radius := -1.0
 		if current_order == TacticalOrder.DEFEND and _territory_manager != null \
@@ -402,7 +401,7 @@ func _get_enemy_target() -> Node2D:
 				defense_anchor_tile, _troop_occupancy_width_tiles
 			)
 			pursuit_radius = DEFEND_PURSUIT_RADIUS
-		var enemy: Node2D = scene.find_enemy_in_range(team, position, attack_range, pursuit_anchor, pursuit_radius)
+		var enemy: Node2D = scene.enemies.find_in_range(team, position, attack_range, pursuit_anchor, pursuit_radius)
 		if enemy != null:
 			return enemy
 	else:
@@ -499,8 +498,8 @@ func _get_blow_direction(enemy: Node2D) -> float:
 
 func _get_enemies_in_reach() -> Array[Node2D]:
 	var scene := get_tree().current_scene
-	if scene != null and scene.has_method("get_enemies_in_range"):
-		return scene.get_enemies_in_range(team, position, attack_range)
+	if scene != null and "enemies" in scene:
+		return scene.enemies.find_all_in_range(team, position, attack_range)
 	var target := _get_enemy_target()
 	var enemies: Array[Node2D] = []
 	if target != null and not target is Structure:
@@ -585,15 +584,6 @@ func issue_tactical_order(order: int, target_tile: Vector2i = TROOP_INVALID_TILE
 		_:
 			_set_defense_anchor_from_current_position()
 			current_status = TroopStatus.DEFENDING
-
-func get_command_state() -> Dictionary:
-	return {
-		"current_order": current_order,
-		"target_tile": command_target_tile,
-		"defense_anchor": defense_anchor_tile,
-		"order_revision": order_revision,
-		"current_status": current_status,
-	}
 
 func get_role_actions() -> Array[Dictionary]:
 	return []

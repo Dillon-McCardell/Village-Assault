@@ -79,7 +79,7 @@ func test_miner_retains_path_and_invalidates_it_on_terrain_and_order_changes() -
 	game.spawn_unit(territory.stand_tile_to_world_position(Vector2i(5, 7)), 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
 	var miner: Node = game.get_unit_by_id(10)
 	var targets: Array[Vector2i] = [Vector2i(20, 8), Vector2i(21, 8)]
-	miner.set_miner_job(game._build_dig_job(10, targets, false))
+	miner.set_miner_job(game.miner_jobs.make_dig(10, targets, false))
 	miner._physics_process(0.016)
 	var searches := territory.miner_path_search_count
 	for tick in range(60):
@@ -128,12 +128,12 @@ func test_blocked_harvest_retries_at_bounded_rate_and_resumes_after_opening_rout
 	territory._gold_tiles[ore] = true
 	territory._ore_health[ore] = 100
 	for y in range(8):
-		territory.tile_map.set_cell(territory.TERRAIN_LAYER, Vector2i(10, y), 0, territory.TILE_DIRT)
+		territory.tile_map.set_cell(territory.TERRAIN_LAYER, Vector2i(10, y), 0, TerrainTiles.DIRT)
 	territory._invalidate_miner_navigation()
 	game.spawn_unit(territory.stand_tile_to_world_position(Vector2i(5, 7)), 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
 	var miner: Node = game.get_unit_by_id(10)
 	var targets: Array[Vector2i] = [ore]
-	miner.set_miner_job(game._build_harvest_job(10, targets))
+	miner.set_miner_job(game.miner_jobs.make_harvest(10, targets))
 	for tick in range(120):
 		miner._physics_process(1.0 / 60.0)
 	assert_int(territory.get_ore_health(ore)).is_equal(100)
@@ -196,12 +196,12 @@ func _check_uphill_dig(replan: bool) -> void:
 	game.spawn_unit(start, 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
 	var miner: Node2D = game.get_unit_by_id(10)
 	var targets: Array[Vector2i] = [Vector2i(19, 6), Vector2i(19, 7)]
-	game._apply_miner_job(10, game._build_dig_job(10, targets, false))
+	game.miner_jobs.assign(10, game.miner_jobs.make_dig(10, targets, false))
 	var crossed_step := false
 	var entered_ground := false
 	for tick in range(600):
 		miner._physics_process(1.0 / 60.0)
-		game._process_troop_fog_reveal(1.0 / 60.0)
+		game.team_vision.explore(1.0 / 60.0)
 		if not crossed_step and miner.position.x >= 11 * territory.tile_size:
 			crossed_step = true
 			if replan:
@@ -212,7 +212,7 @@ func _check_uphill_dig(replan: bool) -> void:
 			break
 	assert_bool(crossed_step).is_true()
 	assert_bool(entered_ground).is_false()
-	assert_bool(territory.is_fog_revealed_to_team(cave[1], GameState.Team.LEFT)).is_false()
+	assert_bool(territory.fog.is_fog_revealed_to_team(cave[1], GameState.Team.LEFT)).is_false()
 	assert_int(territory.get_tile_health(targets[0])).is_less(territory.TILE_HEALTH_DEFAULT)
 	_cleanup(game)
 
@@ -230,7 +230,7 @@ func test_miner_switches_from_advance_to_dig_on_a_ledge() -> void:
 			break
 	assert_float(miner.position.x).is_greater_equal(float(11 * territory.tile_size))
 	var targets: Array[Vector2i] = [Vector2i(14, 8)]
-	game._apply_miner_job(10, game._build_dig_job(10, targets, false))
+	game.miner_jobs.assign(10, game.miner_jobs.make_dig(10, targets, false))
 	for tick in range(300):
 		miner._physics_process(1.0 / 60.0)
 		if territory.get_tile_health(targets[0]) < territory.TILE_HEALTH_DEFAULT:
@@ -246,7 +246,7 @@ func test_working_miner_lands_on_first_floor_after_support_loss_on_long_tick() -
 	game.spawn_unit(start, 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
 	var miner: Node2D = game.get_unit_by_id(10)
 	var targets: Array[Vector2i] = [Vector2i(14, 8)]
-	game._apply_miner_job(10, game._build_dig_job(10, targets, false))
+	game.miner_jobs.assign(10, game.miner_jobs.make_dig(10, targets, false))
 	territory.destroy_tile(Vector2i(10, 8))
 	territory.destroy_tile(Vector2i(10, 9))
 	miner._physics_process(0.5)
@@ -264,7 +264,7 @@ func test_miner_lands_on_bedrock_when_last_dirt_floor_is_mined() -> void:
 	game.spawn_unit(start, 0, "troop_miner", 10, game.get_troop_spawn_payload("troop_miner"))
 	var miner: Node2D = game.get_unit_by_id(10)
 	var targets: Array[Vector2i] = [support]
-	game._apply_miner_job(10, game._build_dig_job(10, targets, false))
+	game.miner_jobs.assign(10, game.miner_jobs.make_dig(10, targets, false))
 	for tick in range(180):
 		miner._physics_process(1.0 / 60.0)
 	assert_bool(territory.has_ground_at_tile(support)).is_false()

@@ -337,17 +337,27 @@ func test_the_fallen_lie_where_they_were_drawn() -> void:
 
 # --- Clicks and health bars ---
 
+func _select_between(from: Vector2, to: Vector2) -> Array[int]:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.position = from
+	event.pressed = true
+	game.troop_selection.handle_mouse(event, false)
+	event.position = to
+	event.pressed = false
+	game.troop_selection.handle_mouse(event, false)
+	return game.troop_selection.unit_ids
+
 func test_clicking_a_troop_where_it_is_drawn_selects_it() -> void:
 	var group := _group("troop_grunt", 8, Vector2i(24, 11))
 	_step(group, 2.0)
 	for troop in group:
 		var feet: Vector2 = game.world_to_screen_position(_drawn(troop))
-		assert_array(game._get_troops_in_screen_rect(Rect2(feet, Vector2.ZERO).grow(0.5), true)) \
-			.is_equal([troop.unit_id])
+		assert_array(_select_between(feet, feet)).is_equal([troop.unit_id])
 	# A box over the right half of the picture leaves out the ones on the left.
 	var from: Vector2 = game.world_to_screen_position(Vector2(24.5 * 16.0 + 14.0, 170.0))
 	var to: Vector2 = game.world_to_screen_position(Vector2(24.5 * 16.0 + 60.0, 195.0))
-	var boxed: Array = game._get_troops_in_screen_rect(Rect2(from, to - from), false)
+	var boxed := _select_between(from, to)
 	for troop in group:
 		assert_bool(boxed.has(troop.unit_id)).is_equal(_drawn(troop).x + 12.0 > 24.5 * 16.0 + 14.0)
 

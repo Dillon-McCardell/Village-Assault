@@ -55,14 +55,14 @@ func assert_gold_tiles_respect_rules(suite: GdUnitTestSuite, manager: TerritoryM
 	for raw_tile in manager.get_gold_tiles().keys():
 		var tile: Vector2i = raw_tile
 		suite.assert_int(tile.y).is_greater_equal(
-			manager._get_surface_height(tile.x) + manager.gold_min_depth_below_surface
+			manager._get_surface_height(tile.x) + manager.map.gold_min_depth_below_surface
 		)
-	var window_width: int = min(max(1, manager.gold_window_size), manager.grid_width)
-	var window_height: int = min(max(1, manager.gold_window_size), manager.grid_height)
+	var window_width: int = min(max(1, manager.map.gold_window_size), manager.grid_width)
+	var window_height: int = min(max(1, manager.map.gold_window_size), manager.grid_height)
 	var max_window_x: int = max(0, manager.grid_width - window_width)
 	var max_window_y: int = max(0, manager.grid_height - window_height)
 	for window_x in range(max_window_x + 1):
 		for window_y in range(max_window_y + 1):
 			suite.assert_int(
 				count_gold_in_window(manager, window_x, window_y, window_width, window_height)
-			).is_less_equal(manager.gold_max_per_window)
+			).is_less_equal(manager.map.gold_max_per_window)

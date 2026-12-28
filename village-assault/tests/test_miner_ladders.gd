@@ -85,11 +85,11 @@ func _run(units: Array, seconds: float, done: Callable = func() -> bool: return 
 
 func _dig(game: Node, miner: Node, tiles: Array[Vector2i], auto: bool = false) -> void:
 	miner.issue_tactical_order(DEFEND)
-	miner.set_miner_job(game._build_dig_job(miner.unit_id, tiles, auto))
+	miner.set_miner_job(game.miner_jobs.make_dig(miner.unit_id, tiles, auto))
 
 func _harvest(game: Node, miner: Node, ore: Vector2i) -> void:
 	miner.issue_tactical_order(DEFEND)
-	miner.set_miner_job(game._build_harvest_job(miner.unit_id, [ore] as Array[Vector2i]))
+	miner.set_miner_job(game.miner_jobs.make_harvest(miner.unit_id, [ore] as Array[Vector2i]))
 
 func _is_idle(miner: Node) -> bool:
 	return int(miner.get_miner_job()["job_type"]) == 0
@@ -317,7 +317,7 @@ func test_harvesting_the_ore_underfoot_into_a_cave_does_not_drop_the_miner() -> 
 	_add_ore(territory, Vector2i(20, 8))
 	territory._ore_health[Vector2i(20, 8)] = 1
 	var miner := _spawn(game, "troop_miner", Vector2i(20, 7))
-	var miner_job: Dictionary = game._build_harvest_job(10, [Vector2i(20, 8)] as Array[Vector2i])
+	var miner_job: Dictionary = game.miner_jobs.make_harvest(10, [Vector2i(20, 8)] as Array[Vector2i])
 	miner.set_miner_job(miner_job)
 	assert_bool(_run([miner], 20.0, _is_idle.bind(miner))).is_true()
 	assert_array(_placed).is_equal([Vector2i(20, 8)])
@@ -534,11 +534,11 @@ func test_peers_drop_the_ladders_the_host_drops() -> void:
 	var territory: TerritoryManager = game.territory_manager
 	_carve(game, [Rect2i(20, 8, 1, 6)])
 	for tile in _column(20, 9, 4):
-		game._sync_placed_ladder(tile)
-	game._sync_fallen_ladders([Vector2i(20, 9), Vector2i(20, 10), Vector2i(3, 3)])
+		territory.apply_changes({"ladders_added": [tile]})
+	territory.apply_changes({"ladders_removed": [Vector2i(20, 9), Vector2i(20, 10), Vector2i(3, 3)]})
 	assert_array(territory.get_ladder_tiles()).is_equal(_column(20, 11, 2))
 	# A snapshot replaces whatever a reconnecting peer still had.
-	game._sync_world_state_snapshot([], [], {}, {}, [Vector2i(20, 12), Vector2i(20, 13)])
+	territory.apply_changes({"ladders": [Vector2i(20, 12), Vector2i(20, 13)]})
 	assert_array(territory.get_ladder_tiles()).is_equal(_column(20, 12, 2))
 	_cleanup(game)
 
@@ -578,13 +578,13 @@ func test_ladders_are_restored_from_a_snapshot_and_cleared_with_the_terrain() ->
 	_carve(game, [Rect2i(20, 8, 1, 6)])
 	# The wall it hangs from is gone by the time a peer reconnects.
 	var tiles: Array[Vector2i] = [Vector2i(20, 10), Vector2i(20, 11)]
-	game._sync_world_state_snapshot(
-		[Vector2i(19, 10), Vector2i(21, 10), Vector2i(19, 11), Vector2i(21, 11)], [], {}, {}, tiles
-	)
+	territory.apply_changes({
+		"dug": [Vector2i(19, 10), Vector2i(21, 10), Vector2i(19, 11), Vector2i(21, 11)], "ladders": tiles,
+	})
 	assert_array(territory.get_ladder_tiles()).is_equal(tiles)
 	for tile in tiles:
-		assert_int(territory.tile_map.get_cell_source_id(territory.LADDER_LAYER, tile)).is_equal(territory.LADDER_SOURCE)
-	game._sync_placed_ladder(tiles[0])
+		assert_int(territory.tile_map.get_cell_source_id(territory.LADDER_LAYER, tile)).is_equal(TerrainTiles.LADDER_SOURCE)
+	territory.apply_changes({"ladders_added": [tiles[0]]})
 	assert_int(territory.get_ladder_tiles().size()).is_equal(2)
 	GameState.set_world_settings(64, 28, 5)
 	assert_array(territory.get_ladder_tiles()).is_empty()
@@ -592,7 +592,7 @@ func test_ladders_are_restored_from_a_snapshot_and_cleared_with_the_terrain() ->
 	_cleanup(game)
 
 func test_ladder_art_fills_the_tile_and_stacks() -> void:
-	var image := TerritoryManager.LADDER_TEXTURE.get_image()
+	var image := TerrainTiles.LADDER_TEXTURE.get_image()
 	assert_vector(image.get_size()).is_equal(Vector2i(64, 16))
 	for variant in range(4):
 		var edges := [0, 0, 0, 0]

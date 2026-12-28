@@ -52,8 +52,8 @@ func _advance_brutes(count: int, ticks: int) -> Array:
 	for _tick in range(ticks):
 		for troop in units:
 			troop._physics_process(dt)
-		game._process_troop_fog_reveal(dt)
-		game._refresh_local_fog_vision(dt)
+		game.team_vision.explore(dt)
+		game.team_vision.look(dt)
 		territory._process(dt)
 	return units
 

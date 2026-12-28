@@ -5,7 +5,6 @@ extends GdUnitTestSuite
 
 const GAME_SCENE: PackedScene = preload("res://scenes/game.tscn")
 const Order = preload("res://scripts/test_unit.gd").TacticalOrder
-const MinerJobType = preload("res://scripts/game.gd").MinerJobType
 const Phase = preload("res://scripts/game_state.gd").MatchPhase
 const LEFT := GameState.Team.LEFT
 const RIGHT := GameState.Team.RIGHT
@@ -170,7 +169,7 @@ func test_finished_match_freezes_simulation_and_rejects_late_requests() -> void:
 	var miner := _troop(game, "troop_miner", LEFT, 12, 3)
 	var dig_tile := Vector2i(12, 9)
 	var dig_order: Array[Vector2i] = [dig_tile]
-	miner.set_miner_job(game._build_dig_job(3, dig_order, false))
+	miner.set_miner_job(game.miner_jobs.make_dig(3, dig_order, false))
 	attacker.issue_tactical_order(Order.ADVANCE)
 	GameState.enqueue_spawn({"peer_id": 1, "item_id": "troop_grunt", "team": LEFT, "price": 10})
 	_finish(game, RIGHT)
@@ -192,7 +191,7 @@ func test_finished_match_freezes_simulation_and_rejects_late_requests() -> void:
 	assert_array(GameState._spawn_queue).is_empty()
 	assert_bool(game._apply_troop_order_request([1], Order.RETREAT, Vector2i.ZERO, LEFT)).is_false()
 	var job_order: Array[Vector2i] = [Vector2i(13, 9)]
-	assert_bool(game._apply_miner_group_job_request([3], MinerJobType.DIG, job_order, false, LEFT).is_empty()).is_true()
+	assert_bool(game.miner_jobs.assign_group([3], MinerJobs.Type.DIG, job_order, false, LEFT).is_empty()).is_true()
 	var left_health: int = game.halls[LEFT].current_health
 	game.halls[LEFT].take_damage_from(RIGHT, 100)
 	assert_int(game.halls[LEFT].current_health).is_equal(left_health)

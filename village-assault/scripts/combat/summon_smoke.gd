@@ -61,7 +61,7 @@ func _draw() -> void:
 
 func _draw_layer(canvas: Node2D, layer: int) -> void:
 	for puff in _puffs:
-		var alpha: float = _game.get_fog_alpha_at(puff.feet - Vector2(0.0, 8.0), puff.team)
+		var alpha: float = _game.team_vision.get_alpha_at(puff.feet - Vector2(0.0, 8.0), puff.team)
 		if alpha <= 0.0:
 			continue
 		var column := clampi(int(puff.age / FRAME_SEC), 0, FRAME_COUNT - 1) + (FRAME_COUNT if puff.large else 0)

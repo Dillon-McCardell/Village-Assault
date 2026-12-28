@@ -163,8 +163,8 @@ func test_runtime_configuration_applies_map_troop_payload_and_camera() -> void:
 	assert_bool(territory.is_underground_tile(Vector2i(4, 8))).is_true()
 	assert_bool(territory.has_ground_at_tile(Vector2i(6, 10))).is_true()
 	assert_bool(territory.is_underground_tile(Vector2i(6, 10))).is_false()
-	assert_bool(territory.is_fog_revealed_to_team(Vector2i(4, 8), GameState.Team.LEFT)).is_true()
-	assert_bool(territory.is_fog_revealed_to_team(Vector2i(4, 8), GameState.Team.RIGHT)).is_false()
+	assert_bool(territory.fog.is_fog_revealed_to_team(Vector2i(4, 8), GameState.Team.LEFT)).is_true()
+	assert_bool(territory.fog.is_fog_revealed_to_team(Vector2i(4, 8), GameState.Team.RIGHT)).is_false()
 
 	var spawned_ids := configurator.spawn_troops(game, scenario)
 	assert_array(spawned_ids).is_equal([701])

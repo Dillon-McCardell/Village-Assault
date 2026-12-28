@@ -84,13 +84,13 @@ func test_click_and_shift_click_toggle_selection_cohort() -> void:
 	var ranger := _spawn_troop(game, "troop_ranger", 2, 18)
 
 	_click_troop(game, grunt)
-	assert_array(game.get_troop_selection_cohort_ids()).contains_exactly([1])
+	assert_array(game.troop_selection.unit_ids).contains_exactly([1])
 
 	_click_troop(game, ranger, true)
-	assert_array(game.get_troop_selection_cohort_ids()).contains_exactly([1, 2])
+	assert_array(game.troop_selection.unit_ids).contains_exactly([1, 2])
 
 	_click_troop(game, grunt, true)
-	assert_array(game.get_troop_selection_cohort_ids()).contains_exactly([2])
+	assert_array(game.troop_selection.unit_ids).contains_exactly([2])
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -107,7 +107,7 @@ func test_click_area_and_pointer_follow_the_visible_troop_body() -> void:
 		var point: Vector2 = game.world_to_screen_position(top + Vector2.DOWN)
 		game._input(_mouse_button(point, MOUSE_BUTTON_LEFT, true))
 		game._input(_mouse_button(point, MOUSE_BUTTON_LEFT, false))
-		assert_array(game.get_active_troop_selection_ids()).contains_exactly([i + 1])
+		assert_array(game.troop_selection.get_active_ids()).contains_exactly([i + 1])
 		assert_vector(troop.to_global(troop._selection_marker_tip())).is_equal(top + Vector2.UP * 2)
 		assert_bool(bounds.has_point(troop.global_position + Vector2.DOWN * 6)).is_false()
 
@@ -118,7 +118,7 @@ func test_selection_pointer_clears_health_bar_and_tracks_active_group() -> void:
 	var game := _start_host_game()
 	var miner := _spawn_troop(game, "troop_miner", 1, 12)
 	_spawn_troop(game, "troop_grunt", 2, 16)
-	game.select_troops_by_ids([1, 2])
+	game.troop_selection.select([1, 2])
 	var healthy_tip: Vector2 = miner._selection_marker_tip()
 	miner.current_health = miner.max_health - 1
 	var border := miner.get_node("HealthBar/Border") as ColorRect
@@ -126,12 +126,12 @@ func test_selection_pointer_clears_health_bar_and_tracks_active_group() -> void:
 	assert_float(miner.to_global(miner._selection_marker_tip()).y).is_less(border.global_position.y)
 	miner.current_health = miner.max_health
 	assert_vector(miner._selection_marker_tip()).is_equal(healthy_tip)
-	game.filter_troop_selection_to_type("troop_grunt")
+	game.troop_selection.filter_to_kind("troop_grunt")
 	assert_bool(miner._selected).is_true()
 	assert_bool(miner._selection_active).is_false()
-	game.restore_full_troop_selection()
+	game.troop_selection.activate_all()
 	assert_bool(miner._selection_active).is_true()
-	game.clear_troop_selection()
+	game.troop_selection.clear()
 	assert_bool(miner._selected).is_false()
 
 	_clear_node(game)
@@ -149,8 +149,8 @@ func test_drag_selection_captures_multiple_allied_troops() -> void:
 	game._input(_mouse_button(start, MOUSE_BUTTON_LEFT, true))
 	game._input(_mouse_button(finish, MOUSE_BUTTON_LEFT, false))
 
-	assert_array(game.get_troop_selection_cohort_ids()).contains_exactly([1, 2])
-	assert_array(game.get_active_troop_selection_ids()).contains_exactly([1, 2])
+	assert_array(game.troop_selection.unit_ids).contains_exactly([1, 2])
+	assert_array(game.troop_selection.get_active_ids()).contains_exactly([1, 2])
 
 	_clear_node(game)
 	_reset_runtime_state()
@@ -159,13 +159,13 @@ func test_type_filter_preserves_cohort_and_commands_only_active_subset() -> void
 	var game := _start_host_game()
 	var grunt := _spawn_troop(game, "troop_grunt", 1, 12)
 	var ranger := _spawn_troop(game, "troop_ranger", 2, 18)
-	game.select_troops_by_ids([1, 2])
+	game.troop_selection.select([1, 2])
 
-	game.filter_troop_selection_to_type("troop_ranger")
+	game.troop_selection.filter_to_kind("troop_ranger")
 	game._on_tactical_order_requested(TacticalOrder.ADVANCE)
 
-	assert_array(game.get_troop_selection_cohort_ids()).contains_exactly([1, 2])
-	assert_array(game.get_active_troop_selection_ids()).contains_exactly([2])
+	assert_array(game.troop_selection.unit_ids).contains_exactly([1, 2])
+	assert_array(game.troop_selection.get_active_ids()).contains_exactly([2])
 	assert_int(grunt.current_order).is_equal(TacticalOrder.DEFEND)
 	assert_int(ranger.current_order).is_equal(TacticalOrder.ADVANCE)
 	assert_bool(game.troop_command_ui.get_toolbar().visible).is_true()
@@ -201,7 +201,7 @@ func test_retreat_command_disengages_and_moves_selected_troop_toward_base() -> v
 	)
 	var enemy: Node2D = game.get_unit_by_id(2)
 	enemy.position = enemy_position
-	game.select_troops_by_ids([1])
+	game.troop_selection.select([1])
 	var start_position := troop.position
 
 	game.troop_command_ui.order_requested.emit(TacticalOrder.RETREAT)
@@ -218,13 +218,13 @@ func test_restore_all_reactivates_every_troop_in_the_cohort() -> void:
 	var game := _start_host_game()
 	_spawn_troop(game, "troop_grunt", 1, 12)
 	_spawn_troop(game, "troop_miner", 2, 18)
-	game.select_troops_by_ids([1, 2])
-	game.filter_troop_selection_to_type("troop_miner")
+	game.troop_selection.select([1, 2])
+	game.troop_selection.filter_to_kind("troop_miner")
 
-	game.restore_full_troop_selection()
+	game.troop_selection.activate_all()
 
-	assert_array(game.get_troop_selection_cohort_ids()).contains_exactly([1, 2])
-	assert_array(game.get_active_troop_selection_ids()).contains_exactly([1, 2])
+	assert_array(game.troop_selection.unit_ids).contains_exactly([1, 2])
+	assert_array(game.troop_selection.get_active_ids()).contains_exactly([1, 2])
 	assert_str(game.troop_command_ui.get_all_button().text).is_equal("All 2")
 
 	_clear_node(game)
@@ -234,8 +234,8 @@ func test_right_click_move_routes_target_to_active_selection() -> void:
 	var game := _start_host_game()
 	var grunt := _spawn_troop(game, "troop_grunt", 1, 12)
 	var ranger := _spawn_troop(game, "troop_ranger", 2, 18)
-	game.select_troops_by_ids([1, 2])
-	game.filter_troop_selection_to_type("troop_grunt")
+	game.troop_selection.select([1, 2])
+	game.troop_selection.filter_to_kind("troop_grunt")
 	var territory := game.get_node("TerritoryManager") as TerritoryManager
 	var target_tile := Vector2i(
 		24,
@@ -260,7 +260,7 @@ func test_type_roster_opens_from_right_click_and_disclosure() -> void:
 	_spawn_troop(game, "troop_miner", 1, 12)
 	_spawn_troop(game, "troop_miner", 2, 16)
 	_spawn_troop(game, "troop_miner", 3, 20)
-	game.select_troops_by_ids([1, 2, 3])
+	game.troop_selection.select([1, 2, 3])
 
 	_open_roster(game, "troop_miner")
 
@@ -281,7 +281,7 @@ func test_roster_narrows_three_miners_and_commands_only_active_rows() -> void:
 	var first := _spawn_troop(game, "troop_miner", 1, 12)
 	var second := _spawn_troop(game, "troop_miner", 2, 16)
 	var third := _spawn_troop(game, "troop_miner", 3, 20)
-	game.select_troops_by_ids([1, 2, 3])
+	game.troop_selection.select([1, 2, 3])
 	_open_roster(game, "troop_miner")
 
 	game.troop_command_ui.get_roster_row(2).gui_input.emit(
@@ -289,8 +289,8 @@ func test_roster_narrows_three_miners_and_commands_only_active_rows() -> void:
 	)
 	game._on_tactical_order_requested(TacticalOrder.ADVANCE)
 
-	assert_array(game.get_troop_selection_cohort_ids()).contains_exactly([1, 2, 3])
-	assert_array(game.get_active_troop_selection_ids()).contains_exactly([1, 3])
+	assert_array(game.troop_selection.unit_ids).contains_exactly([1, 2, 3])
+	assert_array(game.troop_selection.get_active_ids()).contains_exactly([1, 3])
 	assert_int(first.current_order).is_equal(TacticalOrder.ADVANCE)
 	assert_int(second.current_order).is_equal(TacticalOrder.DEFEND)
 	assert_int(third.current_order).is_equal(TacticalOrder.ADVANCE)
@@ -303,8 +303,8 @@ func test_roster_shift_click_toggles_stable_contiguous_range() -> void:
 	var game := _start_host_game()
 	for unit_id in range(1, 5):
 		_spawn_troop(game, "troop_grunt", unit_id, 8 + unit_id * 4)
-	game.select_troops_by_ids([1, 2, 3, 4])
-	game.set_troop_type_active("troop_grunt", false)
+	game.troop_selection.select([1, 2, 3, 4])
+	game.troop_selection.set_kind_active("troop_grunt", false)
 	_open_roster(game, "troop_grunt")
 
 	game.troop_command_ui.get_roster_row(2).gui_input.emit(
@@ -314,7 +314,7 @@ func test_roster_shift_click_toggles_stable_contiguous_range() -> void:
 		_mouse_button(Vector2.ZERO, MOUSE_BUTTON_LEFT, true, true)
 	)
 
-	assert_array(game.get_active_troop_selection_ids()).contains_exactly([2, 3, 4])
+	assert_array(game.troop_selection.get_active_ids()).contains_exactly([2, 3, 4])
 	assert_bool(game.troop_command_ui.get_roster_all_checkbox().button_pressed).is_false()
 	assert_bool(game.troop_command_ui.get_roster_panel().visible).is_true()
 
@@ -325,13 +325,13 @@ func test_roster_refreshes_replicated_health_and_status_without_reordering() -> 
 	var game := _start_host_game()
 	var first := _spawn_troop(game, "troop_ranger", 1, 12)
 	_spawn_troop(game, "troop_ranger", 2, 18)
-	game.select_troops_by_ids([1, 2])
+	game.troop_selection.select([1, 2])
 	_open_roster(game, "troop_ranger")
 
 	first.max_health = 10
 	first.current_health = 3
 	first.current_status = TroopStatus.ENGAGING_ENEMY
-	game._refresh_troop_selection_state()
+	game.troop_selection.refresh()
 	var first_row := game.troop_command_ui.get_roster_row(1) as Button
 	var health := first_row.find_child("HealthBar", true, false) as ProgressBar
 	var status := first_row.find_child("StatusIcon", true, false) as Label
@@ -355,10 +355,10 @@ func test_move_under_overhang_accepts_background_and_rejects_buried_block() -> v
 	var game := _start_host_game()
 	var territory: TerritoryManager = game.territory_manager
 	var troop := _spawn_troop(game, "troop_miner", 1, 12)
-	game.select_troops_by_ids([1])
+	game.troop_selection.select([1])
 	var backdrop := Vector2i(16, 9)
-	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, backdrop, 0, territory.TILE_DIRT_DARK)
-	assert_bool(territory.is_fog_revealed_to_team(backdrop, GameState.Team.LEFT)).is_false()
+	territory.tile_map.set_cell(territory.UNDERGROUND_LAYER, backdrop, 0, TerrainTiles.DIRT_DARK)
+	assert_bool(territory.fog.is_fog_revealed_to_team(backdrop, GameState.Team.LEFT)).is_false()
 	assert_bool(game.move_feedback.visible).is_false()
 	_right_click_tile(game, backdrop)
 	assert_bool(game.move_feedback.visible).is_true()
@@ -388,12 +388,12 @@ func test_underground_right_click_preserves_column_and_requires_exploration() ->
 	territory.apply_test_terrain_layout([], [target, neighbor], [])
 	var troop := _spawn_troop(game, "troop_grunt", 1, 12)
 	troop.position = territory.stand_tile_to_world_position(neighbor)
-	game.select_troops_by_ids([1])
+	game.troop_selection.select([1])
 	_right_click_tile(game, target)
 	assert_bool(game.move_feedback.visible).is_true()
 	assert_bool(game.move_feedback.accepted).is_false()
 	assert_int(troop.current_order).is_equal(TacticalOrder.DEFEND)
-	territory.reveal_fog_tiles_for_team(GameState.Team.LEFT, [target, neighbor])
+	territory.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [target, neighbor])
 	_right_click_tile(game, target)
 	assert_bool(game.move_feedback.accepted).is_true()
 	assert_vector(troop.command_target_tile).is_equal(target)
@@ -406,7 +406,7 @@ func test_underground_right_click_preserves_column_and_requires_exploration() ->
 func test_camera_drag_does_not_show_move_feedback() -> void:
 	var game := _start_host_game()
 	_spawn_troop(game, "troop_grunt", 1, 12)
-	game.select_troops_by_ids([1])
+	game.troop_selection.select([1])
 	var start := Vector2(450, 350)
 	game._input(_mouse_button(start, MOUSE_BUTTON_RIGHT, true))
 	var motion := InputEventMouseMotion.new()
@@ -421,7 +421,7 @@ func test_move_marker_tip_lands_on_the_exact_click_point() -> void:
 	var game := _start_host_game()
 	var territory: TerritoryManager = game.territory_manager
 	_spawn_troop(game, "troop_grunt", 1, 12)
-	game.select_troops_by_ids([1])
+	game.troop_selection.select([1])
 	# Click off-center inside a surface air tile, not at its center.
 	var tile := Vector2i(16, territory.get_surface_tile_y_at_x(16.0 * territory.tile_size) - 1)
 	var click := Vector2(tile * territory.tile_size) + Vector2(3.0, 12.5)

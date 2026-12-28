@@ -90,7 +90,7 @@ func _draw() -> void:
 	for remains in _remains:
 		var sheet := remains.sheet
 		var fade := (remains.elapsed - sheet.get_length(DEATH)) / maxf(fade_sec, 0.001)
-		var alpha: float = clampf(1.0 - fade, 0.0, 1.0) * _game.get_fog_alpha_at(remains.feet - Vector2(0.0, 8.0), remains.team)
+		var alpha: float = clampf(1.0 - fade, 0.0, 1.0) * _game.team_vision.get_alpha_at(remains.feet - Vector2(0.0, 8.0), remains.team)
 		if alpha <= 0.0:
 			continue
 		draw_set_transform(remains.feet, 0.0, Vector2(remains.facing, 1.0))

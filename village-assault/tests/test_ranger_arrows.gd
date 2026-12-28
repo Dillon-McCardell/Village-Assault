@@ -143,7 +143,7 @@ func test_segment_query_finds_the_first_ground_crossed() -> void:
 ## A two-tile-high tunnel under the surface, open to neither team's vision.
 func _fogged_tunnel() -> void:
 	GameState.fog_of_war_enabled = true
-	territory.set_fog_of_war_enabled(true)
+	territory.fog.set_fog_of_war_enabled(true)
 	var carved: Array[Vector2i] = []
 	for x in range(18, 36):
 		carved.append(Vector2i(x, 15))
@@ -188,19 +188,19 @@ func test_visibility_check_matches_the_rendered_fog() -> void:
 	_fogged_tunnel()
 	_troop("troop_scout", LEFT, Vector2i(26, 16), 1)
 	var enemy := _troop("troop_grunt", RIGHT, Vector2i(20, 16), 2)
-	territory.set_fog_local_team(LEFT)
-	territory.set_current_fog_vision_sources_for_team(LEFT, game._collect_vision_sources(LEFT))
+	territory.fog.set_fog_local_team(LEFT)
+	territory.fog.set_current_fog_vision_sources_for_team(LEFT, game.team_vision.get_sources(LEFT))
 	var seen := 0
 	for step in range(60):
 		enemy.position.x = 19 * 16.0 + step * 4.0
 		game._invalidate_combat_cache()
-		var sample: Vector2 = game._troop_fog_sample_position(enemy)
-		var rendered: float = territory.get_current_fog_visibility_at_world_position(sample, LEFT)
-		var checked: float = territory.get_fog_visibility_from_sources(
-			sample, territory.normalize_fog_sources(game._collect_vision_sources(LEFT))
+		var sample: Vector2 = game.team_vision.get_sample_position(enemy)
+		var rendered: float = territory.fog.get_current_fog_visibility_at_world_position(sample, LEFT)
+		var checked: float = territory.fog.get_fog_visibility_from_sources(
+			sample, territory.fog.normalize_fog_sources(game.team_vision.get_sources(LEFT))
 		)
 		assert_float(checked).is_equal_approx(rendered, 0.1)
-		seen += int(game.is_troop_visible_to_team(enemy, LEFT))
+		seen += int(game.team_vision.can_see(LEFT, enemy))
 	assert_int(seen).is_between(20, 50)
 
 # --- Flight ---

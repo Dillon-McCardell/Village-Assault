@@ -63,7 +63,7 @@ func test_index_matches_a_full_scan_while_troops_move_and_teleport() -> void:
 			mover.position.x = clampf(mover.position.x + rng.randf_range(-20.0, 20.0), 0.0, 63.0 * territory.tile_size)
 		for attacker in troops:
 			var expected := _brute_force(attacker)
-			var actual: Node2D = game.find_enemy_in_range(attacker.get_team(), attacker.position, attacker.attack_range)
+			var actual: Node2D = game.enemies.find_in_range(attacker.get_team(), attacker.position, attacker.attack_range)
 			assert_object(actual).override_failure_message(
 				"step %d: unit %d expected %s got %s" % [step, attacker.unit_id, expected, actual]
 			).is_same(expected)
@@ -72,10 +72,10 @@ func test_index_skips_dead_enemies_and_respects_the_pursuit_radius() -> void:
 	var attacker := _spawn(GameState.Team.LEFT, 20, 1)
 	var near := _spawn(GameState.Team.RIGHT, 20, 2)
 	var also_near := _spawn(GameState.Team.RIGHT, 20, 3)
-	assert_object(game.find_enemy_in_range(GameState.Team.LEFT, attacker.position, 12.0)).is_same(near)
+	assert_object(game.enemies.find_in_range(GameState.Team.LEFT, attacker.position, 12.0)).is_same(near)
 	near.current_health = 0
-	assert_object(game.find_enemy_in_range(GameState.Team.LEFT, attacker.position, 12.0)).is_same(also_near)
+	assert_object(game.enemies.find_in_range(GameState.Team.LEFT, attacker.position, 12.0)).is_same(also_near)
 	var far_anchor := attacker.position + Vector2(400, 0)
-	assert_object(game.find_enemy_in_range(
+	assert_object(game.enemies.find_in_range(
 		GameState.Team.LEFT, attacker.position, 12.0, far_anchor, 50.0
 	)).is_null()
