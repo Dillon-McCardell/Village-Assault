@@ -557,7 +557,8 @@ func test_underground_move_requires_explored_air() -> void:
 		TacticalOrder.MOVE,
 		territory.troop_stand_tile_to_world_position(solid_tile, 1)
 	)
-	territory.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [solid_tile, air_tile])
+	# Seeing a tunnel lights its floor too, which is the tile under this click.
+	territory.fog.reveal_fog_tiles_for_team(GameState.Team.LEFT, [solid_tile, air_tile, solid_tile + Vector2i.DOWN])
 	var explored_accepted: bool = game.issue_troop_order_for_units(
 		[1],
 		TacticalOrder.MOVE,

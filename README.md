@@ -102,10 +102,12 @@ load of gold a Miner brings home is worth $20.
 
 Select Miners, open **Role** and choose **Dig** or **Harvest**. Click or drag over the
 blocks you want, then confirm. Dig has to start from open ground or a tunnel, and
-Harvest needs gold you've already found. Several Miners split a job between them.
+Harvest needs gold your troops have seen. Several Miners split a job between them.
 
-If gold turns up in a Miner's way, he jumps and waves his pickaxe until you decide what to
-do about it. To let him decide, turn on **Auto-harvest gold** in **Role**, for one Miner
+You can dig into the dark, but nothing tells you what is in there: hidden gold and caves
+take orders just like soil. If a Miner finds gold where you told him to dig, or it gets in
+his way, he does the rest of the job, then jumps and waves his pickaxe until you decide
+what to do about it. To let him decide, turn on **Auto-harvest gold** in **Role**, for one Miner
 or a group. A digging Miner then switches to the first gold he uncovers.
 
 Miners build ladders when they can't walk out of a hole. Any troop that fits can

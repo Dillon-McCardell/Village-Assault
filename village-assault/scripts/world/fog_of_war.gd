@@ -146,8 +146,13 @@ func get_fog_alpha_at_world_position(world_pos: Vector2, team: int) -> float:
 	var current := get_current_fog_visibility_at_world_position(world_pos, team)
 	return _compose_fog_alpha(explored, current)
 
-## Underground air the team has not explored yet. Dig selection must treat these
-## tiles exactly like mineable terrain so probing clicks cannot map hidden caves.
+## Ground this team hasn't explored. Orders must treat every hidden tile alike, or a
+## player could find gold and caves by clicking in the dark.
+func is_hidden_from_team(tile_pos: Vector2i, team: int) -> bool:
+	return _fog_of_war_enabled and team != GameState.Team.NONE \
+		and _is_underground_fog_candidate(tile_pos) and not is_fog_revealed_to_team(tile_pos, team)
+
+## Underground air the team has not explored yet.
 func is_hidden_cave_air_tile_for_team(tile_pos: Vector2i, team: int) -> bool:
 	if not _fog_of_war_enabled or team == GameState.Team.NONE:
 		return false

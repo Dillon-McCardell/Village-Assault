@@ -612,7 +612,7 @@ func issue_troop_order_for_units(unit_ids: Array, order: int, target_world: Vari
 
 func _on_explored(team: int) -> void:
 	if team == GameState.local_team:
-		mining_selection.drop_explored_caves()
+		mining_selection.drop_explored()
 
 func _process_loose_ladders(delta: float) -> void:
 	if GameState.is_match_active() and (multiplayer.multiplayer_peer == null or _is_multiplayer_server()):
@@ -674,6 +674,8 @@ func _apply_troop_order_request(
 	unit_ids: Array, order: int, clicked: Vector2i, requester_team: int, requester_id: int = 0
 ) -> bool:
 	var target := territory_manager.get_move_target_tile(clicked) if order == TacticalOrder.MOVE else clicked
+	if order == TacticalOrder.MOVE and territory_manager.fog.is_hidden_from_team(clicked, requester_team):
+		target = Vector2i(-1, -1)
 	var rejection := _troop_order_rejection(unit_ids, order, target, requester_team)
 	if rejection.is_empty():
 		for unit_id in unit_ids:
@@ -705,11 +707,12 @@ func _troop_order_rejection(unit_ids: Array, order: int, target: Vector2i, reque
 	if requester_team == GameState.Team.NONE or unit_ids.is_empty():
 		return "no active troops"
 	if order == TacticalOrder.MOVE:
-		if not territory_manager.is_tile_in_bounds(target):
-			return "blocked or outside map"
-		if territory_manager.move_target_requires_exploration(target) \
-			and not territory_manager.fog.is_fog_revealed_to_team(target, requester_team):
-			return "unexplored tunnel"
+		# One answer for all of these, because which one it is would show what is hidden.
+		if not territory_manager.is_tile_in_bounds(target) or (
+			territory_manager.move_target_requires_exploration(target)
+			and not territory_manager.fog.is_fog_revealed_to_team(target, requester_team)
+		):
+			return "blocked, unexplored or outside map"
 	for raw_id in unit_ids:
 		var troop := get_unit_by_id(int(raw_id))
 		if not is_instance_valid(troop) or not troop.has_method("issue_tactical_order") \

@@ -65,12 +65,13 @@ func is_allowed(job: Dictionary, team: int) -> bool:
 	match int(job.get("job_type", Type.IDLE)):
 		Type.DIG:
 			return to_tiles(job.get("dig_tiles", [])).all(
-				func(tile: Vector2i) -> bool: return _territory.is_dig_selectable_tile(tile, team)
+				# Gold found since the player marked it is no reason to refuse the rest.
+				func(tile: Vector2i) -> bool:
+					return _territory.is_dig_selectable_tile(tile, team) or _territory.is_ore_revealed_to_team(tile, team)
 			)
 		Type.HARVEST:
 			return to_tiles(job.get("assigned_ore_tiles", [])).all(
-				func(tile: Vector2i) -> bool:
-					return _territory.is_ore_tile(tile) and _territory.is_ore_revealed_to_team(tile, team)
+				func(tile: Vector2i) -> bool: return _territory.is_ore_revealed_to_team(tile, team)
 			)
 	return true
 
@@ -135,8 +136,9 @@ func _share_out(unit_ids: Array[int], tiles: Array[Vector2i]) -> Dictionary:
 	var shares: Dictionary = {}
 	var travel_costs: Dictionary = {}
 	for unit_id in unit_ids:
-		var start := _territory.get_standable_tile_for_world_position(_get_miner(unit_id).position)
-		travel_costs[unit_id] = _territory.get_miner_work_costs(start, tiles)
+		var miner := _get_miner(unit_id)
+		var start := _territory.get_standable_tile_for_world_position(miner.position)
+		travel_costs[unit_id] = _territory.get_miner_work_costs(start, tiles, miner.team)
 		shares[unit_id] = [] as Array[Vector2i]
 	for tile in tiles:
 		var best: Array = []
