@@ -529,7 +529,7 @@ for i = 0, 15 do
   local f1x, f1y = stride(i)
   local f2x, f2y = stride(i + 8)
   local down = ({ 1, 2, 2, 1, 0, 0, 0, 0 })[j]
-  walk[#walk + 1] = { 62.5, x = -1, y = down, lean = 2, hy = ({ 0, 0, 1, 1, 0, 0, 0, 0 })[j], beard = ({ 0, 0, 0, 1, 1, 0, 0, 0 })[j],
+  walk[#walk + 1] = { 78.125, x = -1, y = down, lean = 2, hy = ({ 0, 0, 1, 1, 0, 0, 0, 0 })[j], beard = ({ 0, 0, 0, 1, 1, 0, 0, 0 })[j],
     s1 = roll * 1.2, s2 = -roll * 1.2, mx = 3.5, my = 24.6 + down + 0.4 * roll, ma = 26 + 3 * math.sin(i / 8 * math.pi + 0.6),
     f1x = f1x + 4, f1y = f1y, f2x = f2x - 4, f2y = f2y }
 end

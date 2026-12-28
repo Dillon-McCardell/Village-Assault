@@ -62,7 +62,7 @@ func test_advancing_over_holes_updates_fog_without_full_rebuilds() -> void:
 	var explored_before: Image = territory.fog._get_or_create_fog_exploration_image(GameState.Team.LEFT).duplicate()
 	var rebuilds_before := territory.fog.fog_mask_full_rebuild_count
 
-	var units := _advance_brutes(3, 600)
+	var units := _advance_brutes(3, 750)
 
 	assert_int(territory.fog.fog_mask_full_rebuild_count).is_equal(rebuilds_before)
 	# The lead Brute actually crossed the first shaft and explored the tunnel.
