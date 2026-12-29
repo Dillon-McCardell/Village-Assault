@@ -14,6 +14,9 @@ extends "res://scripts/test_unit.gd"
 ## Seconds between searches for a new target.
 @export var target_scan_interval: float = 0.2
 
+## How steeply the last arrow left, in degrees. Up is negative. Only for drawing it.
+@export var aim_degrees: float = 0.0
+
 var _scan_remaining: float = 0.0
 var _tracked_target_id: int = 0
 var _tracked_position: Vector2 = Vector2.ZERO
@@ -27,6 +30,18 @@ func _ready() -> void:
 
 func _update_color() -> void:
 	pass
+
+func _configure_synchronizer() -> void:
+	super._configure_synchronizer()
+	if synchronizer == null or synchronizer.replication_config == null:
+		return
+	var config: SceneReplicationConfig = synchronizer.replication_config
+	if not config.has_property(NodePath(":aim_degrees")):
+		_add_replicated_property(config, NodePath(":aim_degrees"), true, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	synchronizer.replication_config = config
+
+func get_aim_degrees(velocity: Vector2) -> float:
+	return rad_to_deg(atan2(velocity.y, absf(velocity.x)))
 
 func _get_arrows() -> ArrowVolley:
 	var scene := get_tree().current_scene
@@ -175,6 +190,7 @@ func _attack_target() -> void:
 	if velocity == Vector2.ZERO:
 		_scan_remaining = 0.0
 		return
-	if arrows.fire(team, damage, _muzzle(), velocity, arrow_gravity):
+	if arrows.fire(team, damage, _muzzle(), velocity, arrow_gravity, unit_id):
+		aim_degrees = get_aim_degrees(velocity)
 		_attack_cooldown = attack_interval
 		attack_count += 1

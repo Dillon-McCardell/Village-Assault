@@ -383,7 +383,7 @@ func test_arrows_are_capped_and_reused() -> void:
 
 func test_client_replay_shows_the_arrow_without_dealing_damage() -> void:
 	var enemy := _troop("troop_grunt", RIGHT, Vector2i(25, 11), 2)
-	arrows._receive_launch(7, LEFT, Vector2(328, 184), Vector2(268, 0), 1.0)
+	arrows._receive_launch(7, LEFT, Vector2(328, 184), Vector2(268, 0), 1.0, 0)
 	arrows._physics_process(TICK)
 	assert_int(arrows.get_flying_count()).is_equal(1)
 	arrows._receive_landing(7, Vector2(400, 184), false)

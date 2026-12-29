@@ -18,9 +18,10 @@ Set `ASEPRITE_BIN` if Aseprite isn't at `~/Repos/aseprite/build/bin/aseprite`.
 
 `tools/art/draw_grunt.lua` drew the first `grunt_lvl1.aseprite`, and
 `tools/art/draw_brute.lua` the first `brute_lvl1.aseprite`. They won't replace a file
-unless forced, because that would discard hand edits. The Brute and the Miner are jointed
-figures whose parts change order from pose to pose, so their files have a single layer:
-change poses in the script, and use the file for touch-ups. `tools/art/draw_miner.lua`
+unless forced, because that would discard hand edits. The Brute, the Miner and the
+Ranger are jointed figures whose parts change order from pose to pose, so their files have a
+single layer: change poses in the script, and use the file for touch-ups.
+`tools/art/draw_ranger.lua` draws the Ranger. `tools/art/draw_miner.lua`
 draws both of the Miner's files. Run it once for each, with `--script-param loaded=1` for
 the one with the sack, or the two won't match.
 
@@ -43,7 +44,8 @@ animation previews to the troop's GitHub issue instead of committing them.
 - Names end in the troop's level: `grunt_lvl1`. Higher levels should look older and
   meaner. Only level 1 exists so far.
 - One art pixel is one world pixel. The standing body fits the troop's tiles: 16×16 for a
-  Grunt in a 32×32 frame or a Miner in a 68×68 one, 32×32 for a Brute in a 124×78 one.
+  Grunt in a 32×32 frame or a Miner in a 68×68 one, 32×32 for a Brute in a 124×78 one. The
+  Ranger is only 24 px tall in her 16×32 (80×60 frame), so that the Brute towers over her.
   Weapons may stick out. The
   pivot is in the middle of the frame, which is mirrored to face left.
 - The `body` slice is as wide as the troop's tiles. A sheet too wide for one row continues
@@ -101,6 +103,16 @@ attacks. The dig swings last `attack_interval`, 1 s.
 | `call`, `call_low` | Gold blocks his job, with and without room to jump | Loop |
 | `blocked` | He can't reach the rest of his job | Loop |
 
+Only the Ranger has these. All of her shots last `attack_interval`, 1 s. The arrow leaves on
+the first frame, and the last one holds the next arrow at full draw.
+
+| Tag | Plays when |
+|---|---|
+| `attack`, `attack_up`, `attack_down` | Shooting about level, 35° up or 28° down |
+| `attack_steep`, `attack_lob`, `attack_low` | Shooting 65° or 80° up, or 50° down |
+| `ladder_shot`, with the same endings | The same from a ladder, leaning out |
+| `confused` | Not used yet. For orders she can't finish (#72) |
+
 These come in sets: `attack_up` with `attack_down`, `fall` with `land`, `cheer` with
 `sulk`, all the `ladder` tags, and `knocked` with `slam`, `lie` and `get_up`.
 
@@ -121,6 +133,11 @@ These come in sets: `attack_up` with `attack_down`, `fall` with `land`, `cheer` 
   drop exactly 1 px per frame. Boots go on the rungs, between the rails.
 - **Ladder fights:** boots stay on one rung, in row 30, or row 22 for `ladder_down`, which
   is drawn 8 px higher to fit the knife below him.
+- **Shots:** `ranger_sprite.gd` lists where the arrow's point is in the last frame of each.
+  `draw_ranger.lua` prints those numbers, so copy them over after changing a pose. Her arms
+  and bow go in front of her fur collar, and behind her head when they would cross her face.
+- **Her `climb`, `climb_two`, `roll` and `roll_two`** leave out any pixel inside the block, as
+  if she were behind it.
 - **Digging and calling** happen in tunnels one block high and wide, so his hands and arms
   stay within his tile. Swings may lean 3 or 4 px away from the tile he digs
   (`DIG_LEAN` in `miner_sprite.gd`); with a wall behind him, the game moves him back.
