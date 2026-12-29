@@ -251,7 +251,7 @@ main menu.
 - Joining needs the host's IP address. Finding games by name and playing over the
   internet are planned in [#57](https://github.com/Dillon-McCardell/Village-Assault/issues/57).
 - Defenses and turrets are in the shop but can't be bought yet.
-- The Ranger and the Scout don't have finished art yet, and there's no sound.
+- The Scout doesn't have finished art yet, and there's no sound.
 
 The [roadmap](https://github.com/Dillon-McCardell/Village-Assault/issues/41) shows what's
 next.

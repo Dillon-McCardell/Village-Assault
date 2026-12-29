@@ -36,6 +36,7 @@ Godot sends them between nodes with the same path. It owns these:
 | `ui/mining_selection.gd` | Marking tiles to dig or ore to harvest | Each player, until they confirm | `test_mining_rules.gd`, `test_mining_selection.gd` |
 | `troops/miner_jobs.gd` | Checking mining orders and sharing out the work | Host. Each Miner keeps its own job | `test_mining_rules.gd` |
 | `troops/team_vision.gd` | What each team can see, and fading enemies | Each peer. The host can ask for either team | `test_ranger_arrows.gd`, `test_mining_selection.gd` |
+| `combat/arrow_volley.gd` | Every arrow: flying, hitting, drawing | Host decides hits. Each peer draws them, starting at the bow | `test_ranger_arrows.gd`, `test_ranger_sprites.gd` |
 | `combat/enemy_index.gd` | Finding enemies near a place | Each peer, from positions | `test_combat_spatial_index.gd` |
 | `troops/troop_catalog.gd` | The list of troops | None | `test_troop_catalog.gd` |
 

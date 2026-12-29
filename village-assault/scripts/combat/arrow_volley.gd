@@ -19,6 +19,9 @@ const Structure = preload("res://scripts/structures/structure.gd")
 @export var knockback: float = 2.0
 
 const HIDDEN_FOG_VISIBILITY: float = 0.3
+## Arrows really start at one point in the middle of the archer. They are drawn leaving
+## the bow instead, and have joined their real path after this long.
+const LEAVE_BOW_SEC: float = 0.15
 const INK := Color("241f31")
 const SHAFT := Color("d8a566")
 const HEAD := Color("eef3f7")
@@ -37,6 +40,8 @@ class Arrow:
 	var angle: float
 	var stuck_remaining: float
 	var is_stuck: bool
+	## From where it really started to where the bow is drawn.
+	var bow_shift: Vector2
 
 var _arrows: Array[Arrow] = []
 var _spare: Array[Arrow] = []
@@ -65,16 +70,17 @@ func get_flying_tips() -> PackedVector2Array:
 	return tips
 
 ## Host-only. Returns false when no arrow was fired, so the archer keeps its shot.
-func fire(team: int, damage: int, origin: Vector2, velocity: Vector2, gravity: float) -> bool:
+## `archer_id` only decides where the arrow is drawn at first.
+func fire(team: int, damage: int, origin: Vector2, velocity: Vector2, gravity: float, archer_id: int = 0) -> bool:
 	if not _is_host() or not GameState.is_match_active():
 		return false
 	if _arrows.size() >= max_arrows and not _recycle_stuck_arrow():
 		return false
 	var arrow_id := _next_id
 	_next_id += 1
-	_add_arrow(arrow_id, team, damage, origin, velocity, gravity, 0.0)
+	_add_arrow(arrow_id, team, damage, origin, velocity, gravity, 0.0, _find_bow_shift(archer_id, origin, velocity))
 	if _has_clients():
-		_receive_launch.rpc(arrow_id, team, origin, velocity, gravity)
+		_receive_launch.rpc(arrow_id, team, origin, velocity, gravity, archer_id)
 	arrow_launched.emit(arrow_id, team, origin, velocity)
 	return true
 
@@ -176,7 +182,8 @@ func _land(index: int, landing: Vector2, hit_terrain: bool) -> void:
 	arrow_landed.emit(arrow_id, landing, hit_terrain)
 
 func _add_arrow(
-	arrow_id: int, team: int, damage: int, origin: Vector2, velocity: Vector2, gravity: float, elapsed: float
+	arrow_id: int, team: int, damage: int, origin: Vector2, velocity: Vector2, gravity: float, elapsed: float,
+	bow_shift: Vector2 = Vector2.ZERO
 ) -> void:
 	var arrow: Arrow = _spare.pop_back() if not _spare.is_empty() else Arrow.new()
 	arrow.id = arrow_id
@@ -188,9 +195,19 @@ func _add_arrow(
 	arrow.elapsed = elapsed
 	arrow.is_stuck = false
 	arrow.stuck_remaining = 0.0
+	arrow.bow_shift = bow_shift
 	_advance(arrow, 0.0)
 	_arrows.append(arrow)
 	queue_redraw()
+
+func _find_bow_shift(archer_id: int, origin: Vector2, velocity: Vector2) -> Vector2:
+	var archer: Node2D = _game.get_unit_by_id(archer_id) if archer_id > 0 else null
+	var sprite := archer.get_node_or_null("Sprite") as RangerSprite if archer != null else null
+	return sprite.get_arrow_point(velocity) - origin if sprite != null else Vector2.ZERO
+
+## Where the arrow is drawn, on its way from the bow to its real path.
+func get_drawn_tip(arrow: Arrow) -> Vector2:
+	return arrow.tip + arrow.bow_shift * maxf(0.0, 1.0 - arrow.elapsed / LEAVE_BOW_SEC)
 
 func _remove_at(index: int) -> void:
 	_spare.append(_arrows[index])
@@ -205,11 +222,13 @@ func _recycle_stuck_arrow() -> bool:
 	return false
 
 @rpc("authority", "reliable")
-func _receive_launch(arrow_id: int, team: int, origin: Vector2, velocity: Vector2, gravity: float) -> void:
+func _receive_launch(
+	arrow_id: int, team: int, origin: Vector2, velocity: Vector2, gravity: float, archer_id: int
+) -> void:
 	# Stuck arrows expire on local time, so the client may briefly hold extras.
 	if _arrows.size() >= max_arrows:
 		_recycle_stuck_arrow()
-	_add_arrow(arrow_id, team, 0, origin, velocity, gravity, 0.0)
+	_add_arrow(arrow_id, team, 0, origin, velocity, gravity, 0.0, _find_bow_shift(archer_id, origin, velocity))
 	arrow_launched.emit(arrow_id, team, origin, velocity)
 
 @rpc("authority", "reliable")
@@ -233,7 +252,7 @@ func _draw() -> void:
 		if local_team != GameState.Team.NONE and arrow.team != local_team \
 				and territory.fog.get_current_fog_visibility_at_world_position(arrow.tip, local_team) < HIDDEN_FOG_VISIBILITY:
 			continue
-		draw_set_transform(arrow.tip, arrow.angle)
+		draw_set_transform(get_drawn_tip(arrow), arrow.angle)
 		# The tip sits at the origin and the shaft trails behind it.
 		draw_rect(Rect2(-13, -1.5, 12, 3), INK)
 		draw_rect(Rect2(-4, -2.5, 3, 5), INK)

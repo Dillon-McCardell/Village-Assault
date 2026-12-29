@@ -31,7 +31,7 @@ WINDOW_SUITES = ["test_camera_bounds"]
 SCENARIOS = [
     "miner_ladders", "grouped_mining_multiplayer", "brute_reactions", "grunt_ladder",
     "troop_crowd", "ranger_volley", "grunt_duel", "grunt_reactions", "hall_assault",
-    "match_lifecycle", "miner_reactions",
+    "match_lifecycle", "miner_reactions", "ranger_reactions",
 ]
 BENCHMARK = "army_benchmark"
 JOB_TIMEOUT_SEC = 240.0

@@ -74,6 +74,15 @@
 - `DigEffects` draws loose pieces in front of the troops and above the fog, so it only
   makes and draws them where this player can see. Otherwise they show how deep a dark
   cave is.
+- `RangerSprite` adds a shot for every angle, on the ground (`attack*`) and from a ladder
+  (`ladder_shot*`). It picks one from the replicated `aim_degrees`, which the host sets with
+  each shot. The table of angles in the script has to match the art; a test checks it. She
+  is drawn one and a half blocks tall but counts as two, so her size, hits and tunnels are
+  unchanged.
+- An arrow really starts at `_muzzle()`, whatever the angle. `ArrowVolley` only draws it
+  leaving the bow, and moves it onto its real path within `LEAVE_BOW_SEC`. Hits, sight and
+  `arrow_launched` use the real path. Don't move the muzzle to fit the art: that changes
+  which shots are blocked.
 - `take_heavy_blow()` knocks a troop back two blocks and down for 1.5 s. The host runs it
   in `_process_knockdown()`, before anything else a troop does, and only `knock_phase`
   and the position are replicated. A kind of troop with work of its own drops it in

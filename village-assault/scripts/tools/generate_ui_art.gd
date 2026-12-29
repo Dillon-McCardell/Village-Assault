@@ -52,6 +52,13 @@ const PALETTE := {
 	"h": Color8(139, 129, 120),
 	"j": Color8(94, 86, 80),
 	"J": Color8(61, 56, 55),
+	# The Ranger's hair, skin and fur, from tools/art/draw_ranger.lua.
+	"q": Color8(141, 79, 53),
+	"a": Color8(223, 162, 119),
+	"l": Color8(201, 142, 84),
+	"L": Color8(224, 196, 147),
+	"v": Color8(165, 102, 62),
+	"V": Color8(98, 56, 44),
 }
 
 const TEXT := Color8(246, 231, 193)
@@ -165,19 +172,20 @@ const ICONS := {
 		"............",
 		"............",
 	],
+	# The level 1 Ranger's head and fur collar, after ranger_lvl1.aseprite.
 	"ranger": [
-		"......n.....",
-		"....nnW.....",
-		"...n..W.....",
-		"..n...W.....",
-		".n....W.....",
-		".n..SSSSSSsG",
-		".n....W.....",
-		"..n...W.....",
-		"...n..W.....",
-		"....nnW.....",
-		"......n.....",
-		"............",
+		"...888888...",
+		".88ll88888q.",
+		"88l88888888q",
+		"88887777888q",
+		"88788878888q",
+		"87772o772o7q",
+		"87772o772o7a",
+		"87777779777a",
+		"877777qq77a.",
+		"88a777777a..",
+		"llLlllLlvVV.",
+		"llvvllvvvVV.",
 	],
 	# The level 1 Brute's helm and beard, from brute_lvl1.aseprite.
 	"brute": [

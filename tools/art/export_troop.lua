@@ -5,7 +5,7 @@
 -- Run: aseprite -b --script-param src=FILE.aseprite --script tools/art/export_troop.lua
 local RED = { ["57caff"] = "ff8066", ["3b8fd6"] = "d9574f", ["28569b"] = "ab3841" }
 local LOOPS = { idle = true, walk = true, fall = true, cheer = true, sulk = true, lie = true,
-  call = true, call_low = true, blocked = true }
+  call = true, call_low = true, blocked = true, confused = true }
 
 local src = app.params.src
 local base = src:gsub("%.aseprite$", "")

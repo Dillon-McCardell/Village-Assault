@@ -150,7 +150,7 @@ does the same for the Brute, whose blows need no simulating.
 or `{"harvest": [...]}`. All gold on the map counts as found by then. A Miner with a full
 load is listed as `loaded_walk_left` and so on, and `sack` is the one he leaves at the
 Hall. With `client_auto_harvest`, the client asks for auto-harvest on its Miner with that
-unit id, and `auto_harvest` is listed once a peer sees it on. `miner_reactions.json` uses this to show everything a Miner does.
+unit id, and `auto_harvest` is listed once a peer sees it on. `miner_reactions.json` uses this to show everything a Miner does, and `ranger_reactions.json` does the same for a Ranger.
 
 With `type: "troop_crowd"`, every troop moves to the same `tile`. Once they settle, the
 client disconnects and returns. Both peers must draw the same arrangement before and

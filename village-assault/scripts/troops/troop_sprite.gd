@@ -229,7 +229,7 @@ func advance(delta: float) -> void:
 		_seen_hits = _troop.hit_count
 	if _attacking and _is_attack_over():
 		_attacking = false
-	if not _attacking or (_attack_animation in [LADDER_UP, LADDER_DOWN] and not _is_at_ladder()):
+	if not _attacking or (_is_ladder_attack(_attack_animation) and not _is_at_ladder()):
 		_ladder_opponent = null
 		_attack_animation = ATTACK
 	_ladder_shift = move_toward(_ladder_shift, _get_ladder_shift_goal(), LADDER_SHIFT_SPEED * delta)
@@ -242,7 +242,7 @@ func advance(delta: float) -> void:
 	if _hurt_pending and not stepping and not _is_dropping() and not (_attacking and _attack_time < _get_strike_sec()):
 		_hurt_pending = false
 		_since_hurt = 0.0
-		_play(LADDER_HURT if _on_ladder or _attack_animation in [LADDER_UP, LADDER_DOWN] else HURT, true)
+		_play(LADDER_HURT if _on_ladder or _is_ladder_attack(_attack_animation) else HURT, true)
 	var task := _get_task_animation()
 	var hurting := animation == HURT or (animation == LADDER_HURT and _is_at_ladder())
 	if _knock_phase != _troop.KnockPhase.NONE:
@@ -280,7 +280,7 @@ func advance(delta: float) -> void:
 	if _is_ladder_animation():
 		var feet := position if animation in [LADDER, LADDER_TOP, LADDER_HIGH] \
 			else _get_ladder_feet() - _troop.position + Vector2(0.0, _ladder_shift)
-		_troop.set_visual_offset(feet, LADDER_BAR_BELOW if _attack_animation == LADDER_UP else LADDER_BAR_ABOVE - _troop.unit_height)
+		_troop.set_visual_offset(feet, LADDER_BAR_BELOW if _attack_animation == LADDER_UP else _get_ladder_bar_y())
 	else:
 		var is_moved: bool = _step != &"" or _knock_phase != _troop.KnockPhase.NONE or _finale_time >= 0.0
 		var feet := position if is_moved else Vector2(_get_footing(_troop.position) + _wall_step, 0.0)
@@ -297,6 +297,9 @@ func advance(delta: float) -> void:
 ## Empty for everyone else.
 func _get_task_animation() -> StringName:
 	return &""
+
+func _get_ladder_bar_y() -> float:
+	return LADDER_BAR_ABOVE - _troop.unit_height
 
 ## Just above the head in the current frame. Rolling keeps it level, because his
 ## head goes all the way around.
@@ -532,7 +535,10 @@ func _is_at_ladder() -> bool:
 	return _on_ladder or _territory.has_ladder(tile) or _territory.has_ladder(tile + Vector2i.DOWN)
 
 func _is_ladder_animation() -> bool:
-	return animation in [LADDER, LADDER_TOP, LADDER_HIGH, LADDER_UP, LADDER_DOWN, LADDER_HURT]
+	return animation in [LADDER, LADDER_TOP, LADDER_HIGH, LADDER_HURT] or _is_ladder_attack(animation)
+
+func _is_ladder_attack(name: StringName) -> bool:
+	return name in [LADDER_UP, LADDER_DOWN]
 
 ## Picks the frame for the height he is drawn at, one per pixel.
 func _show_climb() -> void:
@@ -637,7 +643,7 @@ func _choose_attack() -> StringName:
 
 ## How far to move the picture so both boots rest on a rung, clear of the enemy.
 func _get_ladder_shift_goal() -> float:
-	if not _attack_animation in [LADDER_UP, LADDER_DOWN] or _territory == null:
+	if not _is_ladder_attack(_attack_animation) or _territory == null:
 		return 0.0
 	var feet := _get_ladder_feet().y
 	var column := _find_feet_tile(_get_ladder_feet())
@@ -802,7 +808,7 @@ func _get_wall_offset() -> float:
 func _get_strike_sec() -> float:
 	if _troop.blow_windup <= 0.0:
 		return STRIKE_SEC
-	var on_ladder := _attack_animation in [LADDER_UP, LADDER_DOWN]
+	var on_ladder := _is_ladder_attack(_attack_animation)
 	return _troop.blow_windup + (_troop.ladder_blow_recovery if on_ladder else _troop.blow_recovery)
 
 func _is_attack_over() -> bool:
@@ -828,14 +834,16 @@ func _get_start_time(next: StringName) -> float:
 		return 0.0
 	return fposmod(_troop.unit_id * 0.618034, 1.0) * sheet.get_length(next)
 
-func _show_frame() -> void:
-	# On a ladder his back is to us, so turning around would only swap his hands.
+func _is_flipped() -> bool:
 	if not _is_ladder_animation():
-		flip_h = _troop.get_facing() < 0
-	elif sheet.width_tiles > 1:
-		flip_h = _is_ladder_on_right()
-	else:
-		flip_h = _troop.team == GameState.Team.RIGHT
+		return _troop.get_facing() < 0
+	# On a ladder his back is to us, so turning around would only swap his hands.
+	if sheet.width_tiles > 1:
+		return _is_ladder_on_right()
+	return _troop.team == GameState.Team.RIGHT
+
+func _show_frame() -> void:
+	flip_h = _is_flipped()
 	var next_frame := sheet.get_frame(animation, animation_time)
 	if next_frame == _shown_frame and _troop.team == _shown_team:
 		return
